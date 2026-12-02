@@ -31,8 +31,27 @@ struct Bridge {
     jobject owner;
     jmethodID window, window_gesture, shell, geometry, toplevel_action, frame, wanted, can_render, error, text_input, cursor, pointer_capture;
     jmethodID content_offer, content_request, content_reply, drag_event;
-    jmethodID request_frame;
+    jmethodID clock_frame;
+    bool frame_posted;
 };
+
+#ifdef __ANDROID__
+#include <android/choreographer.h>
+/* The display clock uses the looper's native Choreographer. Its callbacks do not
+ * pass through the framework's Java Choreographer.doFrame, whose vendor hooks may
+ * require libraries that only zygote-started processes have loaded. AChoreographer
+ * cannot cancel a posted callback, so a callback validates the live bridge. */
+static struct Bridge *clock_bridge;
+
+static void clock_tick(int64_t time_ns, void *data) {
+    struct Bridge *bridge = data;
+    if (bridge != clock_bridge) return;
+    bridge->frame_posted = false;
+    JNIEnv *env = bridge->env;
+    if (!(*env)->ExceptionCheck(env))
+        (*env)->CallVoidMethod(env, bridge->owner, bridge->clock_frame, (jlong)time_ns);
+}
+#endif
 
 static void content_offer(void *context, int channel, uint64_t id, MdwOutput *output, const char *types) {
     struct Bridge *b = context;
@@ -283,9 +302,26 @@ static bool can_render(void *context, MdwOutput *output) {
 }
 
 static void request_frame(void *context) {
+#ifdef __ANDROID__
     struct Bridge *bridge = context;
-    if (!(*bridge->env)->ExceptionCheck(bridge->env))
-        (*bridge->env)->CallVoidMethod(bridge->env, bridge->owner, bridge->request_frame);
+    if (bridge->frame_posted) return;
+    AChoreographer *choreographer = AChoreographer_getInstance();
+    if (!choreographer) return;
+    bridge->frame_posted = true;
+    AChoreographer_postFrameCallback64(choreographer, clock_tick, bridge);
+#else
+    (void)context;
+#endif
+}
+
+/* Whether this thread has a display clock; without one the server keeps its independent clock. */
+JNIEXPORT jboolean JNICALL JNI(nativeHasFrameClock)(JNIEnv *env, jclass type) {
+    (void)env; (void)type;
+#ifdef __ANDROID__
+    return AChoreographer_getInstance() != NULL;
+#else
+    return JNI_FALSE;
+#endif
 }
 
 JNIEXPORT void JNICALL JNI(nativeFrame)(JNIEnv *env, jclass type, jlong handle, jlong time_ns) {
@@ -309,7 +345,7 @@ JNIEXPORT jlong JNICALL JNI(nativeStart)(JNIEnv *env, jobject owner, jint width,
     if (!(*env)->ExceptionCheck(env)) bridge->frame = (*env)->GetMethodID(env, type, "onFrame", "(JLandroid/hardware/HardwareBuffer;IIII)V");
     if (!(*env)->ExceptionCheck(env)) bridge->wanted = (*env)->GetMethodID(env, type, "frameWanted", "(J)Z");
     if (!(*env)->ExceptionCheck(env)) bridge->can_render = (*env)->GetMethodID(env, type, "canRender", "(J)Z");
-    if (!(*env)->ExceptionCheck(env)) bridge->request_frame = (*env)->GetMethodID(env, type, "requestFrame", "()V");
+    if (!(*env)->ExceptionCheck(env)) bridge->clock_frame = (*env)->GetMethodID(env, type, "onClockFrame", "(J)V");
     if (!(*env)->ExceptionCheck(env)) bridge->error = (*env)->GetMethodID(env, type, "onError", "(Ljava/lang/String;)V");
     if (!(*env)->ExceptionCheck(env)) bridge->text_input = (*env)->GetMethodID(env, type, "onTextInput", "(JJJ[BIIIIZFFFFZ)V");
     if (!(*env)->ExceptionCheck(env)) bridge->cursor = (*env)->GetMethodID(env, type, "onCursor", "(J[IIIIIZ)V");
@@ -342,6 +378,10 @@ JNIEXPORT jlong JNICALL JNI(nativeStart)(JNIEnv *env, jobject owner, jint width,
 JNIEXPORT void JNICALL JNI(nativeUseFrameClock)(JNIEnv *env, jclass type, jlong handle, jboolean enabled) {
     (void)env; (void)type;
     struct Bridge *bridge = (void *)(intptr_t)handle;
+#ifdef __ANDROID__
+    clock_bridge = enabled ? bridge : NULL;
+    bridge->frame_posted = false;
+#endif
     mdw_server_set_frame_clock(bridge->server, enabled ? request_frame : NULL, bridge);
 }
 
@@ -454,6 +494,9 @@ JNIEXPORT jstring JNICALL JNI(nativeRendererDescription)(JNIEnv *env, jclass typ
 JNIEXPORT void JNICALL JNI(nativeStop)(JNIEnv *env, jclass type, jlong handle) {
     (void)type;
     struct Bridge *bridge = (void *)(intptr_t)handle;
+#ifdef __ANDROID__
+    if (clock_bridge == bridge) clock_bridge = NULL;
+#endif
     mdw_server_set_events(bridge->server, NULL);
     mdw_server_destroy(bridge->server);
     (*env)->DeleteGlobalRef(env, bridge->owner);

@@ -169,7 +169,9 @@ remains explicit, without a different UID or system-policy fallback.
   from client/session closure. Window metadata crosses Binder only when changed;
   pixel-only commits do not rebuild the window catalog.
 - A demand-driven output clock coalesces damage across visible outputs. Android
-  supplies one-shot Choreographer ticks while its default display is on; an
+  supplies one-shot native `AChoreographer` ticks while its default display is on.
+  The standalone executor does not use the Java `Choreographer`: firmware hooks in
+  its frame dispatch can require libraries that only zygote-started processes load. An
   independent 60 Hz deadline source takes over when that display is unavailable
   or off. Both stop at idle. This is a shared scheduling clock, not per-monitor
   physical-vsync synchronization. Output credit, visibility and GPU fences still
