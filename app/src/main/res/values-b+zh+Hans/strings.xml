@@ -1279,7 +1279,7 @@
     <string name="linux_install_distribution">发行版</string>
     <string name="linux_install_distro_debian">稳定且支持完善，推荐大多数人使用。</string>
     <string name="linux_install_distro_ubuntu">长期支持版本，软件选择丰富。</string>
-    <string name="linux_install_distro_ubuntu_next">最新的 Ubuntu 版本，支持 X11 上的 Plasma 桌面。</string>
+    <string name="linux_install_distro_ubuntu_next">最新的 Ubuntu 版本，支持 X11 和 Wayland 上的 Plasma 桌面。</string>
     <string name="linux_install_distro_alpine">体积小，安装快。</string>
     <string name="linux_install_distro_fedora">软件较新，并提供实验性的 GNOME 套件。</string>
     <string name="linux_install_distro_nixos">声明式配置，默认安装 Plasma 桌面。</string>

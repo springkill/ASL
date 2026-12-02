@@ -1315,7 +1315,7 @@
     <string name="linux_install_distribution">Дистрибутив</string>
     <string name="linux_install_distro_debian">Стабильный и хорошо поддерживаемый. Рекомендуется большинству.</string>
     <string name="linux_install_distro_ubuntu">Выпуск с долгосрочной поддержкой и большим выбором программ.</string>
-    <string name="linux_install_distro_ubuntu_next">Новейший выпуск Ubuntu с рабочим столом Plasma на X11.</string>
+    <string name="linux_install_distro_ubuntu_next">Новейший выпуск Ubuntu с рабочим столом Plasma на X11 или Wayland.</string>
     <string name="linux_install_distro_alpine">Очень компактный и быстро устанавливается.</string>
     <string name="linux_install_distro_fedora">Свежие программы и экспериментальный набор GNOME.</string>
     <string name="linux_install_distro_nixos">Декларативная настройка; по умолчанию устанавливает Plasma.</string>

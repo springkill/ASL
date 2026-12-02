@@ -1279,7 +1279,7 @@
     <string name="linux_install_distribution">ディストリビューション</string>
     <string name="linux_install_distro_debian">安定していてサポートも充実。ほとんどの方におすすめです。</string>
     <string name="linux_install_distro_ubuntu">長期サポート版で、ソフトウェアが豊富です。</string>
-    <string name="linux_install_distro_ubuntu_next">最新の Ubuntu リリース。X11 で Plasma デスクトップを利用できます。</string>
+    <string name="linux_install_distro_ubuntu_next">最新の Ubuntu リリース。X11 または Wayland で Plasma デスクトップを利用できます。</string>
     <string name="linux_install_distro_alpine">とても小さく、すばやくインストールできます。</string>
     <string name="linux_install_distro_fedora">新しいソフトウェア。試験的な GNOME キットもあります。</string>
     <string name="linux_install_distro_nixos">宣言的な構成。既定で Plasma デスクトップをインストールします。</string>

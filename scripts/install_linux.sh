@@ -27,8 +27,7 @@ defaults to automatic Turnip detection and a Wayland Plasma desktop.
                 plasma (Debian 13/Ubuntu 26.04/SteamOS/NixOS),
                 gnome (Fedora devkit), keep
                 apps: Mousepad, Thunar, Xfce Terminal; xfce: X11 desktop;
-                weston: Wayland desktop; plasma: X11 and nested Wayland desktops
-                (X11 only on Ubuntu 26.04);
+                weston: Wayland desktop; plasma: X11 and nested Wayland desktops;
                 gnome: experimental nested shell
   --protocol P  x11, wayland, both (default); installer application entries
   --gpu keep    Retain the graphics profile (default)
@@ -62,7 +61,7 @@ defaults to automatic Turnip detection and a Wayland Plasma desktop.
   --print-mesa-patch  Print the embedded patch without running the installer
   --print-flatpak-gl-helper  Print the embedded Flatpak GL publisher
   --print-snap-gpu-helper  Print the embedded Snap GPU publisher
-  --print-kwin-patch [6.6.6|6.3.6|6.2.5]  Print the matching embedded KWin patch
+  --print-kwin-patch [6.6.6|6.6.4|6.3.6|6.2.5]  Print the matching embedded KWin patch
   --print-recovery-reader  Print the embedded SteamOS image converter
 
 Turnip builds inside Linux, needs several GB of free space and can take a while.
@@ -93,7 +92,7 @@ configurations() {
     printf '%s\n' 'Distribution  Version     Source                                   GUI' \
         'debian        13          Debian official slim rootfs               none/apps/xfce/weston/plasma' \
         'ubuntu        24.04       Ubuntu Base official rootfs               none/apps/xfce/weston' \
-        'ubuntu-26.04  26.04       Ubuntu Base official rootfs               none/apps/xfce/weston/plasma (X11)' \
+        'ubuntu-26.04  26.04       Ubuntu Base official rootfs               none/apps/xfce/weston/plasma' \
         'alpine        3.23        Alpine official minirootfs                none/apps/xfce/weston' \
         'fedora        44          registry.fedoraproject.org/fedora:44       none/apps/xfce/weston/gnome' \
         'arch          rolling     Arch Linux ARM official rootfs            none/apps/xfce/weston' \
@@ -2122,7 +2121,7 @@ kwin_pointer_patch() {
 +#include "wayland_server.h"
 
 PATCH
-    if [ "${1:-}" = 6.6.6 ]; then
+    if [ "${1:-}" = 6.6.6 ] || [ "${1:-}" = 6.6.4 ]; then
         cat <<'PATCH'
 @@ -89,8 +94,15 @@
      connect(pointer, &Pointer::entered, this, [this](quint32 serial, const QPointF &relativeToSurface) {
@@ -2268,7 +2267,7 @@ PATCH
 +    m_pointerLock.reset(m_backend->display()->pointerConstraints()->lockPointer(surface(), pointer, nullptr, PointerConstraints::LifeTime::Persistent));
      if (!m_pointerLock->isValid()) {
 PATCH
-    if [ "${1:-}" = 6.6.6 ]; then
+    if [ "${1:-}" = 6.6.6 ] || [ "${1:-}" = 6.6.4 ]; then
         cat <<'PATCH'
 @@ -526,3 +526,3 @@
      connect(m_pointerLock.get(), &LockedPointer::unlocked, this, [this]() {
@@ -2288,7 +2287,7 @@ PATCH
 }
 
 kwin_patch() {
-    if [ "${1:-}" = 6.6.6 ]; then kwin_patch_6_6; kwin_pointer_patch "$1"; return; fi
+    case "${1:-}" in 6.6.4|6.6.6) kwin_patch_6_6; kwin_pointer_patch "$1"; return ;; esac
     case "${1:-6.3.6}" in 6.2.5|6.3.6) ;; *) return 1 ;; esac
     cat <<'PATCH'
 KWin: nested DMA-BUF v3/EGL rendering without a DRM device.
@@ -3491,7 +3490,7 @@ WESTON
 }
 
 plasma_setup() {
-    case "$distro" in steamos) kwin_version=6.2.5 ;; *) kwin_version=6.3.6 ;; esac
+    case "$distro" in steamos) kwin_version=6.2.5 ;; ubuntu-26.04) kwin_version=6.6.4 ;; *) kwin_version=6.3.6 ;; esac
     distribution_support
     build_support
     cat <<'KWIN_HEAD'
@@ -3507,7 +3506,12 @@ case "$ID:$VERSION_ID" in
     steamos:0.3.0)
         version=6.2.5
         archive_sha=5cc450a6e41105c8c49929b72550b331237f96aafb294690f4707bdc5f776848 ;;
-    *) echo 'The pinned KWin recipe requires Debian 13 or SteamOS 0.3.0.' >&2; exit 1 ;;
+    ubuntu:26.04)
+        # KWin requires its own Plasma release or newer; Ubuntu's oldest
+        # packaged dependencies (KDecoration3, PlasmaActivities, KWayland) are 6.6.4.
+        version=6.6.4
+        archive_sha=3f9439760580a977d018daf4b35b62e5a1700def7b21c8dfbfc789d21378d7ad ;;
+    *) echo 'The pinned KWin recipe requires Debian 13, Ubuntu 26.04 or SteamOS 0.3.0.' >&2; exit 1 ;;
 esac
 prefix=/opt/magicdesk/kwin/$version-$recipe
 work=/var/cache/magicdesk/kwin/$version-$recipe
@@ -3527,6 +3531,8 @@ if [ ! -f "$prefix/.complete" ]; then
     if [ "$build_phase" != build ]; then
     case "$family" in
     apt)
+    # Qt 6.10 moved qtwaylandscanner into the base development tools.
+    case "${ID:-}:${VERSION_ID:-}" in ubuntu:26.04) qt_wayland_tools=qt6-base-dev-tools ;; *) qt_wayland_tools=qt6-wayland-dev-tools ;; esac
     packages build-essential cmake ninja-build extra-cmake-modules pkgconf patch curl xz-utils \
         gettext hwdata breeze-dev kscreenlocker-dev kwayland-dev \
         libcanberra-dev libcap-dev libdisplay-info-dev libdrm-dev libegl-dev libeis-dev \
@@ -3548,7 +3554,12 @@ if [ ! -f "$prefix/.complete" ]; then
         libxcvt-dev libxkbcommon-dev libxkbcommon-x11-dev plasma-wayland-protocols \
         qt6-5compat-dev qt6-base-dev qt6-base-private-dev qt6-declarative-dev \
         qt6-declarative-private-dev qt6-sensors-dev qt6-svg-dev qt6-tools-dev \
-        qt6-wayland-dev qt6-wayland-dev-tools wayland-protocols xwayland ;;
+        qt6-wayland-dev "$qt_wayland_tools" wayland-protocols xwayland
+    # KWin 6.6 requires KNightTime and XCB-Res for Xwayland; evdev and
+    # KPipeWire keep packaged features.
+    case "${ID:-}:${VERSION_ID:-}" in
+        ubuntu:26.04) packages knighttime-dev libxcb-res0-dev libevdev-dev libkpipewire-dev ;;
+    esac ;;
     recovery)
         # Arch-style packages already include headers; retain the image's Plasma ABI.
         packages base-devel cmake ninja extra-cmake-modules pkgconf patch curl xz \
@@ -6289,7 +6300,7 @@ if [ "$gui" != none ] && [ "$gui" != keep ]; then
         weston:xbps) packages weston xorg-server-xwayland ;;
         plasma:apt)
             case "$ID:${VERSION_ID:-}" in
-                ubuntu:26.04) plasma_session_packages=plasma-session-x11 ;;
+                ubuntu:26.04) plasma_session_packages='plasma-session-x11 plasma-session-wayland kwin-wayland xwayland' ;;
                 *) plasma_session_packages='kwin-wayland xwayland' ;;
             esac
             packages plasma-desktop plasma-workspace kwin-x11 $plasma_session_packages \
@@ -6371,7 +6382,6 @@ fi
 if [ "$gui_services" = yes ]; then
     # Refresh only installer-owned entries that exist or were explicitly selected.
     for desktop in xfce weston gnome plasma-x11 plasma-wayland; do
-        case "$ID:${VERSION_ID:-}:$desktop" in ubuntu:26.04:plasma-wayland) continue ;; esac
         entry=/usr/local/share/applications/magicdesk-$desktop.desktop
         [ "$gui" = "${desktop%%-*}" ] || [ -f "$entry" ] || continue
         case "$desktop" in
@@ -7062,7 +7072,7 @@ if [ "$#" = 1 ] && [ "$1" = --print-audio-session ]; then audio_session; exit 0;
 if [ "$#" = 1 ] && [ "$1" = --print-steam-game ]; then steam_game; exit 0; fi
 if [ "$#" -ge 1 ] && [ "$1" = --print-kwin-patch ]; then
     [ "$#" -le 2 ] || fail 'Expected one KWin version.'
-    kwin_patch "${2:-6.3.6}" || fail 'KWin version must be 6.6.6, 6.3.6 or 6.2.5.'
+    kwin_patch "${2:-6.3.6}" || fail 'KWin version must be 6.6.6, 6.6.4, 6.3.6 or 6.2.5.'
     exit 0
 fi
 if [ "$#" = 1 ] && [ "$1" = --print-recovery-reader ]; then recovery_reader; exit 0; fi
@@ -7447,7 +7457,7 @@ if [ "$distro" != nixos ] && [ "$gpu" != keep ]; then
     setup_build "$gpu graphics profile" graphics_setup "$gpu" "$jobs"
 fi
 
-if [ "$distro" != nixos ] && [ "$distro" != ubuntu-26.04 ] && { [ "$gui" = plasma ] || [ "$gpu" != keep ]; }; then
+if [ "$distro" != nixos ] && { [ "$gui" = plasma ] || [ "$gpu" != keep ]; }; then
     setup_build 'nested Plasma compositor' plasma_setup "$jobs"
 fi
 
@@ -7481,12 +7491,7 @@ case "$gui" in
             apps) printf 'The apps profile adds individual applications, not a whole Linux desktop.\n' ;;
             xfce) printf 'Whole desktop: search for Xfce Desktop (X11), environment %s.\n' "$name" ;;
             weston) printf 'Whole desktop: search for Weston Desktop (Wayland), environment %s.\n' "$name" ;;
-            plasma)
-                if [ "$distro" = ubuntu-26.04 ]; then
-                    printf 'Whole desktop: search for Plasma Desktop (x11), environment %s.\n' "$name"
-                else
-                    printf 'Whole desktop: search for Plasma Desktop (x11) or Plasma Desktop (wayland), environment %s.\n' "$name"
-                fi ;;
+            plasma) printf 'Whole desktop: search for Plasma Desktop (x11) or Plasma Desktop (wayland), environment %s.\n' "$name" ;;
             gnome) printf 'Experimental desktop: search for GNOME Shell (development kit), environment %s; requires a Linux system bus.\n' "$name" ;;
         esac ;;
 esac

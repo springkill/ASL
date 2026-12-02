@@ -1291,7 +1291,7 @@
     <string name="linux_install_distribution">Distribution</string>
     <string name="linux_install_distro_debian">Stable and well supported. Recommended for most people.</string>
     <string name="linux_install_distro_ubuntu">Long-term support release with a large software selection.</string>
-    <string name="linux_install_distro_ubuntu_next">Newest Ubuntu release, with the Plasma desktop on X11.</string>
+    <string name="linux_install_distro_ubuntu_next">Newest Ubuntu release, with the Plasma desktop on X11 or Wayland.</string>
     <string name="linux_install_distro_alpine">Very small and fast to install.</string>
     <string name="linux_install_distro_fedora">Recent software; also offers an experimental GNOME kit.</string>
     <string name="linux_install_distro_nixos">Declarative configuration; installs the Plasma desktop by default.</string>

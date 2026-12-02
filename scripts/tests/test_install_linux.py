@@ -1895,7 +1895,7 @@ packages ninja meson pkgconf
         self.assertTrue(Path(str(self.payload) + '.gpu').is_file())
 
     def test_kwin_patch_versions_share_fence_contract(self):
-        for version in ('6.2.5', '6.3.6', '6.6.6'):
+        for version in ('6.2.5', '6.3.6', '6.6.4', '6.6.6'):
             result = self.run_script('--print-kwin-patch', version, TEST_UID='10001')
             self.assertEqual(0, result.returncode, result.stderr)
             self.assertIn('DMA_BUF_IOCTL_EXPORT_SYNC_FILE', result.stdout)
@@ -1905,7 +1905,7 @@ packages ninja meson pkgconf
         self.assertNotEqual(0, self.run_script('--print-kwin-patch', '6.4.0').returncode)
 
     def test_kwin_patch_versions_forward_client_capture_and_retain_host_request(self):
-        for version in ('6.2.5', '6.3.6', '6.6.6'):
+        for version in ('6.2.5', '6.3.6', '6.6.4', '6.6.6'):
             with self.subTest(version=version):
                 result = self.run_script('--print-kwin-patch', version, TEST_UID='10001')
                 self.assertEqual(0, result.returncode, result.stderr)
@@ -1920,13 +1920,13 @@ packages ninja meson pkgconf
                 self.assertEqual([], self.calls())
 
     def test_kwin_patch_versions_use_enter_coordinates_without_waiting_for_motion(self):
-        for version in ('6.2.5', '6.3.6', '6.6.6'):
+        for version in ('6.2.5', '6.3.6', '6.6.4', '6.6.6'):
             with self.subTest(version=version):
                 result = self.run_script('--print-kwin-patch', version, TEST_UID='10001')
                 self.assertEqual(0, result.returncode, result.stderr)
                 enter = result.stdout.split('connect(pointer, &Pointer::entered,', 1)[1]
                 enter = enter.split('connect(pointer, &Pointer::left,', 1)[0]
-                if version == '6.6.6':
+                if version.startswith('6.6.'):
                     self.assertIn('findSubSurface(m_pointer->enteredSurface())', enter)
                     self.assertIn('output->position() + relativeToSurface', enter)
                     self.assertIn('subsurface ? subsurface->position() : QPoint()', enter)
@@ -2075,7 +2075,7 @@ packages ninja meson pkgconf
             self.assertIn("requires Debian 13", result.stderr)
             self.assertEqual([], self.calls())
 
-    def test_ubuntu_26_04_plasma_installs_a_pinned_arm64_rootfs_without_building_kwin(self):
+    def test_ubuntu_26_04_plasma_installs_a_pinned_arm64_rootfs_and_matching_kwin(self):
         result = self.run_script('--yes', '--distro', 'ubuntu-26.04', '--name', 'work',
                                  '--gui', 'plasma', '--gpu', 'software')
         self.assertEqual(0, result.returncode, result.stderr)
@@ -2087,9 +2087,14 @@ packages ninja meson pkgconf
         self.assertTrue(any(call[0] == 'install' and '--rootfs' in call for call in calls))
         self.assertTrue(any(call[0] == 'login' and call[-2:] == ['ubuntu', '26.04'] for call in calls))
         self.assertTrue(Path(str(self.payload) + '.gpu').is_file())
-        self.assertFalse(Path(str(self.payload) + '.kwin').exists())
-        self.assertIn('Plasma Desktop (x11)', result.stdout)
-        self.assertNotIn('Plasma Desktop (wayland)', result.stdout)
+        kwin = Path(str(self.payload) + '.kwin').read_text()
+        self.assertIn('version=6.6.4', kwin)
+        self.assertIn('3f9439760580a977d018daf4b35b62e5a1700def7b21c8dfbfc789d21378d7ad', kwin)
+        self.assertIn('knighttime-dev libxcb-res0-dev', kwin)
+        self.assertIn('ubuntu:26.04) qt_wayland_tools=qt6-base-dev-tools', kwin)
+        self.assertIn('findSubSurface(m_pointer->enteredSurface())', kwin)
+        self.assertEqual(0, subprocess.run(['sh', '-n'], input=kwin, text=True).returncode)
+        self.assertIn('Plasma Desktop (x11) or Plasma Desktop (wayland)', result.stdout)
 
     def test_resume_selects_ubuntu_release_and_rejects_mismatched_recipe(self):
         result = self.run_script('--yes', '--resume', '--name', 'work', '--gui', 'plasma',
@@ -2098,7 +2103,7 @@ packages ninja meson pkgconf
         calls = self.calls()
         self.assertFalse(any(call[0] in ('download', 'install') for call in calls))
         self.assertTrue(any(call[0] == 'login' and call[-2:] == ['ubuntu', '26.04'] for call in calls))
-        self.assertFalse(Path(str(self.payload) + '.kwin').exists())
+        self.assertIn('version=6.6.4', Path(str(self.payload) + '.kwin').read_text())
 
         detector = next(call[-1] for call in calls if call[0] == 'login' and '/etc/os-release' in call[-1])
         release = self.directory / 'os-release'
@@ -2118,7 +2123,7 @@ packages ninja meson pkgconf
         self.assertIn('Selected distribution does not match', rejected.stderr)
         self.assertEqual(['login'], [call[0] for call in self.calls()])
 
-    def test_ubuntu_26_04_plasma_selects_stock_x11_packages_and_entry(self):
+    def test_ubuntu_26_04_plasma_selects_x11_and_wayland_sessions_and_entries(self):
         self.assertEqual(0, self.run_script('--yes', '--distro', 'ubuntu-26.04', '--gui', 'plasma').returncode)
         setup = self.payload.read_text()
         start = setup.index('    case "$gui:$family" in')
@@ -2130,23 +2135,26 @@ packages ninja meson pkgconf
                                   env=env, capture_output=True, text=True, timeout=5)
         self.assertEqual(0, selected.returncode, selected.stderr)
         packages = set(selected.stdout.splitlines())
-        self.assertTrue({'plasma-desktop', 'plasma-session-x11', 'kwin-x11'} <= packages)
-        self.assertFalse({'kwin-wayland', 'xwayland'} & packages)
+        self.assertTrue({'plasma-desktop', 'plasma-session-x11', 'kwin-x11', 'plasma-session-wayland',
+                         'kwin-wayland', 'xwayland'} <= packages)
 
         applications = self.directory / 'apps'
         applications.mkdir()
-        starter = self.directory / 'startplasma-x11'
-        starter.write_text('#!/bin/sh\nexit 0\n')
-        starter.chmod(0o755)
+        for backend in ('x11', 'wayland'):
+            starter = self.directory / ('startplasma-' + backend)
+            starter.write_text('#!/bin/sh\nexit 0\n')
+            starter.chmod(0o755)
         start = setup.index('if [ "$gui_services" = yes ]; then\n    # Refresh only')
         end = setup.index('\nif [ "$fonts" != keep ]; then', start)
         snippet = setup[start:end].replace('/usr/local/share/applications', str(applications))
-        # EVENT_WAIT: generation must finish with only the installed X11 desktop entry.
+        # EVENT_WAIT: generation must finish with both installed Plasma desktop entries.
         generated = subprocess.run(['sh', '-eu', '-c', snippet], env=env, capture_output=True, text=True, timeout=5)
         self.assertEqual(0, generated.returncode, generated.stderr)
-        self.assertEqual(['magicdesk-plasma-x11.desktop'], [entry.name for entry in applications.iterdir()])
-        self.assertIn('Exec=magicdesk-desktop-session plasma-x11\n',
-                      (applications / 'magicdesk-plasma-x11.desktop').read_text())
+        self.assertEqual(['magicdesk-plasma-wayland.desktop', 'magicdesk-plasma-x11.desktop'],
+                         sorted(entry.name for entry in applications.iterdir()))
+        for backend in ('x11', 'wayland'):
+            self.assertIn('Exec=magicdesk-desktop-session plasma-%s\n' % backend,
+                          (applications / ('magicdesk-plasma-%s.desktop' % backend)).read_text())
 
     def test_ubuntu_26_04_uses_packaged_gnu_tools_when_shroot_cannot_dispatch_uutils(self):
         setup = self.run_script('--print-system-setup').stdout

@@ -64,7 +64,7 @@ and [SteamOS](#steamos-recovery-image).
 | Terminal only | `none` |
 | Individual windows | `apps`: Mousepad, Thunar and Xfce Terminal |
 | Whole desktop | `xfce` for X11; `weston` for Wayland with Xwayland |
-| KDE Plasma | `plasma` on Debian, NixOS or SteamOS; X11 on Ubuntu 26.04 |
+| KDE Plasma | `plasma` on Debian, Ubuntu 26.04, NixOS or SteamOS |
 | Fedora GNOME development kit | `gnome`; needs a Linux system bus, not just a session bus |
 
 For example, to install Debian with Xfce:
@@ -73,13 +73,14 @@ For example, to install Debian with Xfce:
 sh ~/install_linux.sh --distro debian --name work --gui xfce
 ```
 
-To install Ubuntu 26.04 with its packaged Plasma X11 session:
+To install Ubuntu 26.04 with Plasma:
 
 ```sh
 sh ~/install_linux.sh --distro ubuntu-26.04 --name ubuntu-plasma --gui plasma
 ```
 
-Open **Plasma Desktop (x11)** from **Apps** after installation. The `ubuntu`
+Open **Plasma Desktop (x11)** or **Plasma Desktop (wayland)** from **Apps** after
+installation. The `ubuntu`
 recipe still selects Ubuntu 24.04. `--resume` selects the Ubuntu recipe by the
 installed release. If Shroot cannot run Ubuntu 26.04's default uutils commands,
 setup switches the guest to Ubuntu's GNU coreutils package provider.
