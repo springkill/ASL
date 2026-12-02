@@ -11,7 +11,8 @@ public final class GraphicalPreferencesTest {
         RuntimeSourceFixture.verify(renderer + "static "
                 + RuntimeSourceFixture.nestedClass("GraphicalPreferences", "GraphicalPreferences") + """
             static class R { static class string {
-                static final int graphics_renderer_software = 1, graphics_renderer_automatic = 2;
+                static final int graphics_renderer_software = 1, graphics_renderer_automatic = 2,
+                        graphics_renderer_system_driver = 3, graphics_renderer_bundled_turnip = 4;
             } }
             static class Context {
                 static final int MODE_PRIVATE = 0;
@@ -39,6 +40,14 @@ public final class GraphicalPreferencesTest {
                 GraphicalPreferences.setRenderer(context, HostedRenderer.AUTOMATIC);
                 check(second.softwareOnly() && !GraphicalPreferences.renderer(context).softwareOnly(), "reset capture");
                 check(HostedRenderer.fromId(second.id) == second, "server transport round trip");
+                // Native MdgImportDriver values: automatic, system, Turnip.
+                check(HostedRenderer.AUTOMATIC.importDriver() == 0 && HostedRenderer.SYSTEM_DRIVER.importDriver() == 1
+                        && HostedRenderer.BUNDLED_TURNIP.importDriver() == 2, "import driver mapping");
+                check(!HostedRenderer.SYSTEM_DRIVER.softwareOnly() && !HostedRenderer.BUNDLED_TURNIP.softwareOnly(), "GPU drivers");
+                var labels = new java.util.HashSet<Integer>();
+                for (var mode : HostedRenderer.values()) labels.add(GraphicalPreferences.rendererLabel(mode));
+                check(labels.size() == HostedRenderer.values().length, "every renderer has its own label");
+                for (var mode : HostedRenderer.values()) check(HostedRenderer.fromId(mode.id) == mode, "stable ids");
                 try { HostedRenderer.fromId("invalid"); throw new AssertionError("silent fallback"); }
                 catch (IllegalArgumentException expected) { }
             }

@@ -60,6 +60,11 @@ typedef struct {
 
 /* One serialized owner per device; no process-global device or rendering mutex. */
 MdgDevice *mdg_device_create(bool software_only);
+/* Which Vulkan driver imports Linux DMA-BUFs for a GPU device. Automatic uses the
+ * Android driver when it can and otherwise the bundled Turnip bridge, if its
+ * startup self-test passes. Presentation always uses the Android driver. */
+typedef enum { MDG_IMPORT_AUTOMATIC, MDG_IMPORT_SYSTEM, MDG_IMPORT_TURNIP } MdgImportDriver;
+MdgDevice *mdg_device_create_import(bool software_only, MdgImportDriver driver);
 void mdg_device_destroy(MdgDevice *device);
 bool mdg_device_gpu(const MdgDevice *device);
 /* Optional Vulkan transfer import; individual allocations can still be rejected. */

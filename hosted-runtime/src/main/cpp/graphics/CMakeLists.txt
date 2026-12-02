@@ -26,7 +26,7 @@ if(MDG_ANDROID_BUILD)
             -DFRAGMENT=${CMAKE_CURRENT_BINARY_DIR}/quad.frag.spv -DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/shaders.h
             -P ${CMAKE_CURRENT_SOURCE_DIR}/embed-shaders.cmake
         DEPENDS quad.vert.spv quad.frag.spv embed-shaders.cmake)
-    target_sources(magicdesk_graphics PRIVATE vulkan.c dmabuf.c surface.c ${CMAKE_CURRENT_BINARY_DIR}/shaders.h)
+    target_sources(magicdesk_graphics PRIVATE vulkan.c dmabuf.c surface.c turnip.c ${CMAKE_CURRENT_BINARY_DIR}/shaders.h)
     target_include_directories(magicdesk_graphics PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
     target_compile_definitions(magicdesk_graphics PRIVATE MDG_ANDROID=1)
     target_link_libraries(magicdesk_graphics PUBLIC android dl log)

@@ -26,6 +26,9 @@ struct MdgImage {
     uint32_t dmabuf_offset;
     MdgBufferLease lease;
     bool external;
+    /* Turnip bridge: the hardware buffer is refreshed from bridge_source before each read. */
+    void *bridge;
+    int bridge_source, bridge_read;
 };
 struct MdgPass {
     MdgDevice *device;
@@ -42,6 +45,7 @@ struct MdgDevice {
     char name[256];
     char description[512];
     MdgStats stats;
+    void *turnip;
     bool (*completion_pending)(void *context);
     void *completion_context;
     MdgPass passes[MDG_SLOTS];
@@ -58,6 +62,8 @@ bool mdg_vk_ready(const MdgDevice *device);
 void mdg_vk_destroy(MdgDevice *device);
 bool mdg_vk_image(MdgImage *image);
 bool mdg_vk_linear_dmabuf(const MdgDevice *device);
+bool mdg_bridge_refresh(MdgImage *image);
+void mdg_bridge_read(MdgImage *image, int completion_fd);
 bool mdg_vk_import_dmabuf(MdgImage *image, const MdgLinearDmaBuf *buffer, MdgImportError *error);
 bool mdg_dmabuf_acquire(MdgImage *image, int *owned_fd);
 MdgSubmitResult mdg_dmabuf_ready(MdgImage *image, int *wait_fd);

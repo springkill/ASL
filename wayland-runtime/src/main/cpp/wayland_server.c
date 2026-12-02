@@ -599,6 +599,10 @@ static void keyboard_modifiers(struct wl_listener *listener, void *data) {
 static const struct wlr_keyboard_impl keyboard_impl = {.name = "magicdesk-host"};
 
 MdwServer *mdw_server_create(bool software_only) {
+    return mdw_server_create_import(software_only, 0);
+}
+
+MdwServer *mdw_server_create_import(bool software_only, int import_driver) {
     MdwServer *server = calloc(1, sizeof(*server));
     if (!server) return NULL;
     wl_list_init(&server->windows);
@@ -613,7 +617,7 @@ MdwServer *mdw_server_create(bool software_only) {
             !wlr_xdg_output_manager_v1_create(server->display, server->output_layout)) goto fail;
     server->backend = mdw_clock_create(wl_display_get_event_loop(server->display));
     if (!server->backend) goto fail;
-    server->renderer = mdw_renderer_create(software_only);
+    server->renderer = mdw_renderer_create_import(software_only, import_driver);
     if (!server->renderer || !wlr_renderer_init_wl_display(server->renderer, server->display)) goto fail;
     if (!mdw_dmabuf_init(server->display, server->renderer)) goto fail;
     server->allocator = mdw_allocator_create(server->renderer);

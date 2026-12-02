@@ -1090,6 +1090,8 @@
     <string name="graphics_renderer">Рендерер</string>
     <string name="graphics_renderer_automatic">Автоматически</string>
     <string name="graphics_renderer_software">Программный</string>
+    <string name="graphics_renderer_system_driver">Системный драйвер GPU</string>
+    <string name="graphics_renderer_bundled_turnip">Встроенный Turnip (Adreno)</string>
     <string name="settings_console_font_size">Размер шрифта по умолчанию</string>
     <string name="console_copy_failed">Буфер обмена недоступен</string>
     <string name="console_open_working_directory">Открыть текущую папку в файлах</string>

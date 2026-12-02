@@ -1,21 +1,42 @@
 #include "graphics_internal.h"
+#include "turnip.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <math.h>
 #include <poll.h>
+#include <stdio.h>
 #include <unistd.h>
 #ifdef MDG_ANDROID
 #include <android/hardware_buffer.h>
 #include <android/log.h>
+#include <linux/dma-buf.h>
+#include <sys/ioctl.h>
 #endif
 
 MdgDevice *mdg_device_create(bool software_only) {
+    return mdg_device_create_import(software_only, MDG_IMPORT_AUTOMATIC);
+}
+
+MdgDevice *mdg_device_create_import(bool software_only, MdgImportDriver driver) {
     MdgDevice *device = calloc(1, sizeof(*device));
     if (!device) return NULL;
     strcpy(device->name, "software");
     strcpy(device->description, software_only ? "backend=software, selection=explicit"
         : "backend=software, selection=automatic-fallback");
     if (!software_only) mdg_vk_create(device);
+    if (mdg_vk_ready(device) && (driver == MDG_IMPORT_TURNIP
+            || (driver == MDG_IMPORT_AUTOMATIC && !mdg_vk_linear_dmabuf(device)))) {
+        const char *reason = NULL;
+        device->turnip = mdg_turnip_get(&reason);
+        size_t used = strlen(device->description);
+        if (device->turnip) snprintf(device->description + used, sizeof(device->description) - used, ", dmabuf=turnip");
+        else snprintf(device->description + used, sizeof(device->description) - used,
+            ", dmabuf=unavailable (%s)", reason ? reason : "unknown");
+    } else if (mdg_vk_ready(device)) {
+        size_t used = strlen(device->description);
+        snprintf(device->description + used, sizeof(device->description) - used,
+            mdg_vk_linear_dmabuf(device) ? ", dmabuf=system" : ", dmabuf=unavailable");
+    }
     for (unsigned i = 0; i < MDG_SLOTS; ++i) {
         device->passes[i].device = device;
         device->passes[i].completion = -1;
@@ -24,7 +45,9 @@ MdgDevice *mdg_device_create(bool software_only) {
 }
 
 bool mdg_device_gpu(const MdgDevice *device) { return device && mdg_vk_ready(device); }
-bool mdg_device_linear_dmabuf(const MdgDevice *device) { return device && mdg_vk_linear_dmabuf(device); }
+bool mdg_device_linear_dmabuf(const MdgDevice *device) {
+    return device && (device->turnip ? mdg_vk_ready(device) : mdg_vk_linear_dmabuf(device));
+}
 const char *mdg_device_name(const MdgDevice *device) { return device ? device->name : "unavailable"; }
 const char *mdg_device_description(const MdgDevice *device) { return device ? device->description : "unavailable"; }
 MdgStats mdg_device_stats(const MdgDevice *device) { return device ? device->stats : (MdgStats){0}; }
@@ -81,6 +104,7 @@ MdgImage *mdg_image_new(MdgDevice *device, unsigned width, unsigned height) {
     image->stride = (size_t)width * 4;
     image->fence = -1;
     image->dmabuf_fd = -1;
+    image->bridge_source = image->bridge_read = -1;
     return image;
 }
 
@@ -137,6 +161,61 @@ MdgImage *mdg_image_hardware(MdgDevice *device, AHardwareBuffer *buffer) {
 #endif
 }
 
+/* The Android device samples a hardware buffer that Turnip refreshes from the
+ * client's DMA-BUF before each submission that reads it. */
+static bool bridge_import(MdgImage *image, const MdgLinearDmaBuf *buffer, MdgImportError *error) {
+#ifdef MDG_ANDROID
+    image->bridge_source = fcntl(buffer->fd, F_DUPFD_CLOEXEC, 0);
+    if (image->bridge_source < 0) { error->operation = "fcntl"; error->code = errno; return false; }
+    /* Producers publish implicit write fences; the bridge waits for them on the GPU. */
+    struct dma_buf_export_sync_file sync = {.flags = DMA_BUF_SYNC_READ, .fd = -1};
+    if (ioctl(image->bridge_source, DMA_BUF_IOCTL_EXPORT_SYNC_FILE, &sync)) {
+        error->operation = "DMA_BUF_IOCTL_EXPORT_SYNC_FILE"; error->code = errno; return false;
+    }
+    if (sync.fd >= 0) close(sync.fd);
+    AHardwareBuffer *target = mdg_turnip_target(image->device->turnip, image->width, image->height, buffer->format);
+    if (!target) { error->operation = "bridge target allocation"; return false; }
+    AHardwareBuffer_Desc desc;
+    AHardwareBuffer_describe(target, &desc);
+    image->hardware = target;
+    image->stride = (size_t)desc.stride * 4;
+    image->external = true;
+    if (!mdg_vk_image(image)) { error->operation = "texture allocation"; return false; }
+    image->bridge = mdg_turnip_copy_create(image->device->turnip, buffer, target, error);
+    return image->bridge != NULL;
+#else
+    (void)image; (void)buffer;
+    error->operation = "capability";
+    return false;
+#endif
+}
+
+bool mdg_bridge_refresh(MdgImage *image) {
+#ifdef MDG_ANDROID
+    struct dma_buf_export_sync_file producer = {.flags = DMA_BUF_SYNC_READ, .fd = -1};
+    if (ioctl(image->bridge_source, DMA_BUF_IOCTL_EXPORT_SYNC_FILE, &producer)) return false;
+    int consumer = image->bridge_read >= 0 ? fcntl(image->bridge_read, F_DUPFD_CLOEXEC, 0) : -1;
+    if (image->bridge_read >= 0 && consumer < 0) { if (producer.fd >= 0) close(producer.fd); return false; }
+    int done = -1;
+    if (!mdg_turnip_copy_submit(image->bridge, producer.fd, consumer, &done)) return false;
+    /* The producer must not overwrite the source until the copy has read it. */
+    struct dma_buf_import_sync_file read = {.flags = DMA_BUF_SYNC_READ, .fd = done};
+    if (ioctl(image->bridge_source, DMA_BUF_IOCTL_IMPORT_SYNC_FILE, &read)) { close(done); return false; }
+    mdg_image_set_fence(image, done);
+    return true;
+#else
+    (void)image;
+    return false;
+#endif
+}
+
+/* The next copy must not overwrite the hardware buffer before this read completes. */
+void mdg_bridge_read(MdgImage *image, int completion_fd) {
+    int owned = completion_fd >= 0 ? fcntl(completion_fd, F_DUPFD_CLOEXEC, 0) : -1;
+    if (image->bridge_read >= 0) close(image->bridge_read);
+    image->bridge_read = owned;
+}
+
 MdgImage *mdg_image_linear_dmabuf(MdgDevice *device, const MdgLinearDmaBuf *buffer, MdgImportError *error) {
     MdgImportError ignored;
     if (!error) error = &ignored;
@@ -153,7 +232,10 @@ MdgImage *mdg_image_linear_dmabuf(MdgDevice *device, const MdgLinearDmaBuf *buff
     image->format = buffer->format;
     image->stride = buffer->stride;
     image->dmabuf_offset = buffer->offset;
-    if (!mdg_vk_import_dmabuf(image, buffer, error)) { mdg_image_unref(image); return NULL; }
+    if (device->turnip ? !bridge_import(image, buffer, error) : !mdg_vk_import_dmabuf(image, buffer, error)) {
+        mdg_image_unref(image);
+        return NULL;
+    }
     *error = (MdgImportError){0};
     return image;
 }
@@ -161,6 +243,9 @@ MdgImage *mdg_image_linear_dmabuf(MdgDevice *device, const MdgLinearDmaBuf *buff
 void mdg_image_ref(MdgImage *image) { if (image) ++image->references; }
 void mdg_image_unref(MdgImage *image) {
     if (!image || --image->references) return;
+    mdg_turnip_copy_destroy(image->bridge);
+    if (image->bridge_source >= 0) close(image->bridge_source);
+    if (image->bridge_read >= 0) close(image->bridge_read);
     mdg_vk_image_destroy(image);
 #ifdef MDG_ANDROID
     if (image->hardware) AHardwareBuffer_release(image->hardware);

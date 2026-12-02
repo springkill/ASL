@@ -116,6 +116,8 @@ void mdw_content_drag(MdwServer *server, MdwOutput *output, MdwDragAction action
     uint64_t offer, double x, double y, bool accepted);
 
 MdwServer *mdw_server_create(bool software_only);
+/* import_driver selects the DMA-BUF importer (MdgImportDriver). */
+MdwServer *mdw_server_create_import(bool software_only, int import_driver);
 // Initial geometry of the session's persistent primary monitor. Application and
 // workspace hosts borrow it; creating it acquires no rendering or input owner.
 bool mdw_server_initial_output(MdwServer *server, int width, int height, double scale);

@@ -330,7 +330,8 @@ JNIEXPORT void JNICALL JNI(nativeFrame)(JNIEnv *env, jclass type, jlong handle, 
     mdw_server_frame(bridge->server, time_ns);
 }
 
-JNIEXPORT jlong JNICALL JNI(nativeStart)(JNIEnv *env, jobject owner, jint width, jint height, jdouble scale, jboolean software_only) {
+JNIEXPORT jlong JNICALL JNI(nativeStart)(JNIEnv *env, jobject owner, jint width, jint height, jdouble scale,
+        jboolean software_only, jint import_driver) {
     struct Bridge *bridge = calloc(1, sizeof(*bridge));
     if (!bridge) return 0;
     bridge->env = env;
@@ -355,7 +356,7 @@ JNIEXPORT jlong JNICALL JNI(nativeStart)(JNIEnv *env, jobject owner, jint width,
     if (!(*env)->ExceptionCheck(env)) bridge->content_reply = (*env)->GetMethodID(env, type, "onContentReply", "(JI)V");
     if (!(*env)->ExceptionCheck(env)) bridge->drag_event = (*env)->GetMethodID(env, type, "onDragEvent", "(JJZZ)V");
     (*env)->DeleteLocalRef(env, type);
-    if (!(*env)->ExceptionCheck(env)) bridge->server = mdw_server_create(software_only);
+    if (!(*env)->ExceptionCheck(env)) bridge->server = mdw_server_create_import(software_only, import_driver);
     if (bridge->server && !mdw_server_initial_output(bridge->server, width, height, scale)) {
         mdw_server_destroy(bridge->server);
         bridge->server = NULL;

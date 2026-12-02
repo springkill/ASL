@@ -180,6 +180,41 @@ pretending that KGSL is a DRM render node. Clients binding v1/v2 receive no
 formats because those versions cannot negotiate explicit modifiers. A renderer
 without DMA-BUF support exposes no DMA-BUF global. SHM remains available.
 
+### Turnip Import Bridge
+
+Some Android Vulkan drivers import AHardwareBuffers but not Linux DMA-BUFs
+(`VK_EXT_external_memory_dma_buf`); the Adreno 830 driver on OPPO OPD2409 is
+one. On such a device MagicDesk can import DMA-BUFs with a bundled Turnip
+(Mesa's open-source Adreno Vulkan driver, `libmagicdesk_turnip.so`) while the
+Android driver still samples and presents.
+
+The renderer setting selects the importer for new sessions:
+
+| Setting | DMA-BUF import |
+| --- | --- |
+| Automatic | Android driver when capable, otherwise the bundled Turnip bridge |
+| System GPU driver | Android driver only |
+| Built-in Turnip | bundled Turnip bridge, even when the Android driver is capable |
+| Software | none; software rendering |
+
+The bridge is process-wide and loads only when `/dev/kgsl-3d0` is accessible.
+Its startup self-test copies DMA-heap buffers into BGRA and RGBA hardware buffers
+and checks the pixels through gralloc's CPU mapping; any failure leaves DMA-BUF
+import unavailable and is reported in the device description, never as a session
+failure. Turnip imports the client DMA-BUF and the hardware buffer's pixel
+DMA-BUF (its first native-handle FD, at the stride from
+`AHardwareBuffer_describe`) and copies rows on its own queue. It does not use
+Mesa's gralloc helpers or the platform `libhardware`; the bundled library
+depends only on public NDK libraries.
+
+Each submission that reads a bridged image first submits the copy. The copy waits
+on the producer's exported implicit write fences and on the previous Android read
+of that hardware buffer, then publishes its completion as the DMA-BUF's implicit
+read fence and as the image's acquire fence. The bridge requires the kernel's
+DMA-BUF sync-file bridge; completion-owned leases are not used. Every read copies
+the full image, like the Android driver's transfer importer.
+
+
 ## Protocol Adapters
 
 ### Client GL Loaders

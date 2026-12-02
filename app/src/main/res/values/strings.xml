@@ -1070,6 +1070,8 @@
     <string name="graphics_renderer">Renderer</string>
     <string name="graphics_renderer_automatic">Automatic</string>
     <string name="graphics_renderer_software">Software</string>
+    <string name="graphics_renderer_system_driver">System GPU driver</string>
+    <string name="graphics_renderer_bundled_turnip">Built-in Turnip (Adreno)</string>
     <string name="settings_console_font_size">Default font size</string>
     <string name="console_copy_failed">Clipboard unavailable</string>
     <string name="console_open_working_directory">Open current folder in Files</string>

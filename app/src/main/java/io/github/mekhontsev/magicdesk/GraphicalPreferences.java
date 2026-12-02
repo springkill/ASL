@@ -18,7 +18,11 @@ final class GraphicalPreferences {
     }
 
     static int rendererLabel(HostedRenderer renderer) {
-        return renderer == HostedRenderer.SOFTWARE ? R.string.graphics_renderer_software
-                : R.string.graphics_renderer_automatic;
+        return switch (renderer) {
+            case AUTOMATIC -> R.string.graphics_renderer_automatic;
+            case SYSTEM_DRIVER -> R.string.graphics_renderer_system_driver;
+            case BUNDLED_TURNIP -> R.string.graphics_renderer_bundled_turnip;
+            case SOFTWARE -> R.string.graphics_renderer_software;
+        };
     }
 }

@@ -1053,6 +1053,8 @@
     <string name="graphics_renderer">レンダラー</string>
     <string name="graphics_renderer_automatic">自動</string>
     <string name="graphics_renderer_software">ソフトウェア</string>
+    <string name="graphics_renderer_system_driver">システムの GPU ドライバー</string>
+    <string name="graphics_renderer_bundled_turnip">内蔵 Turnip（Adreno）</string>
     <string name="settings_console_font_size">既定のフォントサイズ</string>
     <string name="console_copy_failed">クリップボードが利用できません</string>
     <string name="console_open_working_directory">現在のフォルダをファイルで開く</string>

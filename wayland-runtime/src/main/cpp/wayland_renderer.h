@@ -7,6 +7,8 @@ struct wlr_buffer;
 struct wlr_dmabuf_attributes;
 struct wl_event_loop;
 struct wlr_renderer *mdw_renderer_create(bool software_only);
+/* import_driver is an MdgImportDriver. */
+struct wlr_renderer *mdw_renderer_create_import(bool software_only, int import_driver);
 struct wlr_allocator *mdw_allocator_create(struct wlr_renderer *renderer);
 MdgImage *mdw_buffer_image(struct wlr_buffer *buffer);
 MdgDevice *mdw_renderer_device(struct wlr_renderer *renderer);

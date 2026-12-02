@@ -93,7 +93,7 @@ if(MDW_BUILD_JNI)
         target_link_libraries(wayland-completion-executor-test PRIVATE magicdesk_wayland magicdesk_frame)
         target_compile_options(wayland-completion-executor-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
         target_link_options(wayland-completion-executor-test PRIVATE -Wl,-z,defs
-            -Wl,-z,max-page-size=16384 -Wl,--exclude-libs,ALL -Wl,--wrap=mdw_server_create)
+            -Wl,-z,max-page-size=16384 -Wl,--exclude-libs,ALL -Wl,--wrap=mdw_server_create_import)
     endif()
 endif()
 enable_testing()

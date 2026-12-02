@@ -475,6 +475,9 @@ bool mdg_vk_submit(MdgPass *pass) {
         VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, 0, false, true);
     if (gpu->EndCommandBuffer(native->command)) return false;
     images[image_count++] = pass->target;
+    /* Bridged images are refreshed by Turnip; their fence then orders this read. */
+    for (unsigned i = 0; i < image_count; ++i)
+        if (images[i]->bridge && !mdg_bridge_refresh(images[i])) return false;
     unsigned wait_count = 0;
     VkPipelineStageFlags stages[MDG_MAX_DRAWS + 1];
     for (unsigned i = 0; i < image_count; ++i) {
@@ -507,6 +510,7 @@ bool mdg_vk_submit(MdgPass *pass) {
     mdg_image_set_fence(pass->target, fd);
     if (!mdg_image_fence(pass->target, &pass->completion)) { gpu->lost = true; return false; }
     for (unsigned i = 0; i < image_count; ++i) {
+        if (images[i]->bridge) mdg_bridge_read(images[i], fd);
         if (images[i]->dmabuf_fd >= 0 && !mdg_dmabuf_release(images[i], fd)) {
             gpu->lost = true;
             return false;

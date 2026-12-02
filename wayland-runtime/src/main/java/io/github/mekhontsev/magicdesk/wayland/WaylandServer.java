@@ -125,11 +125,12 @@ public final class WaylandServer extends IWaylandServer.Stub {
     private void start() {
         if (!lifecycle.beginStart()) return;
         try {
+            var renderer = io.github.mekhontsev.magicdesk.hosted.HostedRenderer.fromId(
+                    required(io.github.mekhontsev.magicdesk.hosted.HostedRenderer.ENVIRONMENT));
             handle = nativeStart(Integer.parseInt(required("MAGICDESK_WAYLAND_WIDTH")),
                     Integer.parseInt(required("MAGICDESK_WAYLAND_HEIGHT")),
                     Double.parseDouble(required("MAGICDESK_WAYLAND_SCALE")),
-                    io.github.mekhontsev.magicdesk.hosted.HostedRenderer.fromId(
-                            required(io.github.mekhontsev.magicdesk.hosted.HostedRenderer.ENVIRONMENT)).softwareOnly());
+                    renderer.softwareOnly(), renderer.importDriver());
             if (handle == 0) throw new IllegalStateException("Cannot start Wayland compositor");
             try {
                 displays = context.getSystemService(DisplayManager.class);
@@ -647,7 +648,7 @@ public final class WaylandServer extends IWaylandServer.Stub {
         return value;
     }
 
-    private native long nativeStart(int width, int height, double scale, boolean softwareOnly);
+    private native long nativeStart(int width, int height, double scale, boolean softwareOnly, int importDriver);
     private static native String nativeMemoryLabel();
     private static native int nativeEventFd(long server);
     private static native int nativeDispatch(long server);
