@@ -564,12 +564,13 @@ the catalog; none of those grants selects the execution UID.
 The Gradle build compiles the pinned runtime on Linux with NDK 27.3.13750724,
 or on the phone with Termux Clang. Both target ARM64/API 34 and use the same
 Meson cross definition. Build tools include CMake 3.24+, Ninja, make, pkg-config,
-Bison, Flex, a host C compiler and Expat development files for the host scanner.
+Bison, Flex, a host C compiler, Expat development files for the host scanner
+and `glslangValidator` (Debian/Ubuntu `glslang-tools`, Termux `glslang`) for Mesa's Turnip shaders.
 Meson can be installed in a build-local environment:
 
 ```sh
 python -m venv build/wayland-tools
-build/wayland-tools/bin/pip install meson==1.9.1
+build/wayland-tools/bin/pip install meson==1.9.1 Mako==1.3.10 PyYAML==6.0.2 packaging==25.0
 ./gradlew :wayland-runtime:assembleDebug :wayland-runtime:testDebugUnitTest :wayland-runtime:lintDebug
 ```
 
@@ -578,6 +579,10 @@ build downloads pinned archives with SHA-256 verification, uses an isolated
 pkg-config prefix and disables external wlroots backends, XWayland and wlroots'
 GPU renderers. Composition uses MagicDesk's shared graphics backend.
 `wayland-runtime/native-deps/CMakeLists.txt` owns the source versions.
+The same build compiles the bundled Turnip import bridge from pinned Mesa
+(see [graphics](graphics.md#turnip-import-bridge)); Mesa's generators need the
+Python packages installed above. `mesa-android-app.patch` keeps Mesa's
+`libhardware` stub private, so the library depends only on public NDK libraries.
 The protocol scanner is built from the same pinned Wayland source for the
 build machine, separately from the target libraries. Its native pkg-config
 search is separate from the private Android dependency prefix. Meson does not

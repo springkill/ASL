@@ -45,3 +45,20 @@ set(host_environment ${CMAKE_COMMAND} -E env
     --unset=PKG_CONFIG_LIBDIR --unset=PKG_CONFIG_PATH --unset=PKG_CONFIG_SYSROOT_DIR
     "CC=${MDW_HOST_CC}")
 set(meson_cross --cross-file=${CMAKE_CURRENT_BINARY_DIR}/android.ini)
+
+# Mesa's Vulkan driver also needs C++. The C cross definition stays unchanged;
+# this file only adds the matching C++ compiler and its flags.
+string(REGEX REPLACE "clang(-[0-9]+)?$" "clang++" MDW_CXX_COMPILER "${CMAKE_C_COMPILER}")
+set(target_cxx_compiler "${MDW_CXX_COMPILER}")
+if(CMAKE_C_COMPILER_TARGET)
+    list(APPEND target_cxx_compiler "--target=${CMAKE_C_COMPILER_TARGET}")
+endif()
+if(CMAKE_SYSROOT)
+    list(APPEND target_cxx_compiler "--sysroot=${CMAKE_SYSROOT}")
+endif()
+meson_array(MDW_MESON_CXX ${target_cxx_compiler})
+# NDK Clang rejects narrowing that upstream Mesa's GCC builds only warn about.
+meson_array(MDW_MESON_CXXFLAGS ${target_cflags} -Wno-c++11-narrowing)
+meson_array(MDW_MESON_CXXLDFLAGS ${target_ldflags} -static-libstdc++)
+configure_file(android-cpp.ini.in android-cpp.ini @ONLY)
+set(meson_cross_cpp ${meson_cross} --cross-file=${CMAKE_CURRENT_BINARY_DIR}/android-cpp.ini)

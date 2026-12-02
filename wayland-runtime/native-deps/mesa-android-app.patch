@@ -1,0 +1,35 @@
+--- a/src/android_stub/hardware_stub.cpp
++++ b/src/android_stub/hardware_stub.cpp
+@@ -1,10 +1,12 @@
++#include <errno.h>
+ #include <hardware/hardware.h>
+ 
+ extern "C" {
+ 
+ int hw_get_module(const char *id, const struct hw_module_t **module)
+ {
+-   return 0;
++   /* No HAL modules are reachable from an application process. */
++   return -ENOENT;
+ }
+ 
+ }
+--- a/src/android_stub/meson.build
++++ b/src/android_stub/meson.build
+@@ -7,6 +7,16 @@
+   endif
+ 
+   foreach lib : lib_names
++    if lib == 'hardware'
++      # Applications cannot load the platform libhardware; keep its stub private.
++      stub_libs += static_library(
++        lib,
++        files(lib + '_stub.cpp'),
++        include_directories : inc_include,
++        install : false,
++      )
++      continue
++    endif
+     stub_libs += shared_library(
+       lib,
+       files(lib + '_stub.cpp'),
