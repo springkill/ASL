@@ -6306,6 +6306,15 @@ if [ "$gui_services" = yes ]; then
         flatpak repair --system
     fi
 
+    # Android owns screen locking. A guest locker (Plasma's kscreenlocker) would ask for a
+    # password the image account does not have; /etc/xdg is a default users can override.
+    mkdir -p /etc/xdg
+    cat > /etc/xdg/kscreenlockerrc <<'LOCKER'
+[Daemon]
+Autolock=false
+LockOnResume=false
+LOCKER
+
     # Scheduling policy is launch-scoped, not a replacement for distro config.
     for config in client.conf client-rt.conf; do
         rm -f "/etc/pipewire/$config.d/90-magicdesk-scheduling.conf"
