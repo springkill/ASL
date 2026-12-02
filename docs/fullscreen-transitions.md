@@ -77,6 +77,11 @@ Phone HOME navigation reveals a hidden taskbar through the UI gateway. Typed
 task-area identity classifies these delegates as infrastructure, not fullscreen apps
 that would cover the desktop or disable the taskbar.
 
+While the phone Desktop holds the HOME role, `ShellPhoneForeignHomePolicy`
+cancels MAIN/HOME starts addressed to another package and presents the phone
+Desktop instead; see [display architecture](architecture-displays.md). The
+following containment handles a firmware launcher start that is not cancelled.
+
 If firmware starts the previous system launcher explicitly in the phone's
 chrome area ([ColorOS reproduction](https://github.com/mekhontsev/magicdesk/issues/42)),
 MagicDesk uses the task's actual display, area, user and HOME
@@ -86,7 +91,7 @@ below a new root HOME task; a task display area returns its preferred root
 before any other, so containment acts on that root when the leaf is its only
 child and moves it to the bottom of the chrome area. Containing only the leaf
 leaves display focus on the hidden launcher and drops keyboard input. The HOME
-slot stays occupied; no system-wide launch is cancelled.
+slot stays occupied.
 
 A repeated Home key restarts a launcher that is already running. A restart in
 the chrome area is routed again. A restart of the previous system launcher in

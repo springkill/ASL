@@ -465,11 +465,16 @@ public final class TaskDisplayAreaLaunchCommand {
 
     static int launchFullscreenTaskBehind(Object service, int displayId, Intent intent, Object areaToken)
             throws ReflectiveOperationException {
+        return launchFullscreenTaskBehind(service, displayId, intent, areaToken,
+                FrameworkTaskSnapshot.ACTIVITY_TYPE_STANDARD);
+    }
+
+    static int launchFullscreenTaskBehind(Object service, int displayId, Intent intent, Object areaToken,
+            int activityType) throws ReflectiveOperationException {
         if (intent == null || intent.getComponent() == null) {
             throw new IllegalArgumentException("structural launch requires an explicit target");
         }
-        final ActivityOptions options = fullscreenOptions(displayId, areaToken,
-                FrameworkTaskSnapshot.ACTIVITY_TYPE_STANDARD);
+        final ActivityOptions options = fullscreenOptions(displayId, areaToken, activityType);
         FrameworkActivityLaunchApi.avoidMoveToFront(options);
         final android.os.IBinder cookie = FrameworkActivityLaunchApi.markLaunch(options);
         launchActivity(service, intent, options);

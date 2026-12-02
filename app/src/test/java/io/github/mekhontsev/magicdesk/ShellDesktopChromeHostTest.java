@@ -44,8 +44,11 @@ public final class ShellDesktopChromeHostTest {
                 static final String TAG="test";
                 static class Display { static final int INVALID_DISPLAY=-1; }
                 record TaskDisplayAreaHandle(int featureId) {}
-                record ComponentName(boolean chrome) {}
+                record ComponentName(boolean chrome, boolean placeholder) {}
                 record Task(int id, int area, ComponentName component) {}
+                static class PhoneHomePlaceholderActivity {
+                    static final ComponentName COMPONENT = new ComponentName(false, true);
+                }
                 static class DesktopChromeActivity {
                     static boolean isChromeComponent(ComponentName c) { return c != null && c.chrome(); }
                 }
@@ -54,8 +57,10 @@ public final class ShellDesktopChromeHostTest {
                     static boolean denied;
                     static List<Task> getTasks(Object service,int display) throws ReflectiveOperationException {
                         if (denied) throw new IllegalAccessException("offline");
-                        return List.of(new Task(1,5,new ComponentName(true)),new Task(2,6,new ComponentName(true)),
-                                new Task(3,5,new ComponentName(false)));
+                        return List.of(new Task(1,5,new ComponentName(true,false)),new Task(2,6,new ComponentName(true,false)),
+                                new Task(3,5,new ComponentName(false,false)),
+                                new Task(4,5,PhoneHomePlaceholderActivity.COMPONENT),
+                                new Task(8,6,PhoneHomePlaceholderActivity.COMPONENT));
                     }
                     static Object findTask(Object s,int d,int id) throws ReflectiveOperationException {
                         return getTasks(s,d).stream().filter(t->t.id()==id).findFirst().orElse(null);
@@ -69,7 +74,7 @@ public final class ShellDesktopChromeHostTest {
                 TaskDisplayAreaHandle mArea=new TaskDisplayAreaHandle(5);
                 public static void verify() throws Exception {
                     var host=new Fixture();
-                    check(host.findOwnedTaskIds().equals(Set.of(1)), "cleanup crossed the area boundary");
+                    check(host.findOwnedTaskIds().equals(Set.of(1,4)), "cleanup crossed the area boundary or kept the HOME placeholder");
                     HiddenTaskApi.denied=true;
                     try { host.findOwnedTask(); throw new AssertionError("unavailable task treated as absent"); }
                     catch (IllegalStateException expected) {}
@@ -77,7 +82,7 @@ public final class ShellDesktopChromeHostTest {
                     catch (Exception expected) {}
                 }
                 """ + RuntimeSourceFixture.methods("ShellDesktopChromeHost",
-                        "findOwnedTask", "findOwnedTaskIds", "isOwnedTask"));
+                        "findOwnedTask", "findOwnedTaskIds", "isOwnedTask", "isOwnedPlaceholder"));
     }
 
     private static void verify(final String scenario) throws Exception {
