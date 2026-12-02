@@ -33,6 +33,7 @@ public final class WaylandActivitySnapshotTest {
                 float unitScale(Object activity) { return 1; }
             }
             static class HostedStartupWindow { static boolean temporary(Object activity) { return false; } }
+            static class HostedRefreshRate { static void preferFastest(Object activity) { } }
             static class GraphicalApplicationLaunch { static Object reference(Object activity,Object recipe) { return null; } }
             static class DesktopRuntimeBridge { static void refreshTaskPresentations() { } }
             static class R { static class string { static final int graphics_waiting_application=1; } }

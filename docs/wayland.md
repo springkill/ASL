@@ -172,8 +172,10 @@ remains explicit, without a different UID or system-policy fallback.
   supplies one-shot native `AChoreographer` ticks while its default display is on.
   The standalone executor does not use the Java `Choreographer`: firmware hooks in
   its frame dispatch can require libraries that only zygote-started processes load. An
-  independent 60 Hz deadline source takes over when that display is unavailable
-  or off. Both stop at idle. This is a shared scheduling clock, not per-monitor
+  independent deadline source at the same rate takes over when that display is unavailable
+  or off. Both stop at idle. Output modes report the default display's current
+  refresh rate (60 Hz until it is known); a whole-desktop host requests the
+  fastest Android display mode at its resolution, as X11 does. This is a shared scheduling clock, not per-monitor
   physical-vsync synchronization. Output credit, visibility and GPU fences still
   admit each output separately. Once scene output selection is established,
   frame callbacks are flushed before composition so clients can prepare their

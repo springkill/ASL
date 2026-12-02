@@ -376,6 +376,12 @@ JNIEXPORT jlong JNICALL JNI(nativeStart)(JNIEnv *env, jobject owner, jint width,
     return (jlong)(intptr_t)bridge;
 }
 
+JNIEXPORT void JNICALL JNI(nativeSetRefresh)(JNIEnv *env, jclass type, jlong handle, jint refresh_mhz) {
+    (void)env; (void)type;
+    struct Bridge *bridge = (void *)(intptr_t)handle;
+    mdw_server_set_refresh(bridge->server, refresh_mhz);
+}
+
 JNIEXPORT void JNICALL JNI(nativeUseFrameClock)(JNIEnv *env, jclass type, jlong handle, jboolean enabled) {
     (void)env; (void)type;
     struct Bridge *bridge = (void *)(intptr_t)handle;

@@ -124,6 +124,8 @@ bool mdw_server_initial_output(MdwServer *server, int width, int height, double 
 void mdw_server_set_events(MdwServer *server, const MdwEvents *events);
 /* Optional one-shot host clock; null retains the native event-loop timer. */
 void mdw_server_set_frame_clock(MdwServer *server, void (*request)(void *), void *context);
+/* Host display refresh in mHz; every output mode reports it. */
+void mdw_server_set_refresh(MdwServer *server, int refresh_mhz);
 void mdw_server_frame(MdwServer *server, int64_t time_ns);
 const char *mdw_server_socket(const MdwServer *server);
 /* Immutable startup metadata; no driver queries. */

@@ -107,6 +107,8 @@ public final class WaylandActivity extends Activity implements WaylandSessions.L
         status.setVisibility(session.error().isEmpty() ? View.GONE : View.VISIBLE);
         if (current.mapped() && binding == null && surface.getWidth() > 0 && surface.getHeight() > 0) {
             binding = new WaylandHostBinding(this, surface, session, window);
+            // A whole desktop presents continuously; run it at the panel's fastest mode.
+            if (session.desktop) HostedRefreshRate.preferFastest(this);
         } else if (!current.mapped() && binding != null) { binding.close(); binding = null; }
         if (binding != null) binding.refresh();
     }

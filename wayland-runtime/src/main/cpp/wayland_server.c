@@ -701,7 +701,7 @@ bool mdw_server_initial_output(MdwServer *server, int width, int height, double 
     wlr_output_state_init(&state);
     wlr_output_state_set_enabled(&state, true);
     wlr_output_state_set_scale(&state, scale);
-    wlr_output_state_set_custom_mode(&state, width, height, 60000);
+    wlr_output_state_set_custom_mode(&state, width, height, mdw_clock_refresh(server->backend));
     bool committed = wlr_output_commit_state(output, &state);
     wlr_output_state_finish(&state);
     if (!committed) { wlr_output_destroy(output); return false; }
@@ -740,6 +740,10 @@ bool mdw_output_refresh(MdwOutput *output) {
 
 void mdw_server_set_events(MdwServer *server, const MdwEvents *events) {
     server->events = events ? *events : (MdwEvents){0};
+}
+
+void mdw_server_set_refresh(MdwServer *server, int refresh_mhz) {
+    mdw_clock_set_refresh(server->backend, refresh_mhz);
 }
 
 void mdw_server_set_frame_clock(MdwServer *server, void (*request)(void *), void *context) {
@@ -868,7 +872,7 @@ bool mdw_output_viewport(MdwOutput *output, int x, int y, int width, int height)
         wlr_output_state_set_render_format(&state, DRM_FORMAT_ABGR8888);
         wlr_output_state_set_enabled(&state, true);
         wlr_output_state_set_scale(&state, output->render_scale);
-        wlr_output_state_set_custom_mode(&state, width, height, 60000);
+        wlr_output_state_set_custom_mode(&state, width, height, mdw_clock_refresh(output->server->backend));
         committed = commit_geometry(output, &state);
         wlr_output_state_finish(&state);
     }
@@ -897,7 +901,8 @@ bool mdw_output_set_visible(MdwOutput *output, bool visible) {
     if (visible) {
         wlr_output_state_set_render_format(&state, DRM_FORMAT_ABGR8888);
         wlr_output_state_set_scale(&state, output->render_scale);
-        wlr_output_state_set_custom_mode(&state, output->viewport_width, output->viewport_height, 60000);
+        wlr_output_state_set_custom_mode(&state, output->viewport_width, output->viewport_height, 
+            mdw_clock_refresh(output->server->backend));
     }
     bool committed = visible ? commit_geometry(output, &state) : wlr_output_commit_state(output->output, &state);
     wlr_output_state_finish(&state);

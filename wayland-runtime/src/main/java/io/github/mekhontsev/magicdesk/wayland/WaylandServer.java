@@ -166,6 +166,8 @@ public final class WaylandServer extends IWaylandServer.Stub {
     private void updateFrameClock() {
         if (handle == 0) return;
         Display display = displays == null ? null : displays.getDisplay(Display.DEFAULT_DISPLAY);
+        // Outputs report the display's current rate; the frame clock already follows its vsync.
+        if (display != null) nativeSetRefresh(handle, Math.round(display.getRefreshRate() * 1000));
         boolean enabled = frameClockAvailable && display != null && display.getState() == Display.STATE_ON;
         if (displayClock == enabled) return;
         displayClock = enabled;
@@ -659,6 +661,7 @@ public final class WaylandServer extends IWaylandServer.Stub {
     private static native void nativeStop(long server);
     private static native void nativeFrame(long server, long timeNanos);
     private static native void nativeUseFrameClock(long server, boolean enabled);
+    private static native void nativeSetRefresh(long server, int refreshMilliHz);
     private static native boolean nativeHasFrameClock();
     private static native long nativeOpenOutput(long server, long window, int width, int height);
     private static native boolean nativeResize(long output, int width, int height);

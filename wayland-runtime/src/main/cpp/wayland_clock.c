@@ -17,6 +17,7 @@ struct Clock {
     void *context;
     uint64_t sequence;
     unsigned next_output;
+    int refresh_mhz;
     int64_t last_tick;
     bool armed, started, ticking;
 };
@@ -44,7 +45,7 @@ static void schedule(struct Output *output) {
     clock->armed = true;
     if (clock->request) clock->request(clock->context);
     else {
-        int64_t remaining = clock->last_tick + 16666667 - monotonic_ns();
+        int64_t remaining = clock->last_tick + 1000000000000ll / clock->refresh_mhz - monotonic_ns();
         /* EVENT_WAIT: fallback frame deadline; no timer remains armed at idle. */
         wl_event_source_timer_update(clock->timer, remaining > 0 ? (remaining + 999999) / 1000000 : 1);
     }
@@ -59,8 +60,12 @@ static void needs_frame(struct wl_listener *listener, void *data) {
 static void present(void *data) {
     struct Output *output = data;
     output->present = NULL;
+    /* Presentation feedback carries the frame interval; clients such as nested
+     * KWin derive their output refresh from it, not from the mode list. */
+    int refresh = output->base.refresh > 0 ? output->base.refresh : output->clock->refresh_mhz;
     struct wlr_output_event_present event = {
         .commit_seq = output->present_sequence, .presented = true,
+        .refresh = (int)(1000000000000ll / refresh),
     };
     wlr_output_send_present(&output->base, &event);
 }
@@ -105,7 +110,7 @@ struct wlr_output *mdw_clock_output(struct wlr_backend *base, unsigned width, un
     output->clock = clock;
     struct wlr_output_state state;
     wlr_output_state_init(&state);
-    wlr_output_state_set_custom_mode(&state, width, height, 60000);
+    wlr_output_state_set_custom_mode(&state, width, height, clock->refresh_mhz);
     wlr_output_init(&output->base, base, &output_impl, clock->loop, &state);
     wlr_output_state_finish(&state);
     output->needs_frame.notify = needs_frame;
@@ -132,6 +137,26 @@ void mdw_clock_tick(struct wlr_backend *base, int64_t time_ns) {
         wlr_output_send_frame(&output->base);
     }
     clock->ticking = false;
+}
+
+int mdw_clock_refresh(struct wlr_backend *base) {
+    struct Clock *clock = wl_container_of(base, clock, base);
+    return clock->refresh_mhz;
+}
+
+void mdw_clock_set_refresh(struct wlr_backend *base, int refresh_mhz) {
+    struct Clock *clock = wl_container_of(base, clock, base);
+    if (refresh_mhz < 24000 || refresh_mhz > 240000 || refresh_mhz == clock->refresh_mhz) return;
+    clock->refresh_mhz = refresh_mhz;
+    struct Output *output;
+    wl_list_for_each(output, &clock->outputs, link) {
+        if (!output->base.enabled) continue;
+        struct wlr_output_state state;
+        wlr_output_state_init(&state);
+        wlr_output_state_set_custom_mode(&state, output->base.width, output->base.height, refresh_mhz);
+        wlr_output_commit_state(&output->base, &state);
+        wlr_output_state_finish(&state);
+    }
 }
 
 bool mdw_clock_frame_ready(struct wlr_output *base) {
@@ -198,6 +223,7 @@ struct wlr_backend *mdw_clock_create(struct wl_event_loop *loop) {
     if (!clock->timer) { free(clock); return NULL; }
     wlr_backend_init(&clock->base, &backend_impl);
     wl_list_init(&clock->outputs);
+    clock->refresh_mhz = 60000;
     clock->loop_destroy.notify = loop_destroy;
     wl_event_loop_add_destroy_listener(loop, &clock->loop_destroy);
     return &clock->base;
