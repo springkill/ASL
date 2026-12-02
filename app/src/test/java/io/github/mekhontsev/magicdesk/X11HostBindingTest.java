@@ -7,6 +7,12 @@ public final class X11HostBindingTest {
         RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk", "static " + RuntimeSourceFixture.nestedClass("X11HostBinding", "X11HostBinding") + """
             static final List<String> events = new ArrayList<>();
             static class HostedUiScale { static float resolve(Activity activity) { return 1.3f; } }
+            static class HostedRefreshRate {
+                static int preferred;
+                static void preferFastest(Activity activity) { preferred++; }
+                static int current(Activity activity) { return 120; }
+                static Runnable observe(Activity activity, Runnable changed) { return () -> events.add("modes"); }
+            }
             static class HostedStartupWindow { static boolean temporary(Activity activity) { return false; } }
             static class Configuration { int densityDpi = 320; }
             static class Resources {
@@ -89,6 +95,8 @@ public final class X11HostBindingTest {
                         densities.add(host);
                     }
                     void releaseDensity(Object host) { densities.remove(host); events.add("density"); }
+                    int refreshRate;
+                    void hostRefreshRate(int hz) { refreshRate = hz; }
                     X11Session.Output openOutput(long id) { opens++; return output = new X11Session.Output(); }
                     List<X11Session.Window> windows() { return windows; }
                     boolean claimWindowControl(long id, Object host) { return owners.computeIfAbsent(id, key -> host) == host; }
@@ -180,6 +188,7 @@ public final class X11HostBindingTest {
                 int[] changes = {0};
                 var host = new X11HostBinding(activity, surface, session, 31, true, () -> changes[0]++);
                 check(session.listeners.size() == 1 && session.densities.contains(host) && session.hosts.contains(10), "host registration");
+                check(session.refreshRate == 120 && HostedRefreshRate.preferred == 0, "application host publishes its rate without requesting a mode");
                 host.refresh(31, true);
                 check(surface.gamepads == session.execution.gamepads(), "host must borrow its executor gamepad route");
                 var output = session.output;
@@ -202,10 +211,11 @@ public final class X11HostBindingTest {
                 check(surface.width == 0 && surface.height == 0, "unavailable frame clears geometry");
 
                 var other = new X11HostBinding(new Activity(20), new HostedSurfaceView(), session, 31, false, () -> {});
+                check(HostedRefreshRate.preferred == 1, "whole-desktop host requests the fastest display mode");
                 other.refresh(31, true);
                 check(other.immersiveRequest() == null && HostedFullscreen.created.size() == 1, "only one fullscreen responder per window");
                 events.clear(); host.close(false);
-                check(events.equals(List.of("fullscreen", "owner", "exchange", "unlisten", "density", "host", "output")), "recreation release order: " + events);
+                check(events.equals(List.of("fullscreen", "owner", "exchange", "unlisten", "modes", "density", "host", "output")), "recreation release order: " + events);
                 check(output.closed && fullscreen.closed && session.clientCloses == 0 && session.serverCloses == 0, "recreation retains client and server");
                 check(!session.densities.contains(host) && session.densities.contains(other), "other host retains density registration");
                 int eventCount = events.size(); host.close(true); host.onChanged(); host.onFrame(output, 20, 40, true);
@@ -224,7 +234,7 @@ public final class X11HostBindingTest {
                         "force bypasses client confirmation without removing the host early");
                 session.windows = List.of();
                 events.clear(); other.close(true);
-                check(events.equals(List.of("fullscreen", "owner", "exchange", "unlisten", "density", "host", "output")), "client close order: " + events);
+                check(events.equals(List.of("fullscreen", "owner", "exchange", "unlisten", "modes", "density", "host", "output")), "client close order: " + events);
                 check(session.clientCloses == 3 && session.listeners.isEmpty() && session.densities.isEmpty() && session.hosts.isEmpty(), "individual host releases all leases without duplicate close");
 
                 var desktopSession = new X11Sessions.Session();

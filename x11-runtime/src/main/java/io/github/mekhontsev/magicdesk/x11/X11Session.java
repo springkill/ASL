@@ -67,6 +67,7 @@ public final class X11Session implements AutoCloseable {
     private final X11DataExchange dataExchange;
     private boolean windowsChanged;
     private int dpi;
+    private int refreshRate;
     private int colorScheme = -1;
     private int nextInspection;
     private int nextShell;
@@ -128,6 +129,7 @@ public final class X11Session implements AutoCloseable {
                 connected = true;
                 nativeData(nativeHandle, X11DataExchange.ENABLE, 0, 0, 0, 0, 0, 0, 0, "", -1);
                 if (dpi != 0) nativeDpi(nativeHandle, dpi);
+                if (refreshRate != 0) nativeRefresh(nativeHandle, refreshRate);
                 if (colorScheme >= 0) nativeColorScheme(nativeHandle, colorScheme);
                 windows.clear();
                 nativeObserveWindows(nativeHandle);
@@ -159,6 +161,19 @@ public final class X11Session implements AutoCloseable {
             if (dpi == value) return;
             dpi = value;
             if (connected) nativeDpi(nativeHandle, dpi);
+        });
+    }
+
+    /**
+     * Refresh rate of the display presenting this screen. X clients see it as the RandR mode rate,
+     * and Present paces their frames to it.
+     */
+    public void setRefreshRate(int hz) {
+        if (hz < 24 || hz > 240) throw new IllegalArgumentException("Invalid X11 refresh rate");
+        post(() -> {
+            if (refreshRate == hz) return;
+            refreshRate = hz;
+            if (connected) nativeRefresh(nativeHandle, hz);
         });
     }
 
@@ -750,6 +765,7 @@ public final class X11Session implements AutoCloseable {
     private static native void nativeInspectWindow(long handle, int serial, int window, int limit);
     private static native void nativeCloseWindow(long handle, int window, boolean force);
     private static native void nativeDpi(long handle, int dpi);
+    private static native void nativeRefresh(long handle, int hz);
     private static native void nativeColorScheme(long handle, int value);
     private static native void nativeConfirmWindowState(long handle, int window, int requestSerial, boolean fullscreen);
     private static native void nativeConfirmMaximized(long handle, int window, int requestSerial, int axes);

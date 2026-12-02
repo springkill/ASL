@@ -372,6 +372,10 @@ extern "C" JNIEXPORT void JNICALL JNI(X11Session_nativeCloseWindow)(JNIEnv*, jcl
     lorieCloseWindow(((Connection*)ptr)->native, window, force);
 }
 
+extern "C" JNIEXPORT void JNICALL JNI(X11Session_nativeRefresh)(JNIEnv*, jclass, jlong ptr, jint hz) {
+    lorieSetScreenRefresh(((Connection*)ptr)->native, hz);
+}
+
 extern "C" JNIEXPORT void JNICALL JNI(X11Session_nativeDpi)(JNIEnv*, jclass, jlong ptr, jint dpi) {
     lorieSetScreenDpi(((Connection*)ptr)->native, dpi);
 }

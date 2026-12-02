@@ -22,6 +22,7 @@ final class X11HostBinding implements X11Sessions.Listener {
     private X11WindowManagement.Request fullscreenRequest;
     private long window;
     private boolean closed;
+    private final Runnable stopDisplayModes;
 
     X11HostBinding(Activity activity, HostedSurfaceView surface, X11Sessions.Session session,
             long window, boolean application, Runnable changed) {
@@ -33,6 +34,9 @@ final class X11HostBinding implements X11Sessions.Listener {
         this.changed = changed;
         session.listen(this);
         session.host(activity.getTaskId(), window, activity.hasWindowFocus());
+        // A whole desktop presents continuously; run it at the panel's fastest mode.
+        if (!application) HostedRefreshRate.preferFastest(activity);
+        stopDisplayModes = HostedRefreshRate.observe(activity, this::updateDensity);
         updateDensity();
     }
 
@@ -134,8 +138,9 @@ final class X11HostBinding implements X11Sessions.Listener {
     }
 
     void updateDensity() {
-        if (!closed && !HostedStartupWindow.temporary(activity)) session.hostDensity(this,
-                HostedUiScale.resolve(activity), activity.hasWindowFocus());
+        if (closed || HostedStartupWindow.temporary(activity)) return;
+        session.hostDensity(this, HostedUiScale.resolve(activity), activity.hasWindowFocus());
+        if (activity.hasWindowFocus()) session.hostRefreshRate(HostedRefreshRate.current(activity));
     }
 
     void focusChanged(boolean focused) {
@@ -217,6 +222,7 @@ final class X11HostBinding implements X11Sessions.Listener {
         releaseWindowControl();
         releaseExchange();
         session.unlisten(this);
+        stopDisplayModes.run();
         session.releaseDensity(this);
         session.releaseHost(activity.getTaskId());
         releaseOutput();

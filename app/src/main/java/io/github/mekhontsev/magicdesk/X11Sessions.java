@@ -296,6 +296,7 @@ final class X11Sessions {
             if (recipe != null && recentScope != null && state == State.READY && (!application || applicationLifetime.hadWindows()))
                 RecentApplications.record(context, recipe.usedAt(System.currentTimeMillis()), recentScope);
         }
+        private int refreshRate;
         synchronized int dpi() { return density.resolve(scalePercent); }
         synchronized void hostDensity(Object host, double scale, boolean focused) {
             density.update(host, scale, focused);
@@ -314,6 +315,13 @@ final class X11Sessions {
         }
         private void publishDensity() {
             if (renderer != null && state == State.READY) renderer.setDpi(density.resolve(scalePercent));
+            if (renderer != null && state == State.READY && refreshRate != 0) renderer.setRefreshRate(refreshRate);
+        }
+        /** The focused host's display rate becomes the screen's RandR rate and Present pacing. */
+        synchronized void hostRefreshRate(int hz) {
+            if (hz < 24 || hz > 240 || refreshRate == hz) return;
+            refreshRate = hz;
+            publishDensity();
         }
 
         String id() { return launch.id; }
