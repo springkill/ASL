@@ -2228,7 +2228,7 @@ final class DesktopSelfTestInputSuite {
                 "NATIVE-SNAP-003",
                 "Verify native side-by-side placement",
                 () -> inspectSideBySidePlacement(
-                        leftBounds, rightBounds, geometry));
+                        displayId, leftBounds, rightBounds, geometry));
         check(result,
                 "FOCUS-006",
                 "Switch mouse focus after native caption placement",
@@ -2279,7 +2279,7 @@ final class DesktopSelfTestInputSuite {
             return;
         }
         check(result, "FRAME-SNAP-003", FRAME_SIDE_BY_SIDE_LABEL,
-                () -> inspectSideBySidePlacement(left, right, geometry));
+                () -> inspectSideBySidePlacement(displayId, left, right, geometry));
         check(result, "FOCUS-006", FRAME_FOCUS_MOUSE_LABEL,
                 () -> focusFieldThroughMouse(
                         context, displayId, firstTaskId, firstToken, left, right, geometry, "6"));
@@ -2418,7 +2418,8 @@ final class DesktopSelfTestInputSuite {
                                 && task.visible
                                 && !DesktopSelfTestGeometry.matches(
                                         task.bounds, beforeBounds)
-                                && geometry.isSnapped(
+                                && DesktopSelfTestViewportProbe.current(
+                                        geometry, displayId).isSnapped(
                                         DesktopSelfTestGeometry.toRect(
                                         task.bounds), left));
                 waitForCaptionInputFrame(
@@ -2495,10 +2496,12 @@ final class DesktopSelfTestInputSuite {
     }
 
     private static String inspectSideBySidePlacement(
+            final int displayId,
             final Rect left,
             final Rect right,
             final DesktopSelfTestGeometry geometry) throws IOException {
-        if (!geometry.isNativeSideBySide(left, right)) {
+        if (!DesktopSelfTestViewportProbe.current(geometry, displayId)
+                .isNativeSideBySide(left, right)) {
             throw new IOException("unexpected side-by-side placement: left="
                     + left + ", right=" + right);
         }

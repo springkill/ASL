@@ -92,13 +92,14 @@ final class DesktopSelfTestFrameSuite {
             final Rect window = DesktopSelfTestGeometry.toRect(waitForTask(displayId, taskId,
                     task -> task.visible && presentation.floating(task)).bounds);
             final Point grip = titleGrip(displayId, taskId, window, frame);
-            final int edge = left ? geometry.workArea.left : geometry.workArea.right - 1;
+            final Rect workArea = DesktopSelfTestViewportProbe.current(geometry, displayId).workArea;
+            final int edge = left ? workArea.left : workArea.right - 1;
             DesktopSelfTestInputSuite.requireMouseDrag(
                     displayId, grip.x, grip.y, edge, grip.y, DRAG_MILLIS);
             final TaskStackParser.Entry snapped = waitForTask(displayId, taskId,
                     task -> task.visible && presentation.floating(task)
-                            && geometry.isSnapped(DesktopSelfTestGeometry.toRect(task.bounds),
-                                    left));
+                            && DesktopSelfTestViewportProbe.current(geometry, displayId)
+                                    .isSnapped(DesktopSelfTestGeometry.toRect(task.bounds), left));
             placed[0] = DesktopSelfTestGeometry.toRect(snapped.bounds);
             return "task=" + taskId + ", title bar " + grip.x + "," + grip.y
                     + " dragged to " + edge + "," + grip.y
