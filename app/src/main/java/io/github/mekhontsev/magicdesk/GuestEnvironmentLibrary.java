@@ -2,19 +2,20 @@ package io.github.mekhontsev.magicdesk;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.function.Consumer;
 
 /** Presentation adapter to the native catalog; never reads or mutates its records. */
 final class GuestEnvironmentLibrary {
     interface Images { String invoke(String... arguments) throws Exception; }
-    enum SourceKind { REGISTRY, OCI, ROOTFS }
     record Environment(String name, String id, String image, String source, Path store) { }
     private final Path root;
     private final boolean defaultLibrary;
@@ -34,54 +35,49 @@ final class GuestEnvironmentLibrary {
         return images.invoke(command.toArray(String[]::new));
     }
 
-    Environment install(String source, SourceKind kind, String name, String resolver) throws Exception {
-        validateName(name);
-        var arguments = new ArrayList<>(List.of("install", source, "--name", name));
-        if (kind != SourceKind.REGISTRY) arguments.add("--" + kind.name().toLowerCase(Locale.ROOT));
-        if (resolver != null) arguments.addAll(List.of("--resolver", resolver));
-        progress.accept(invoke(arguments.toArray(String[]::new)));
-        return resolve(name);
-    }
-
     void resolver(String name, String contents, boolean replace) throws Exception {
         validateName(name);
         progress.accept(replace ? invoke("resolver", name, contents, "--replace")
                 : invoke("resolver", name, contents));
     }
 
-    JSONArray catalog() throws Exception {
-        JSONArray result = new JSONArray();
-        for (Environment item : list()) result.put(new JSONObject().put("name", item.name()).put("id", item.id())
-                .put("source", item.source()).put("store", item.store().toString()));
-        return result;
-    }
-
-    JSONArray applications() throws Exception {
-        JSONArray result = new JSONArray();
+    void writeApplications(OutputStream destination) throws Exception {
+        var reply = new ByteArrayOutputStream();
+        reply.write('[');
+        int count = 0;
         for (Environment environment : list()) {
             var owner = new JSONObject().put("name", environment.name()).put("id", environment.id())
                     .put("source", environment.source()).put("store", environment.store().toString());
             List<JSONObject> records;
             try {
                 records = applicationRecords(environment);
+            } catch (InterruptedException cancelled) {
+                throw cancelled;
             } catch (Exception error) {
-                result.put(new JSONObject().put("environment", owner).put("error", error.toString()));
-                continue;
+                records = List.of(new JSONObject().put("error", error.toString()));
             }
-            for (var item : records) result.put(item.put("environment", owner));
-            if (result.length() > 1024) throw new IOException("Too many guest applications");
+            for (var item : records) {
+                if (++count > GuestApplicationRecords.MAX_RECORDS) throw new IOException("Too many guest applications");
+                if (count > 1) reply.write(',');
+                byte[] encoded = item.put("environment", owner).toString().getBytes(StandardCharsets.UTF_8);
+                // Reserve the closing bracket and newline; a failed batch publishes nothing.
+                if (encoded.length > GuestCommandReply.JSON_LIMIT - reply.size() - 2)
+                    throw new IOException("Guest catalog is too large");
+                reply.write(encoded);
+            }
         }
-        if (result.toString().length() > GuestImageFiles.JSON_LIMIT) throw new IOException("Guest catalog is too large");
-        return result;
+        reply.write(']');
+        reply.write('\n');
+        reply.writeTo(destination);
     }
 
     private List<JSONObject> applicationRecords(Environment environment) throws Exception {
         var result = new java.util.ArrayList<JSONObject>();
         String text = images.invoke("applications", environment.store().toString());
-        if (text.length() > GuestImageFiles.JSON_LIMIT) throw new IOException("Guest catalog is too large");
+        if (text.length() > GuestCommandReply.JSON_LIMIT) throw new IOException("Guest catalog is too large");
         for (String line : text.split("\\n")) {
             if (line.isBlank()) continue;
-            if (result.size() >= 1024) throw new IOException("Too many guest applications");
+            if (result.size() >= GuestApplicationRecords.MAX_RECORDS) throw new IOException("Too many guest applications");
             result.add(new JSONObject(line));
         }
         return result;
@@ -137,28 +133,14 @@ final class GuestEnvironmentLibrary {
                         item.put("image", image);
                     }
                 }
+            } catch (InterruptedException cancelled) {
+                throw cancelled;
             } catch (Exception error) {
                 item.put("error", error.getClass().getSimpleName());
             }
             result.put(item);
         }
         return result;
-    }
-
-    Environment restore(Path archive, String name) throws Exception {
-        validateName(name);
-        progress.accept(invoke("restore", archive.toAbsolutePath().toString(), "--name", name));
-        return resolve(name);
-    }
-
-    void backup(String name, Path destination) throws Exception {
-        validateName(name);
-        progress.accept(invoke("backup", name, destination.toAbsolutePath().toString()));
-    }
-
-    void remove(String name) throws Exception {
-        validateName(name);
-        progress.accept(invoke("remove", name));
     }
 
     Environment resolve(String name) throws Exception {
@@ -205,8 +187,6 @@ final class GuestEnvironmentLibrary {
         if (id == null || !id.matches("[0-9a-f]{32}")) throw new IllegalArgumentException("Invalid launch identity");
         images.invoke("stop", resolve(name).store().toString(), id);
     }
-
-    void prune() throws Exception { progress.accept(invoke("prune")); }
 
     static void validateName(String name) {
         if (name == null || !name.matches("[A-Za-z0-9][A-Za-z0-9_.-]{0,63}"))

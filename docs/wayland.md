@@ -31,13 +31,12 @@ library statically links its non-system dependencies and uses only Android syste
 libraries (`libc`, `libm`, `libdl`, `libandroid`, `liblog`). The host renderer uses Android's public
 `ANativeWindow` API and does not link wlroots or load Termux libraries.
 
-The launch integration shares the X11 execution model: Termux is an optional
-client executor; User clients run as MagicDesk's app UID without Shizuku, and
-Shell clients use the explicitly authorized command identity,
-while their compositor runs under MagicDesk's app UID, never an elevated renderer
-UID. Termux clients use the compositor's private named socket, allowing each
-program and its children to establish independent connections. UID-2000 shell
-clients receive one connection FD by default. That FD belongs to one Wayland
+As with X11, User and Shell sessions run the compositor under MagicDesk's app
+UID. User clients share that UID; Shell clients retain the authorized service
+identity. A Termux session runs both compositor and clients under the selected
+Termux UID. By default, same-UID clients connect to the private named socket,
+so each program and its children can open independent connections. A UID-2000
+Shell client receives one connection FD by default. That FD belongs to one Wayland
 connection, not a shareable endpoint for unrelated clients. Root clients normally
 use a session-owned named endpoint with descriptor admission, described below.
 The launch recipe selects the connection contract through
@@ -172,13 +171,9 @@ remains explicit, without a different UID or system-policy fallback.
   from client/session closure. Window metadata crosses Binder only when changed;
   pixel-only commits do not rebuild the window catalog.
 - A demand-driven output clock coalesces damage across visible outputs. Android
-  supplies one-shot native `AChoreographer` ticks while its default display is on.
-  The standalone executor does not use the Java `Choreographer`: firmware hooks in
-  its frame dispatch can require libraries that only zygote-started processes load. An
-  independent deadline source at the same rate takes over when that display is unavailable
-  or off. Both stop at idle. Output modes report the default display's current
-  refresh rate (60 Hz until it is known); a whole-desktop host requests the
-  fastest Android display mode at its resolution, as X11 does. This is a shared scheduling clock, not per-monitor
+  supplies one-shot Choreographer ticks while its default display is on; an
+  independent 60 Hz deadline source takes over when that display is unavailable
+  or off. Both stop at idle. This is a shared scheduling clock, not per-monitor
   physical-vsync synchronization. Output credit, visibility and GPU fences still
   admit each output separately. Once scene output selection is established,
   frame callbacks are flushed before composition so clients can prepare their
@@ -528,7 +523,10 @@ the common format and argument rules.
 Open **Linux graphics** from Start, create a session, and explicitly select X11
 or Wayland and the client executor. Wayland startup commands open toplevels using
 the manager's verified Android destination. The window picker can open an
-existing toplevel; closing the manager retains the session. Both protocols offer
+existing toplevel; closing the manager retains the session. For automation
+without an Android Activity or virtual display, select
+[offscreen output](graphics.md#offscreen-sessions) instead of opening a viewer.
+Both protocols offer
 whole-desktop presentation and the same **Interface scale** control. The preference
 adjusts each Android host's automatic scale and updates its output and client
 limits together. Start's installed-app context menu and `graphics.set_scale`
@@ -569,13 +567,12 @@ the catalog; none of those grants selects the execution UID.
 The Gradle build compiles the pinned runtime on Linux with NDK 27.3.13750724,
 or on the phone with Termux Clang. Both target ARM64/API 34 and use the same
 Meson cross definition. Build tools include CMake 3.24+, Ninja, make, pkg-config,
-Bison, Flex, a host C compiler, Expat development files for the host scanner
-and `glslangValidator` (Debian/Ubuntu `glslang-tools`, Termux `glslang`) for Mesa's Turnip shaders.
+Bison, Flex, a host C compiler and Expat development files for the host scanner.
 Meson can be installed in a build-local environment:
 
 ```sh
 python -m venv build/wayland-tools
-build/wayland-tools/bin/pip install meson==1.9.1 Mako==1.3.10 PyYAML==6.0.2 packaging==25.0
+build/wayland-tools/bin/pip install meson==1.9.1
 ./gradlew :wayland-runtime:assembleDebug :wayland-runtime:testDebugUnitTest :wayland-runtime:lintDebug
 ```
 
@@ -584,10 +581,6 @@ build downloads pinned archives with SHA-256 verification, uses an isolated
 pkg-config prefix and disables external wlroots backends, XWayland and wlroots'
 GPU renderers. Composition uses MagicDesk's shared graphics backend.
 `wayland-runtime/native-deps/CMakeLists.txt` owns the source versions.
-The same build compiles the bundled Turnip import bridge from pinned Mesa
-(see [graphics](graphics.md#turnip-import-bridge)); Mesa's generators need the
-Python packages installed above. `mesa-android-app.patch` keeps Mesa's
-`libhardware` stub private, so the library depends only on public NDK libraries.
 The protocol scanner is built from the same pinned Wayland source for the
 build machine, separately from the target libraries. Its native pkg-config
 search is separate from the private Android dependency prefix. Meson does not
@@ -714,8 +707,10 @@ filter the MagicDesk process. Native and restricted variants cover Android
 Surface pixels, cross-UID transport, input and closure on NX809J/API 36.
 
 For cadence and transport measurements, add `-e pacing true`, optionally with
-`-e width 1280 -e height 720`. The fixture encodes a monotonic commit timestamp
-in its pixels and checks the image received by Android. It reports client frame
+`-e width 1280 -e height 720` (minimum 24 x 44 for the pixel markers).
+The fixture encodes a monotonic commit timestamp and frame sequence in its pixels.
+It counts the first Android image for each animation frame, not repaints of the
+same frame. It reports client frame
 intervals, commit-to-ImageReader latency and optional server dispatch/render
 timing. This does not measure physical scanout latency. The server timing probe
 is enabled only by `MAGICDESK_WAYLAND_MEASURE_FRAMES=1`.

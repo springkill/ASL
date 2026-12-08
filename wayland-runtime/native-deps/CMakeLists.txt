@@ -103,39 +103,6 @@ ExternalProject_Add_Step(wlroots android_shm
         ${CMAKE_CURRENT_SOURCE_DIR}/wlroots-android-shm.patch
         ${CMAKE_CURRENT_SOURCE_DIR}/apply-patch.cmake)
 
-# Bundled Turnip: imports Linux DMA-BUFs when the Android Vulkan driver cannot.
-# Mesa is the same release the Linux installer builds for guests.
-ExternalProject_Add(turnip
-    URL https://archive.mesa3d.org/mesa-26.2.3.tar.xz
-    URL_HASH SHA256=1628058a8d2c0615975de5a15ab7bbb9638c50000b5bed9456ff423ea034a81f
-    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
-    TIMEOUT 300 INACTIVITY_TIMEOUT 60
-    CONFIGURE_COMMAND ${build_environment} ${MESON} setup --clearcache --reconfigure <BINARY_DIR> <SOURCE_DIR>
-        ${meson_cross_cpp} --prefix=${CMAKE_BINARY_DIR}/turnip-stage --libdir=lib
-        --buildtype=release --wrap-mode=nofallback -Dauto_features=disabled
-        -Dplatforms=android -Dplatform-sdk-version=34 -Dandroid-stub=true
-        -Dvulkan-drivers=freedreno -Dfreedreno-kmds=kgsl -Dgallium-drivers=
-        -Dopengl=false -Dgles1=disabled -Dgles2=disabled -Degl=disabled -Dglx=disabled
-        -Dgbm=disabled -Dllvm=disabled -Dbuild-tests=false
-    BUILD_COMMAND ${MESON} compile -C <BINARY_DIR> -j 4
-    # Installation removes Meson's build-tree RUNPATH; only the driver is packaged.
-    INSTALL_COMMAND ${MESON} install -C <BINARY_DIR> --no-rebuild --quiet
-        COMMAND ${CMAKE_STRIP} -o ${MDW_DEPENDENCY_PREFIX}/lib/libmagicdesk_turnip.so
-            ${CMAKE_BINARY_DIR}/turnip-stage/lib/libvulkan_freedreno.so
-        COMMAND ${CMAKE_COMMAND} -DLIBRARY=${MDW_DEPENDENCY_PREFIX}/lib/libmagicdesk_turnip.so
-            -DREADELF=${CMAKE_READELF} -DPUBLIC_LIBRARIES=log,nativewindow,sync,z
-            -P ${CMAKE_CURRENT_SOURCE_DIR}/verify-runtime.cmake
-        COMMAND ${CMAKE_COMMAND} -DNAME=turnip -DSOURCE=<SOURCE_DIR>
-            -DDESTINATION=${MDW_DEPENDENCY_PREFIX}/licenses/turnip
-            -P ${CMAKE_CURRENT_SOURCE_DIR}/collect-license.cmake)
-ExternalProject_Add_Step(turnip android_application
-    COMMAND ${CMAKE_COMMAND} -DSOURCE=<SOURCE_DIR>
-        -DPATCH=${CMAKE_CURRENT_SOURCE_DIR}/mesa-android-app.patch
-        -P ${CMAKE_CURRENT_SOURCE_DIR}/apply-patch.cmake
-    DEPENDEES patch
-    DEPENDERS configure
-    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/mesa-android-app.patch ${CMAKE_CURRENT_SOURCE_DIR}/apply-patch.cmake)
-
 ExternalProject_Get_Property(wlroots SOURCE_DIR)
 enable_testing()
 add_executable(wayland-shm-test ../tests/native/shm.c android-shm.c)
@@ -147,7 +114,7 @@ add_test(NAME wayland-android-shm COMMAND wayland-shm-test)
 ExternalProject_Add(executor
     SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../src/main/cpp
     DOWNLOAD_COMMAND ""
-    DEPENDS wlroots turnip
+    DEPENDS wlroots
     CMAKE_ARGS -DCMAKE_BUILD_TYPE=Release -DMDW_BUILD_JNI=ON
         -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER} -DCMAKE_C_FLAGS=${CMAKE_C_FLAGS}
         -DCMAKE_EXE_LINKER_FLAGS=${CMAKE_EXE_LINKER_FLAGS}

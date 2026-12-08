@@ -10,9 +10,7 @@ import android.view.Surface;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.Callable;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
-import java.util.concurrent.FutureTask;
 import java.util.concurrent.CompletableFuture;
 import java.util.ArrayList;
 import java.util.List;
@@ -30,7 +28,7 @@ public final class X11Session implements AutoCloseable {
         default void onWindowsChanged(java.util.List<Window> windows) { }
         default void onFamilyChanged() { }
         default void onDataOffer(X11DataExchange.Offer offer) { }
-        default void onDragEvent(int operation, int output, boolean accepted) { }
+        default void onDragEvent(int operation, int output, int offer, boolean accepted) { }
         default void onCursor(Output output, Cursor cursor) { }
         default void onWindowGesture(long window, io.github.mekhontsev.magicdesk.hosted.HostedWindowGesture gesture) { }
     }
@@ -57,18 +55,17 @@ public final class X11Session implements AutoCloseable {
     private final Listener listener;
     private final Map<Integer, Output> outputs = new LinkedHashMap<>();
     private final Map<Integer, Window> windows = new LinkedHashMap<>();
-    private final Object submissions = new Object();
-    private FutureTask<Void> shutdown;
+    private final X11SessionQueue commands;
     private volatile boolean closed;
     private boolean connected;
     private int nextOutputId;
     private long nativeHandle;
     private final String rendererDescription;
-    private final X11DataExchange dataExchange;
+    private volatile X11DataExchange dataExchange;
     private boolean windowsChanged;
     private int dpi;
-    private int refreshRate;
     private int colorScheme = -1;
+    private int refreshRate = 60;
     private int nextInspection;
     private int nextShell;
     private ShellBinding shell;
@@ -82,23 +79,7 @@ public final class X11Session implements AutoCloseable {
         this.listener = java.util.Objects.requireNonNull(listener);
         thread.start();
         handler = new Handler(thread.getLooper());
-        dataExchange = new X11DataExchange(handler, callbacks, new X11DataExchange.Listener() {
-            @Override public void onOffer(X11DataExchange.Offer offer) { listener.onDataOffer(offer); }
-            @Override public void onDragEvent(int operation, int output, boolean accepted) {
-                listener.onDragEvent(operation, output, accepted);
-            }
-        }, (operation, channel, serial, offer, output, window, x, y, type, descriptor) -> {
-            final ParcelFileDescriptor copy;
-            try { copy = descriptor == null ? null : ParcelFileDescriptor.dup(descriptor.getFileDescriptor()); }
-            catch (java.io.IOException error) { throw new IllegalStateException("Cannot retain content descriptor", error); }
-            Runnable send = () -> {
-                try (copy) {
-                    if (!closed && connected) nativeData(nativeHandle, operation, channel, serial, offer, output, window, x, y,
-                            type, copy == null ? -1 : copy.getFd());
-                } catch (java.io.IOException error) { android.util.Log.w("X11Content", "Descriptor close failed", error); }
-            };
-            if (!handler.post(send) && copy != null) try { copy.close(); } catch (java.io.IOException ignored) { }
-        });
+        commands = new X11SessionQueue(() -> Looper.myLooper() == handler.getLooper(), handler::post, this::destroy);
         try {
             rendererDescription = call(() -> {
                 nativeHandle = nativeCreate(renderer.softwareOnly());
@@ -106,9 +87,29 @@ public final class X11Session implements AutoCloseable {
                 return nativeRendererDescription(nativeHandle);
             });
         } catch (RuntimeException e) {
-            thread.quitSafely();
+            try { close(); } catch (RuntimeException cleanup) { e.addSuppressed(cleanup); }
             throw e;
         }
+    }
+
+    private X11DataExchange newExchange() {
+        return new X11DataExchange(handler, callbacks, new X11DataExchange.Listener() {
+            @Override public void onOffer(X11DataExchange.Offer offer) { listener.onDataOffer(offer); }
+            @Override public void onDragEvent(int operation, int output, int offer, boolean accepted) {
+                listener.onDragEvent(operation, output, offer, accepted);
+            }
+        }, (owner, operation, channel, serial, offer, output, window, x, y, type, descriptor) -> {
+            final ParcelFileDescriptor copy;
+            try { copy = descriptor == null ? null : ParcelFileDescriptor.dup(descriptor.getFileDescriptor()); }
+            catch (java.io.IOException error) { throw new IllegalStateException("Cannot retain content descriptor", error); }
+            Runnable send = () -> {
+                try (copy) {
+                    if (owner.isOpen() && connected) nativeData(nativeHandle, operation, channel, serial, offer, output, window, x, y,
+                            type, copy == null ? -1 : copy.getFd());
+                } catch (java.io.IOException error) { android.util.Log.w("X11Content", "Descriptor close failed", error); }
+            };
+            if (!handler.post(send) && copy != null) try { copy.close(); } catch (java.io.IOException ignored) { }
+        });
     }
 
     /** Immutable metadata from normal renderer initialization, not a driver query. */
@@ -121,15 +122,17 @@ public final class X11Session implements AutoCloseable {
             call(() -> {
                 if (shell != null) shell.end("X11 server connection replaced");
                 cancelInspections();
+                closeExchange();
                 for (Output output : outputs.values()) output.cursor(Cursor.DEFAULT);
                 if (!nativeConnect(nativeHandle, descriptor.detachFd())) {
                     connected = false;
                     throw new IllegalStateException("Cannot connect X11 server");
                 }
                 connected = true;
+                dataExchange = newExchange();
                 nativeData(nativeHandle, X11DataExchange.ENABLE, 0, 0, 0, 0, 0, 0, 0, "", -1);
                 if (dpi != 0) nativeDpi(nativeHandle, dpi);
-                if (refreshRate != 0) nativeRefresh(nativeHandle, refreshRate);
+                nativeRefreshRate(nativeHandle, refreshRate);
                 if (colorScheme >= 0) nativeColorScheme(nativeHandle, colorScheme);
                 windows.clear();
                 nativeObserveWindows(nativeHandle);
@@ -164,16 +167,12 @@ public final class X11Session implements AutoCloseable {
         });
     }
 
-    /**
-     * Refresh rate of the display presenting this screen. X clients see it as the RandR mode rate,
-     * and Present paces their frames to it.
-     */
     public void setRefreshRate(int hz) {
         if (hz < 24 || hz > 240) throw new IllegalArgumentException("Invalid X11 refresh rate");
         post(() -> {
             if (refreshRate == hz) return;
             refreshRate = hz;
-            if (connected) nativeRefresh(nativeHandle, hz);
+            if (connected) nativeRefreshRate(nativeHandle, hz);
         });
     }
 
@@ -250,7 +249,16 @@ public final class X11Session implements AutoCloseable {
         callbacks.execute(() -> { if (!closed) listener.onWindowsChanged(snapshot); });
     }
 
-    public X11DataExchange dataExchange() { return dataExchange; }
+    /** Bound to this peer. Retained offers and commands do not survive reconnection. */
+    public X11DataExchange dataExchange() {
+        X11DataExchange exchange = dataExchange;
+        if (exchange == null) throw new IllegalStateException("No X11 connection");
+        return exchange;
+    }
+
+    private void closeExchange() {
+        if (dataExchange != null) dataExchange.close();
+    }
 
     public interface ShellListener {
         void changed();
@@ -651,7 +659,7 @@ public final class X11Session implements AutoCloseable {
         for (Output output : outputs.values()) output.presentation.invalidate("X11 server disconnected");
         for (Output output : outputs.values()) output.cursor(Cursor.DEFAULT);
         cancelInspections();
-        dataExchange.disconnected();
+        closeExchange();
         callbacks.execute(() -> { if (!closed) listener.onDisconnected(); });
     }
 
@@ -665,31 +673,26 @@ public final class X11Session implements AutoCloseable {
         output.cursor(cursor);
     }
 
-    @Override public void close() {
-        dataExchange.close();
-        FutureTask<Void> task;
-        synchronized (submissions) {
-            if (closed) return;
-            if (shutdown == null) {
-                shutdown = new FutureTask<>(() -> {
-                    if (shell != null) shell.end("X11 session closed");
-                    cancelInspections();
-                    for (Output output : outputs.values()) {
-                        output.released = true;
-                        output.presentation.invalidate("X11 session closed");
-                    }
-                    outputs.clear();
-                    nativeDestroy(nativeHandle);
-                    nativeHandle = 0;
-                    closed = true;
-                    thread.quitSafely();
-                    return null;
-                });
-                submit(shutdown);
+    @Override public void close() { commands.close(); }
+
+    private void destroy() {
+        try {
+            closeExchange();
+            if (shell != null) shell.end("X11 session closed");
+            cancelInspections();
+            for (Output output : outputs.values()) {
+                output.released = true;
+                output.presentation.invalidate("X11 session closed");
             }
-            task = shutdown;
+        } finally {
+            outputs.clear();
+            try { if (nativeHandle != 0) nativeDestroy(nativeHandle); }
+            finally {
+                nativeHandle = 0;
+                closed = true;
+                thread.quitSafely();
+            }
         }
-        await(task);
     }
 
     private <T> T call(Callable<T> action) {
@@ -699,46 +702,11 @@ public final class X11Session implements AutoCloseable {
     // Commands have no resource-release acknowledgement. Keep UI/focus callbacks
     // independent of server progress; Surface changes still use dispatch below.
     private void post(Runnable action) {
-        synchronized (submissions) {
-            if (shutdown == null && !closed) handler.post(action);
-        }
+        commands.post(action);
     }
 
     private <T> T dispatch(Callable<T> action, boolean optional) {
-        FutureTask<T> task;
-        synchronized (submissions) {
-            if (shutdown != null || closed) {
-                if (!optional) throw new IllegalStateException("X11 session is closed");
-                task = null;
-            } else {
-                task = new FutureTask<>(action);
-                submit(task);
-            }
-        }
-        if (task != null) return await(task);
-        // Surface teardown must acknowledge any in-flight renderer shutdown too.
-        close();
-        return null;
-    }
-
-    private void submit(FutureTask<?> task) {
-        if (Looper.myLooper() == handler.getLooper()) task.run();
-        else if (!handler.post(task)) throw new IllegalStateException("X11 session stopped");
-    }
-
-    private static <T> T await(FutureTask<T> task) {
-        boolean interrupted = false;
-        try {
-            // A submitted native operation owns resources until its acknowledgement, even if the caller is interrupted.
-            for (;;) {
-                try { return task.get(); }
-                catch (InterruptedException e) { interrupted = true; }
-            }
-        } catch (ExecutionException e) {
-            throw new IllegalStateException("X11 operation failed", e.getCause());
-        } finally {
-            if (interrupted) Thread.currentThread().interrupt();
-        }
+        return commands.dispatch(action, optional);
     }
 
     private native long nativeCreate(boolean softwareOnly);
@@ -765,7 +733,7 @@ public final class X11Session implements AutoCloseable {
     private static native void nativeInspectWindow(long handle, int serial, int window, int limit);
     private static native void nativeCloseWindow(long handle, int window, boolean force);
     private static native void nativeDpi(long handle, int dpi);
-    private static native void nativeRefresh(long handle, int hz);
+    private static native void nativeRefreshRate(long handle, int hz);
     private static native void nativeColorScheme(long handle, int value);
     private static native void nativeConfirmWindowState(long handle, int window, int requestSerial, boolean fullscreen);
     private static native void nativeConfirmMaximized(long handle, int window, int requestSerial, int axes);

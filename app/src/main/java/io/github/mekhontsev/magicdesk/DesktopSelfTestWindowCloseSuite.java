@@ -30,7 +30,6 @@ import java.util.regex.Pattern;
  */
 final class DesktopSelfTestWindowCloseSuite {
     private static final String FIXTURE_CLASS = DesktopSelfTestComponents.FIXTURE_CLASS;
-    private static final String STACK_COMMAND = "/system/bin/cmd activity stack list";
     private static final String PREPARE = "WINDOW-CLOSE-PREPARE";
     private static final String PREPARE_LABEL = "Select a fullscreen window over a window";
     private static final String DESKTOP = "WINDOW-CLOSE-001";
@@ -108,12 +107,7 @@ final class DesktopSelfTestWindowCloseSuite {
                         presentation, prepared.peerTaskId(), STAGE_FINISH);
                 DesktopSelfTestHostObserver.stage(FINISH);
                 final long started = SystemClock.uptimeMillis();
-                ShellAccess.run("/system/bin/am broadcast --user 0 -a "
-                        + ShellCommandLine.quote(DesktopSelfTestActivity.ACTION_FINISH)
-                        + " -p " + ShellCommandLine.quote(BuildConfig.APPLICATION_ID)
-                        + " --es " + ShellCommandLine.quote(
-                                DesktopSelfTestActivity.EXTRA_TARGET_TOKEN)
-                        + " " + ShellCommandLine.quote(window.token()));
+                DesktopSelfTestActivity.requestFinish(context, window.token());
                 return closed(displayId, window, prepared, started);
             });
         }, () -> {
@@ -218,7 +212,7 @@ final class DesktopSelfTestWindowCloseSuite {
         if (window.framed()) {
             final String stack = BoundedStateAwaiter.awaitIo(
                     BoundedStateAwaiter.Reason.TASK_REMOVAL, STEP_TIMEOUT_MILLIS, POLL_MILLIS,
-                    () -> ShellAccess.run(STACK_COMMAND),
+                    DesktopSelfTestTasks::readStackText,
                     listed -> !lists(listed, window.rootTaskId())
                             && !lists(listed, window.frameTaskId()));
             if (lists(stack, window.rootTaskId()) || lists(stack, window.frameTaskId())) {
@@ -238,10 +232,14 @@ final class DesktopSelfTestWindowCloseSuite {
 
     /** What remains of task {@code taskId}: its entry in Android's task list and on screen. */
     private static Remains remains(final int taskId) throws IOException {
-        final TaskStackParser.Entry task = findTaskById(ShellAccess.run(STACK_COMMAND), taskId);
+        final TaskStackParser.Entry task = findTaskById(DesktopSelfTestTasks.readStack(), taskId);
+        final String dump = FrameworkInputSnapshotSource.readRemote();
+        if (!TaskInputWindowParser.hasDispatcherState(dump)) {
+            // An incomplete snapshot is no evidence that the windows are gone.
+            return new Remains(task, -1);
+        }
         int windows = 0;
-        for (final TaskInputWindowParser.Entry entry : TaskInputWindowParser.findTaskWindows(
-                FrameworkInputSnapshotSource.readRemote(), taskId)) {
+        for (final TaskInputWindowParser.Entry entry : TaskInputWindowParser.findTaskWindows(dump, taskId)) {
             if (!entry.hasConfig("NOT_VISIBLE")) {
                 windows++;
             }
@@ -255,8 +253,8 @@ final class DesktopSelfTestWindowCloseSuite {
             final Prepared prepared,
             final String when) throws IOException {
         final int taskId = prepared.fullscreenTaskId();
-        final String stack = ShellAccess.run(STACK_COMMAND);
-        final TaskStackParser.Entry task = findTaskById(stack, taskId);
+        final String stack = DesktopSelfTestTasks.readStackText();
+        final TaskStackParser.Entry task = findTaskById(TaskStackParser.parse(stack), taskId);
         if (task == null) {
             throw new IOException("fullscreen window " + taskId + " closed " + when);
         }
@@ -320,7 +318,6 @@ final class DesktopSelfTestWindowCloseSuite {
                 displayId, token, false, DesktopSelfTestFixtureAppearance.TRANSITION);
         final int taskId = MagicDeskRuntime.launchFullscreenTask(
                 displayId, intent, DesktopTaskDensity.INHERIT);
-        DesktopSelfTestPhoneUiObserver.allowPhoneFixtureTask(taskId);
         waitForTask(displayId, taskId,
                 task -> task.visible && "fullscreen".equals(task.windowingMode));
         return taskId;
@@ -339,7 +336,6 @@ final class DesktopSelfTestWindowCloseSuite {
                 DesktopSelfTestTasks.launchWindowedAndObserve(displayId, bounds, FIXTURE_CLASS,
                         TaskDisplayAreaLaunchCommand.createSelfTestIntent(
                                 displayId, token, false, appearance));
-        DesktopSelfTestPhoneUiObserver.allowPhoneFixtureTask(observation.taskId);
         DesktopSelfTestFixtureState.awaitFirstFrame(context, token, displayId);
         final TaskStackParser.Entry shown = waitForTask(displayId, observation.taskId,
                 task -> task.visible && presentation.floating(task)
@@ -364,8 +360,8 @@ final class DesktopSelfTestWindowCloseSuite {
         @Override public String toString() {
             final String listed = task == null ? ""
                     : task.visible ? "listed in sight" : "listed";
-            final String shown = windows == 0 ? "" : "on screen with " + windows + " window"
-                    + (windows == 1 ? "" : "s");
+            final String shown = windows == 0 ? "" : windows < 0 ? "with unknown input windows"
+                    : "on screen with " + windows + " window" + (windows == 1 ? "" : "s");
             return listed.isEmpty() || shown.isEmpty() ? listed + shown : listed + " and " + shown;
         }
     }

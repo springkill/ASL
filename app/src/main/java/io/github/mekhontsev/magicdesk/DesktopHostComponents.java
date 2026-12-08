@@ -24,32 +24,18 @@ final class DesktopHostComponents {
     }
 
     static int hostActivityType(final String componentName) {
-        final String className = ownClassName(componentName);
-        return className == null ? 0 : activityTypeForClass(className);
-    }
-
-    /** The Activity class of a flattened component in this installed package, or null. */
-    static String ownClassName(final String componentName) {
-        return className(PACKAGE_NAME, componentName);
-    }
-
-    /**
-     * The Activity class of a flattened component installed by {@code packageName}, or null.
-     * Compare the result with {@code Activity.class.getName()}, never with a name built from
-     * the package: a side-by-side build installs the same classes under another package.
-     */
-    static String className(final String packageName, final String componentName) {
         if (componentName == null) {
-            return null;
+            return 0;
         }
         final int separator = componentName.indexOf('/');
         if (separator <= 0 || separator + 1 >= componentName.length()
-                || !packageName.equals(componentName.substring(0, separator))) {
-            return null;
+                || !PACKAGE_NAME.equals(
+                        componentName.substring(0, separator))) {
+            return 0;
         }
         final String activityName = componentName.substring(separator + 1);
-        // The short form is relative to the installed package.
-        return activityName.startsWith(".") ? packageName + activityName : activityName;
+        return activityTypeForClass(activityName.startsWith(".")
+                ? PACKAGE_NAME + activityName : activityName);
     }
 
     static int activityTypeForClass(final String className) {

@@ -71,11 +71,7 @@ public final class TaskAreaBackstopActivity extends Activity {
     }
 
     static boolean isBackstopComponentName(final String componentName) {
-        return (BuildConfig.APPLICATION_ID + "/" + CLASS_NAME)
-                        .equals(componentName)
-                || (BuildConfig.APPLICATION_ID
-                        + "/.TaskAreaBackstopActivity")
-                        .equals(componentName);
+        return ComponentNames.matches(componentName, BuildConfig.APPLICATION_ID, CLASS_NAME);
     }
 
     @Override

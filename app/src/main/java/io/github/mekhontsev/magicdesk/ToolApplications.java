@@ -20,7 +20,6 @@ final class ToolApplications {
             case "activity_explorer" -> ActivityExplorerActivity.createIntent(context);
             case "display_viewer" -> DisplayViewerActivity.createIntent(context);
             case "graphics" -> GraphicalSessionsActivity.createIntent(context);
-            case "linux_install" -> LinuxInstallActivity.createIntent(context);
             default -> throw new IllegalArgumentException("unknown built-in application: " + name);
         };
     }
@@ -134,8 +133,7 @@ final class ToolApplications {
                 bounds = RelativeWindowBounds.from(task.bounds, FloatingWindowController.getWorkAreaBounds(display));
             }
         }
-        return new WindowPlacement(ToolLaunchTarget.resolve(managed ? "desktop" : "display", display,
-                DesktopRuntimeBridge.workspaceDisplayIds()), DesktopDisplayCatalog.require(display, null).uniqueId,
+        return new WindowPlacement(DesktopRuntimeBridge.resolveToolTarget(managed ? "desktop" : "display", display), DesktopDisplayCatalog.require(display, null).uniqueId,
                 new DesktopLaunchPresentation(mode, bounds, DesktopTaskInstancePolicy.CREATE_NEW, -1));
     }
 

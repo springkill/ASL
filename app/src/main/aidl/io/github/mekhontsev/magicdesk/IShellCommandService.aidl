@@ -16,8 +16,10 @@ import android.os.ParcelFileDescriptor;
 import android.os.UserHandle;
 import io.github.mekhontsev.magicdesk.AndroidActivityResolution;
 import io.github.mekhontsev.magicdesk.DesktopFileInfo;
+import io.github.mekhontsev.magicdesk.DesktopFileInventory;
 import io.github.mekhontsev.magicdesk.DesktopWorkspaceCommand;
 import io.github.mekhontsev.magicdesk.FrameworkTaskSnapshot;
+import io.github.mekhontsev.magicdesk.FrameworkTaskInventory;
 import io.github.mekhontsev.magicdesk.IDesktopFolderObserverCallback;
 import io.github.mekhontsev.magicdesk.IFileOperationCallback;
 import io.github.mekhontsev.magicdesk.IFileSearchCallback;
@@ -30,6 +32,9 @@ import io.github.mekhontsev.magicdesk.ShellFilePage;
 import io.github.mekhontsev.magicdesk.SystemMonitorSnapshot;
 import io.github.mekhontsev.magicdesk.TaskWindowSnapshot;
 import io.github.mekhontsev.magicdesk.TaskCapture;
+import io.github.mekhontsev.magicdesk.BinderPayload;
+import io.github.mekhontsev.magicdesk.ShellCommandResult;
+import io.github.mekhontsev.magicdesk.StagedAppUpdate;
 
 interface IShellCommandService {
     void destroy() = 16777114;
@@ -38,7 +43,7 @@ interface IShellCommandService {
 
     String sourceId() = 4;
 
-    String execute(String command) = 2;
+    ShellCommandResult execute(String command) = 2;
 
     String probeCapabilities() = 3;
 
@@ -119,7 +124,7 @@ interface IShellCommandService {
 
     String stopDisplayRecording(IBinder ownerToken) = 25;
 
-    DesktopFileInfo[] listDesktopFiles() = 26;
+    DesktopFileInventory listDesktopFiles() = 26;
 
     ParcelFileDescriptor openDesktopFile(String relativePath, String mode) = 27;
 
@@ -138,12 +143,9 @@ interface IShellCommandService {
 
     DesktopFileInfo getDesktopFileInfo(String relativePath) = 33;
 
-    void setPhoneTouchpadPreservation(
-        ITaskObserverCallback callback, boolean enabled) = 41;
+    @nullable BinderPayload readDesktopState() = 42;
 
-    String readDesktopState() = 42;
-
-    void writeDesktopState(String encodedState) = 43;
+    void writeDesktopState(in BinderPayload encodedState) = 43;
 
     ParcelFileDescriptor openDesktopWallpaper() = 44;
 
@@ -188,7 +190,8 @@ interface IShellCommandService {
         String absolutePath,
         String mode,
         long deviceId,
-        long inode) = 56;
+        long inode,
+        boolean followLink) = 56;
 
     ShellFileInfo createAvailableShellEntry(
         String parentPath, String name, boolean directory) = 57;
@@ -198,10 +201,6 @@ interface IShellCommandService {
         in String[] candidateComponents,
         String selectedComponent,
         int match) = 58;
-
-    String getSelectedFileHandler(
-        String mimeType,
-        String dataUri) = 59;
 
     void setExternalTaskMigrationProtection(
         ITaskObserverCallback callback, boolean enabled) = 60;
@@ -352,8 +351,7 @@ interface IShellCommandService {
         int displayId,
         int taskId) = 86;
 
-    void setPhoneTouchpadRequested(
-        ITaskObserverCallback callback, boolean requested) = 87;
+    void setPhoneTouchpadTask(ITaskObserverCallback callback, int taskId) = 87;
 
     int launchFullscreenTask(
         ITaskObserverCallback callback,
@@ -390,7 +388,7 @@ interface IShellCommandService {
         ITaskObserverCallback callback,
         int displayId) = 96;
 
-    FrameworkTaskSnapshot[] readTaskSnapshots(
+    FrameworkTaskInventory readTaskSnapshots(
         int displayId,
         int limit) = 97;
 
@@ -408,7 +406,7 @@ interface IShellCommandService {
     // Returns [observedDisplayId, x, y]; display -1 means unscoped observation.
     int[] observeMousePosition() = 101;
 
-    FrameworkTaskSnapshot[] readDiagnosticTaskSnapshots(
+    FrameworkTaskInventory readDiagnosticTaskSnapshots(
         int displayId,
         int limit) = 102;
 
@@ -512,8 +510,7 @@ interface IShellCommandService {
     ShellFileInfo publishVerifiedShellFile(String source, long deviceId, long inode,
         String target, boolean overwrite) = 126;
 
-    String prepareMagicDeskUpdate(String source, long deviceId, long inode,
-        String sha256, int userId) = 127;
+    StagedAppUpdate prepareMagicDeskUpdate(in ParcelFileDescriptor apk, String sha256, int userId) = 127;
 
     void abandonMagicDeskUpdate(int sessionId, int userId) = 128;
 
@@ -557,13 +554,18 @@ interface IShellCommandService {
     String readWindowGeometryDiagnostics(in FrameworkTaskSnapshot[] tasks) = 157;
     boolean normalizeTaskScale(in FrameworkTaskSnapshot expected, float retainedScale) = 158;
     void sendDisplayKeys(int displayId, in int[] keys) = 159;
-    void setPhoneTrayVisible(ITaskObserverCallback callback, int displayId, boolean visible) = 160;
-    Bundle readSystemControls(int displayId) = 161;
-    void setSystemControl(String toggle, boolean enabled) = 162;
-    void setDisplayBrightness(int displayId, float brightness) = 163;
-    List<Bundle> readWifiNetworks(boolean scan) = 164;
-    void connectWifiNetwork(int networkId) = 165;
-    List<Bundle> readBluetoothDevices() = 166;
-    boolean setBluetoothDeviceConnected(String address, boolean connected) = 167;
+    BinderPayload readInputSnapshot() = 160;
+    int readDisplayDensity(int displayId) = 161;
+    void applyDisplayDensity(int displayId, int dpi) = 162;
+    FrameworkTaskInventory readTaskInventory(int displayId) = 163;
+    @nullable FrameworkTaskSnapshot findLiveTask(int displayId, int taskId) = 164;
+    Bundle readSystemControls(int displayId) = 165;
+    void setSystemControl(String toggle, boolean enabled) = 166;
+    void setDisplayBrightness(int displayId, float brightness) = 167;
     void restoreDesktopWindows(int displayId, in int[] taskIds, in Rect[] bounds) = 173;
+    List<Bundle> readWifiNetworks(boolean scan) = 175;
+    void connectWifiNetwork(int networkId) = 176;
+    List<Bundle> readBluetoothDevices() = 177;
+    boolean setBluetoothDeviceConnected(String address, boolean connected) = 178;
+    void setPhoneTrayVisible(ITaskObserverCallback callback, int displayId, boolean visible) = 179;
 }

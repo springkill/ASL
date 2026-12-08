@@ -73,7 +73,7 @@ final class KeyboardShortcutStateMachine {
             final boolean desktop) {
         if (!meta || !desktop || ctrl || alt || shift) clearSnapSequence();
         if (!down) {
-            final boolean consumed = mConsumed.remove(key);
+            final boolean consumed = drain(key, false);
             if ((key == KeyEvent.KEYCODE_META_LEFT || key == KeyEvent.KEYCODE_META_RIGHT) && mMetaTap) {
                 mMetaTap = false;
                 if (desktop && !ctrl && !alt && !shift) return new Result(consumed, Action.START);
@@ -92,9 +92,10 @@ final class KeyboardShortcutStateMachine {
         }
         final boolean metaKey = key == KeyEvent.KEYCODE_META_LEFT || key == KeyEvent.KEYCODE_META_RIGHT;
         if (!metaKey) mMetaTap = false;
-        if (mConsumed.contains(key)) {
+        if (drain(key, true)) {
             return new Result(true, Action.NONE);
         }
+        if (repeats != 0) return new Result(false, Action.NONE);
         if (mDisplayActive && key == KeyEvent.KEYCODE_ESCAPE) {
             mDisplayActive = false;
             mConsumed.add(key);
@@ -112,9 +113,6 @@ final class KeyboardShortcutStateMachine {
             mConsumed.add(key);
             mMetaTap = repeats == 0 && !ctrl && !alt && !shift && !mAltTabActive;
             return new Result(true, Action.NONE);
-        }
-        if (repeats != 0) {
-            return new Result(false, Action.NONE);
         }
         final Action action = snapSequence(action(key, ctrl, alt, shift, meta));
         if (action == Action.ALT_TAB_FORWARD || action == Action.ALT_TAB_REVERSE) {
@@ -154,10 +152,19 @@ final class KeyboardShortcutStateMachine {
     }
 
     boolean reset() {
+        mConsumed.clear();
+        return cancelSelection();
+    }
+
+    // A route may change while a key is held. Its release still belongs to the filter.
+    boolean drain(int key, boolean down) {
+        return down ? mConsumed.contains(key) : mConsumed.remove(key);
+    }
+
+    boolean cancelSelection() {
         final boolean cancel = mAltTabActive || mDisplayActive;
         mAltTabActive = false;
         mDisplayActive = false;
-        mConsumed.clear();
         mMetaTap = false;
         clearSnapSequence();
         return cancel;

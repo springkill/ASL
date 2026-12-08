@@ -156,6 +156,18 @@ final class DesktopSelfTestTasks {
         }
     }
 
+    static List<TaskStackParser.Entry> readStack() throws IOException {
+        return TaskStackParser.parse(readStackText());
+    }
+
+    /**
+     * Android's task list as text, for checks that need what the parsed entries fold away,
+     * such as the root task that holds a framed window.
+     */
+    static String readStackText() throws IOException {
+        return ShellAccess.run("/system/bin/cmd activity stack list");
+    }
+
     static TaskStackParser.Entry waitForTask(
             final int displayId,
             final String className,
@@ -163,14 +175,13 @@ final class DesktopSelfTestTasks {
         final long deadline = SystemClock.uptimeMillis() + STEP_TIMEOUT_MILLIS;
         TaskStackParser.Entry lastObserved = null;
         do {
-            final String stack = ShellAccess.run(
-                    "/system/bin/cmd activity stack list");
-            lastObserved = findTask(stack, displayId, className);
+            final var stack = readStack();
             final TaskStackParser.Entry task = findTask(
                     stack, displayId, className, predicate);
             if (task != null) {
                 return task;
             }
+            lastObserved = findTask(stack, displayId, className);
             BoundedStateAwaiter.pause(
                     BoundedStateAwaiter.Reason.TASK_APPEARANCE,
                     POLL_MILLIS);
@@ -187,8 +198,7 @@ final class DesktopSelfTestTasks {
         final long deadline = SystemClock.uptimeMillis() + STEP_TIMEOUT_MILLIS;
         TaskStackParser.Entry lastObserved = null;
         do {
-            final String stack = ShellAccess.run(
-                    "/system/bin/cmd activity stack list");
+            final var stack = readStack();
             lastObserved = findTaskById(stack, taskId);
             if (lastObserved != null
                     && lastObserved.displayId == displayId
@@ -250,7 +260,7 @@ final class DesktopSelfTestTasks {
         final long deadline = SystemClock.uptimeMillis() + STEP_TIMEOUT_MILLIS;
         do {
             final TaskStackParser.Entry front = findFrontTask(
-                    ShellAccess.run("/system/bin/cmd activity stack list"),
+                    readStack(),
                     displayId);
             if (front != null && front.taskId == taskId) {
                 return front;
@@ -270,8 +280,7 @@ final class DesktopSelfTestTasks {
         TaskStackParser.Entry lastHost = null;
         TaskStackParser.Entry lastApp = null;
         do {
-            final String stack = ShellAccess.run(
-                    "/system/bin/cmd activity stack list");
+            final var stack = readStack();
             lastHost = findTaskById(stack, taskId);
             lastApp = findFrontTask(stack, displayId);
             if (lastHost != null
@@ -323,8 +332,7 @@ final class DesktopSelfTestTasks {
                 + STEP_TIMEOUT_MILLIS;
         String lastOrder = "unavailable";
         do {
-            final List<TaskStackParser.Entry> tasks = TaskStackParser.parse(
-                    ShellAccess.run("/system/bin/cmd activity stack list"));
+            final List<TaskStackParser.Entry> tasks = readStack();
             final int hostIndex = indexOfTask(
                     tasks, displayId, hostTaskId);
             boolean ordered = hostIndex >= 0 && tasks.get(hostIndex).visible;
@@ -411,7 +419,7 @@ final class DesktopSelfTestTasks {
         final long deadline = SystemClock.uptimeMillis() + STEP_TIMEOUT_MILLIS;
         do {
             if (findTaskById(
-                    ShellAccess.run("/system/bin/cmd activity stack list"),
+                    readStack(),
                     taskId) == null) {
                 return;
             }
@@ -423,9 +431,9 @@ final class DesktopSelfTestTasks {
     }
 
     static TaskStackParser.Entry findTaskById(
-            final String stack,
+            final List<TaskStackParser.Entry> stack,
             final int taskId) {
-        for (final TaskStackParser.Entry task : TaskStackParser.parse(stack)) {
+        for (final TaskStackParser.Entry task : stack) {
             if (task.taskId == taskId) {
                 return task;
             }
@@ -434,9 +442,9 @@ final class DesktopSelfTestTasks {
     }
 
     static TaskStackParser.Entry findFrontTask(
-            final String stack,
+            final List<TaskStackParser.Entry> stack,
             final int displayId) {
-        for (final TaskStackParser.Entry task : TaskStackParser.parse(stack)) {
+        for (final TaskStackParser.Entry task : stack) {
             if (task.displayId == displayId
                     && task.visible
                     && !task.isHome()
@@ -455,18 +463,18 @@ final class DesktopSelfTestTasks {
     }
 
     static TaskStackParser.Entry findTask(
-            final String stack,
+            final List<TaskStackParser.Entry> stack,
             final int displayId,
             final String className) {
         return findTask(stack, displayId, className, null);
     }
 
     static TaskStackParser.Entry findTask(
-            final String stack,
+            final List<TaskStackParser.Entry> stack,
             final int displayId,
             final String className,
             final TaskPredicate predicate) {
-        for (final TaskStackParser.Entry task : TaskStackParser.parse(stack)) {
+        for (final TaskStackParser.Entry task : stack) {
             if (task.displayId == displayId
                     && (hasClass(task.componentName, className)
                             || hasClass(task.topActivityName, className))
@@ -478,9 +486,9 @@ final class DesktopSelfTestTasks {
     }
 
     static TaskStackParser.Entry findTaskOnAnyDisplay(
-            final String stack,
+            final List<TaskStackParser.Entry> stack,
             final String className) {
-        for (final TaskStackParser.Entry task : TaskStackParser.parse(stack)) {
+        for (final TaskStackParser.Entry task : stack) {
             if (hasClass(task.componentName, className)
                     || hasClass(task.topActivityName, className)) {
                 return task;
@@ -490,8 +498,8 @@ final class DesktopSelfTestTasks {
     }
 
     static TaskStackParser.Entry findDesktopTaskOnAnyDisplay(
-            final String stack) {
-        for (final TaskStackParser.Entry task : TaskStackParser.parse(stack)) {
+            final List<TaskStackParser.Entry> stack) {
+        for (final TaskStackParser.Entry task : stack) {
             if (DesktopSelfTestComponents.isDesktopTask(task)) {
                 return task;
             }
@@ -502,20 +510,7 @@ final class DesktopSelfTestTasks {
     static boolean hasClass(
             final String component,
             final String className) {
-        if (component == null || className == null) {
-            return false;
-        }
-        final int separator = component.indexOf('/');
-        if (separator < 0 || separator + 1 >= component.length()) {
-            return false;
-        }
-        final String activity = component.substring(separator + 1);
-        if (className.equals(activity)) {
-            return true;
-        }
-        return activity.startsWith(".")
-                && className.equals(
-                        component.substring(0, separator) + activity);
+        return ComponentNames.matches(component, DesktopSelfTestComponents.PACKAGE_NAME, className);
     }
 
     interface TaskPredicate {

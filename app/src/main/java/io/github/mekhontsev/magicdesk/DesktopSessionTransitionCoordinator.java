@@ -3,7 +3,8 @@ package io.github.mekhontsev.magicdesk;
 import android.util.Log;
 import android.view.Display;
 
-import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.TimeUnit;
 
 /** Owns serialized desktop activation and close transitions. */
@@ -186,9 +187,8 @@ final class DesktopSessionTransitionCoordinator {
                 if (DesktopRuntimeBridge.hasWorkspace(displayId)) {
                     throw new IllegalStateException("display still has an active desktop");
                 }
-                final boolean controlsInput = MagicDeskRuntime.inputDisplayId() == displayId;
-                MagicDeskRuntime.releaseDisplayInput(displayId, () -> mOperations.execute(
-                        () -> removePreparedDisplay(display, controlsInput, callback)));
+                MagicDeskRuntime.releaseDisplayInput(displayId, released -> mOperations.execute(
+                        () -> removePreparedDisplay(display, released, callback)));
             } catch (java.io.IOException | RuntimeException error) {
                 CompatibilityDiagnostics.record("DISPLAY-VIRTUAL-002",
                         "Could not remove virtual display", error.getMessage(), error);
@@ -206,8 +206,8 @@ final class DesktopSessionTransitionCoordinator {
                 success = true;
                 return;
             }
-            if (releasedInput && !MagicDeskRuntime.inputError().isEmpty()) {
-                throw new IllegalStateException(MagicDeskRuntime.inputError());
+            if (!releasedInput) {
+                throw new IllegalStateException("could not release display input");
             }
             final WindowTransitionHealthDiagnostics.IdleResult idle =
                     WindowTransitionHealthDiagnostics.awaitDisplayIdle(
@@ -237,9 +237,7 @@ final class DesktopSessionTransitionCoordinator {
     }
 
     boolean isSessionTransitionInProgress() {
-        return mGate.isActive(DesktopTransitionGate.Operation.START)
-                || mGate.isActive(DesktopTransitionGate.Operation.CLOSE)
-                || mGate.isActive(DesktopTransitionGate.Operation.DISPLAY);
+        return mGate.isActive();
     }
 
     void restorePhoneAfterExternalDesktop() {
@@ -309,20 +307,27 @@ final class DesktopSessionTransitionCoordinator {
             recordCloseFailure("Could not restore phone screen", error);
         }
         final boolean prepared = homeReleased && phoneRestored;
-        MagicDeskRuntime.releaseDisplayInput(plan.workspace.workspaceDisplayId,
-                () -> mOperations.execute(() -> parkAndClose(
-                        plan, prepared, callback)));
+        try {
+            MagicDeskRuntime.releaseDisplayInput(plan.workspace.workspaceDisplayId,
+                    released -> mOperations.execute(() -> parkAndClose(
+                            plan, prepared && released, callback)));
+        } catch (RuntimeException error) {
+            recordCloseFailure("Could not release desktop input", error);
+            parkAndClose(plan, false, callback);
+        }
     }
 
     private void parkAndClose(
             final DesktopSessionEndPlan plan,
             final boolean prepared,
             final CompletionCallback callback) {
+        boolean protectionReleased = false;
         try {
-            MagicDeskRuntime.disableExternalTaskMigrationProtection(plan.workspace.workspaceDisplayId);
+            protectionReleased = MagicDeskRuntime.disableExternalTaskMigrationProtection(plan.workspace.workspaceDisplayId);
         } catch (RuntimeException error) {
             recordCloseFailure("Could not release desktop task protection", error);
         }
+        final boolean ready = prepared && protectionReleased;
         try {
             MagicDeskRuntime.parkDesktopTasks(plan.workspace,
                     plan.tasks == DesktopSessionEndPlan.Tasks.RETURN_TO_DEFAULT_AND_REMEMBER,
@@ -331,12 +336,12 @@ final class DesktopSessionTransitionCoordinator {
                     Log.w(TAG, "Desktop close continues after partial task parking");
                 }
                 mOperations.execute(() -> finishDesktopSessionClose(
-                        plan, prepared && parked, callback));
+                        plan, ready && parked, callback));
             });
         } catch (RuntimeException error) {
             recordCloseFailure("Could not park desktop tasks", error);
             finishDesktopSessionClose(
-                    plan, prepared, callback);
+                    plan, false, callback);
         }
     }
 
@@ -358,16 +363,22 @@ final class DesktopSessionTransitionCoordinator {
             success = false;
             recordCloseFailure("Could not restore projection state", error);
         }
-        if (plan.needsPhoneRecovery() && !DesktopRuntimeBridge.isLocalDesktopActiveOrStarting()) {
-            // Close owns recovery through its terminal result. If the display
-            // disappeared, include tasks still retained there by SystemUI;
-            // the recovery's bounded waits cover their late migration too.
-            try {
+        try {
+            if (plan.recoverPhoneTasks && plan.needsPhoneRecovery()
+                    && !DesktopRuntimeBridge.isLocalDesktopActiveOrStarting()) {
+                int removedDisplay = Display.INVALID_DISPLAY;
+                try {
+                    if (!ExternalDisplayController.displayExists(target.workspaceDisplayId)) {
+                        removedDisplay = target.workspaceDisplayId;
+                    }
+                } catch (java.io.IOException error) {
+                    // Reconcile phone tasks, but do not claim tasks on an unobserved display.
+                    success = false;
+                    recordCloseFailure("Could not verify display removal", error);
+                }
                 final PhoneDesktopTaskRecovery.Result recovery =
                         PhoneDesktopTaskRecovery.recoverBlocking(
-                                plan.recoverPhoneTasks,
-                                ExternalDisplayController.displayExists(target.workspaceDisplayId)
-                                        ? Display.INVALID_DISPLAY : target.workspaceDisplayId,
+                                true, removedDisplay,
                                 () -> !DesktopRuntimeBridge
                                         .isLocalDesktopActiveOrStarting());
                 if (!recovery.success || recovery.cancelled) {
@@ -377,10 +388,10 @@ final class DesktopSessionTransitionCoordinator {
                             "Could not reconcile phone tasks after desktop close",
                             recovery.message);
                 }
-            } catch (RuntimeException error) {
-                success = false;
-                recordCloseFailure("Could not recover phone tasks", error);
             }
+        } catch (RuntimeException error) {
+            success = false;
+            recordCloseFailure("Could not recover phone tasks", error);
         }
         try {
             SecondaryDisplayWindowing.release(target.workspaceDisplayId);
@@ -428,7 +439,7 @@ final class DesktopSessionTransitionCoordinator {
     }
 
     private static void recordCloseFailure(
-            final String message, final RuntimeException error) {
+            final String message, final Exception error) {
         Log.w(TAG, message, error);
         CompatibilityDiagnostics.record(
                 "DESKTOP-CLOSE-001", message, error.getMessage(), error);
@@ -436,15 +447,17 @@ final class DesktopSessionTransitionCoordinator {
 
     private static boolean closeDesktopSessionAndWait(
             final int displayId) {
-        final CountDownLatch closed = new CountDownLatch(1);
-        DesktopRuntimeBridge.closeDesktopWorkspace(displayId, closed::countDown);
         try {
-            if (closed.await(
-                    SESSION_CLOSE_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
-                return true;
-            }
+            // EVENT_WAIT: window-state flush and host teardown; timeout fails this close.
+            DesktopRuntimeBridge.closeDesktopWorkspace(displayId)
+                    .get(SESSION_CLOSE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            return true;
+        } catch (TimeoutException error) {
             Log.w(TAG, "Desktop session close timed out for display="
                     + displayId);
+        } catch (ExecutionException error) {
+            recordCloseFailure("Could not close desktop on display " + displayId,
+                    new IllegalStateException("Workspace teardown failed", error.getCause()));
         } catch (InterruptedException error) {
             Thread.currentThread().interrupt();
             Log.w(TAG, "Desktop session close interrupted for display="
@@ -464,21 +477,22 @@ final class DesktopSessionTransitionCoordinator {
                 DesktopDisplayOutput.Kind.WIRED);
         final boolean wirelessSupported = mFeatures.supportsDisplay(
                 DesktopDisplayOutput.Kind.WIRELESS);
-        if (wiredSupported
-                && ExternalDisplayController.findExternalDisplayId()
-                        > Display.DEFAULT_DISPLAY) {
-            return DesktopDisplayDrivers.activateWired(null);
-        }
-        final int wirelessDisplayId =
-                ExternalDisplayController.findWirelessDisplayId();
-        if (wirelessSupported
-                && wirelessDisplayId > Display.DEFAULT_DISPLAY) {
-            return DesktopDisplayDrivers
-                    .forKind(DesktopDisplayOutput.Kind.WIRELESS)
-                    .showReady(
-                            null,
-                            DesktopDisplayTarget.wireless(
-                                    wirelessDisplayId));
+        if (wiredSupported || wirelessSupported) {
+            try {
+                final DesktopDisplayInfo[] displays = ShellAccess.listDesktopDisplays();
+                final int wired = wiredSupported ? ExternalDisplayController.findSource(displays, "wired") : -1;
+                if (wired > Display.DEFAULT_DISPLAY) {
+                    return DesktopDisplayDrivers.forKind(DesktopDisplayOutput.Kind.WIRED)
+                            .showReady(null, DesktopDisplayTarget.wired(wired));
+                }
+                final int wireless = wirelessSupported ? ExternalDisplayController.findSource(displays, "wireless") : -1;
+                if (wireless > Display.DEFAULT_DISPLAY) {
+                    return DesktopDisplayDrivers.forKind(DesktopDisplayOutput.Kind.WIRELESS)
+                            .showReady(null, DesktopDisplayTarget.wireless(wireless));
+                }
+            } catch (java.io.IOException error) {
+                return DesktopSessionController.ShowResult.failed(ShellAccess.usefulMessage(error));
+            }
         }
         if (mFeatures.supportsDisplay(
                 DesktopDisplayOutput.Kind.SIMULATED)) {

@@ -382,18 +382,18 @@ public final class FramedWindowTransferTest {
 
     @Test public void aFreeformTransferToAFramingDesktopGoesThroughItsObserver() throws Exception {
         RuntimeSourceFixture.verify(TRANSFER + RuntimeSourceFixture.methods(
-                "DesktopTaskTransfer", "moveFreeform", "framesWindows") + """
+                "DesktopTaskTransfer", "moveFreeform", "framesWindows", "confirmMove") + """
                 public static void verify() throws Exception {
                     framings.put(7, new WindowFraming(new WindowFrameGeometry(40, 8), true));
                     framings.put(8, new WindowFraming(null, true));
                     framings.put(9, new WindowFraming(null, false));
-                    check(moveFreeform(42, 0, 7, WINDOW, 320).equals("task-freeform-move=42"),
+                    check(moveFreeform(42, 0, 7, WINDOW, null, 320).equals("task-freeform-move=42"),
                             "framed report");
                     check(log.equals(List.of("framed 42 0->7 at 100,100,900,700 dpi=320")),
                             "a framing Desktop receives the task in its frame: " + log);
                     for (int display : new int[] {8, 9, 10}) {
                         log.clear();
-                        moveFreeform(42, 0, display, WINDOW, 320);
+                        moveFreeform(42, 0, display, WINDOW, null, 320);
                         check(log.equals(List.of("run freeform 42 0->" + display)),
                                 "display " + display + " keeps the freeform transfer: " + log);
                     }

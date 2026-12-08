@@ -46,6 +46,9 @@ public final class DesktopWindowRestoreTest {
                     return "task" + taskId;
                 }
                 static Object getTaskToken(Object task) { return task; }
+                record DisplayTasks(Object service, int displayId) {
+                    Object require(int taskId) { return requireTask(service, displayId, taskId); }
+                }
             }
             static final class FrameworkWindowGeometry {
                 interface Plan { void apply(FrameworkWindowingApi windowing, Object t, Object token); }
@@ -333,7 +336,7 @@ public final class DesktopWindowRestoreTest {
                 static final class FrameworkTaskSnapshot { }
                 static RuntimeException restoreFailure;
                 static final class ShellAccess {
-                    static FrameworkTaskSnapshot[] readTaskSnapshots(int displayId, int limit)
+                    static FrameworkTaskSnapshot[] readTaskInventory(int displayId)
                             throws IOException {
                         return new FrameworkTaskSnapshot[0];
                     }

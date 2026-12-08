@@ -103,13 +103,13 @@ final class ControlCenterController implements SystemControls.Listener {
         panel.setClickable(true);
         panel.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
             @Override public void onViewAttachedToWindow(View view) {
-                mActivity.setHardwarePanelVisible(true);
+                mActivity.setQuickControlsVisible(true);
                 subscribe(true);
                 // Devices are watched only while the Bluetooth page is on screen.
                 watchDevices(mPage == Page.BLUETOOTH);
             }
             @Override public void onViewDetachedFromWindow(View view) {
-                mActivity.setHardwarePanelVisible(false);
+                mActivity.setQuickControlsVisible(false);
                 subscribe(false);
                 watchDevices(false);
             }

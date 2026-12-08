@@ -6,10 +6,12 @@ import zipfile
 
 
 VERIFY = Path(__file__).resolve().parents[1] / "verify-apks.sh"
-HELPERS = ("uinput_bridge", "pty_bridge", "mksh", "service_launcher", "process_signal", "guest_files",
-           "command_client", "command_bridge",
-           "wayland_executor", "wayland_client", "graphics_host")
+HELPERS = ("uinput_bridge", "pty_bridge", "mksh", "service_launcher", "process_signal", "screenrecord", "guest_files",
+           "command_client", "command_bridge", "linux_settings",
+           "wayland_executor", "wayland_client", "graphics_host", "venus_server", "venus_icd", "venus_probe")
 SHROOT_HELPERS = ("guest_bootstrap", "guest_supervisor", "guest_run", "guest_service", "guest_image", "cli")
+RUNTIME_LIBS = ["libXlorie.so", "libepoxy.so", "libvirglrenderer.so", "libvirgl_render_server.so",
+                *(VERIFY.parents[1] / "audio-runtime/native-libraries.txt").read_text().splitlines()]
 
 
 class VerifyApksTest(unittest.TestCase):
@@ -21,7 +23,9 @@ class VerifyApksTest(unittest.TestCase):
                     if helper == omit_helper:
                         continue
                     archive.writestr(f"lib/arm64-v8a/libmagicdesk_{helper}.so", bytes(pty_bytes) if helper == "pty_bridge" else b"")
-                archive.writestr("lib/arm64-v8a/libXlorie.so", b"")
+                for name in RUNTIME_LIBS:
+                    if name != omit_helper:
+                        archive.writestr(f"lib/arm64-v8a/{name}", b"")
                 for helper in SHROOT_HELPERS:
                     if helper != omit_helper:
                         archive.writestr(f"lib/arm64-v8a/libshroot_{helper}.so", b"")
@@ -73,6 +77,13 @@ class VerifyApksTest(unittest.TestCase):
                 result = self.verify(omit_helper=helper)
                 self.assertNotEqual(0, result.returncode)
                 self.assertIn(f"Core APK is missing libshroot_{helper}.so", result.stderr)
+
+    def test_rejects_missing_runtime_libraries(self):
+        for name in RUNTIME_LIBS:
+            with self.subTest(name=name):
+                result = self.verify(omit_helper=name)
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn(f"Core APK is missing {name}", result.stderr)
 
     def test_helper_size_is_not_a_binder_transfer_limit(self):
         result = self.verify(pty_bytes=512 * 1024 + 1)

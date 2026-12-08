@@ -124,7 +124,6 @@ static int completion_ready(int fd, uint32_t mask, void *data) {
     wl_event_source_remove(renderer->completion);
     renderer->completion = NULL;
     close(renderer->completion_fd);
-    mdg_device_collect(renderer->device);
     if (!observe_completion(renderer))
         wlr_log(WLR_ERROR, "Cannot observe GPU buffer completion; retaining leases until collection or teardown");
     return 0;
@@ -181,21 +180,35 @@ static void texture_destroy(struct wlr_texture *base) {
     wlr_buffer_unlock(texture->borrowed);
     wl_list_remove(&texture->link); free(texture);
 }
+static void copy_damage(uint8_t *dst, size_t row, const uint8_t *src, size_t stride,
+        const pixman_box32_t *boxes, int count) {
+    for (int i = 0; i < count; ++i) {
+        const pixman_box32_t *box = &boxes[i];
+        size_t x = (size_t)box->x1 * 4, bytes = (size_t)(box->x2 - box->x1) * 4;
+        if (bytes == row && row == stride) {
+            memcpy(dst + box->y1 * row, src + box->y1 * stride, bytes * (box->y2 - box->y1));
+        } else {
+            for (int y = box->y1; y < box->y2; ++y) memcpy(dst + y * row + x, src + y * stride + x, bytes);
+        }
+    }
+}
 static bool texture_update(struct wlr_texture *base, struct wlr_buffer *buffer, const pixman_region32_t *damage) {
-    (void)damage;
     struct Texture *texture = (void *)base;
     if (texture->borrowed) return texture->borrowed == buffer;
     void *pixels; uint32_t drm; size_t stride; MdgFormat pixel_format;
     if (buffer->width != (int)base->width || buffer->height != (int)base->height ||
         !wlr_buffer_begin_data_ptr_access(buffer, WLR_BUFFER_DATA_PTR_ACCESS_READ, &pixels, &drm, &stride)) return false;
-    bool ok = format(drm, &pixel_format) && stride >= (size_t)buffer->width * 4;
+    size_t row = (size_t)buffer->width * 4;
+    bool ok = format(drm, &pixel_format) && stride >= row && stride <= SIZE_MAX / buffer->height;
     if (ok && texture->image && texture->format != pixel_format) ok = false;
     if (ok) {
-        size_t row = (size_t)buffer->width * 4;
         if (!texture->pixels) texture->pixels = malloc(row * buffer->height);
         ok = texture->pixels != NULL;
         if (ok) {
-            for (int y = 0; y < buffer->height; ++y) memcpy((char *)texture->pixels + y * row, (char *)pixels + y * stride, row);
+            pixman_box32_t full = {0, 0, buffer->width, buffer->height};
+            int count = 1;
+            const pixman_box32_t *boxes = damage ? pixman_region32_rectangles(damage, &count) : &full;
+            copy_damage(texture->pixels, row, pixels, stride, boxes, count);
             if (!texture->image) texture->image = mdg_image_cpu(mdw_renderer_device(base->renderer),
                 buffer->width, buffer->height, row, pixel_format, texture->pixels);
             texture->format = pixel_format;
@@ -306,14 +319,11 @@ static void destroy(struct wlr_renderer *base) {
 static const struct wlr_renderer_impl renderer_impl = {.destroy = destroy, .texture_from_buffer = texture_from_buffer,
     .get_texture_formats = texture_formats, .get_render_formats = render_formats, .begin_buffer_pass = begin};
 struct wlr_renderer *mdw_renderer_create(bool software_only) {
-    return mdw_renderer_create_import(software_only, MDG_IMPORT_AUTOMATIC);
-}
-struct wlr_renderer *mdw_renderer_create_import(bool software_only, int import_driver) {
     struct Renderer *renderer = calloc(1, sizeof(*renderer));
     if (renderer) renderer->deferred_fd = -1;
     if (!renderer) return NULL;
     wl_list_init(&renderer->textures);
-    renderer->device = mdg_device_create_import(software_only, (MdgImportDriver)import_driver);
+    renderer->device = mdg_device_create(software_only);
     if (!renderer->device) { free(renderer); return NULL; }
     wlr_renderer_init(&renderer->base, &renderer_impl, WLR_BUFFER_CAP_DATA_PTR);
     uint32_t formats[] = {DRM_FORMAT_ABGR8888, DRM_FORMAT_XBGR8888, DRM_FORMAT_ARGB8888, DRM_FORMAT_XRGB8888};

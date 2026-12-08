@@ -1,9 +1,9 @@
 # Linux in MagicDesk
 
 Install an ARM64 Linux distribution, open its terminal, or run its applications
-and desktop in Android windows. MagicDesk provides the console, installer,
-launchers, display and audio. [Shroot](https://github.com/mekhontsev/shroot)
-runs the guest programs on the existing kernel. You do not need Termux, a VM
+and desktop in Android windows. MagicDesk provides the console, launchers,
+display and audio. ShrootKit installs the distribution and
+[Shroot](https://github.com/mekhontsev/shroot) runs its programs on the existing kernel. You do not need Termux, a VM
 or a managed MagicDesk Desktop.
 
 - [Install Linux](#linux-installer) or [resume an existing installation](#resume-an-interrupted-installation).
@@ -31,26 +31,33 @@ labels them accordingly; MagicDesk does not silently switch identity.
 
 ## Linux installer
 
-**Install Linux** in the control panel runs the recipe bundled in the APK
-(`assets/linux/install_linux.sh`) with `--yes --events` in the selected User or
-Shell executor. `--list-json` supplies its distribution and desktop choices;
-`--events` adds `@@magicdesk stage ID` and `@@magicdesk result ...` lines for the
-progress page without changing the readable output.
-
-In the selected **MagicDesk Console**, outside Linux:
+Run [ShrootKit](https://github.com/mekhontsev/shrootkit) in the selected
+**MagicDesk Console**, outside Linux. With standalone Shroot, run the same commands
+in the Termux or ARM64 Linux host shell:
 
 ```sh
-magicdesk download https://raw.githubusercontent.com/mekhontsev/magicdesk/main/scripts/install_linux.sh ~/install_linux.sh
-sh ~/install_linux.sh
+curl -fL --proto '=https' -o ~/shrootkit https://github.com/mekhontsev/shrootkit/releases/latest/download/shrootkit &&
+    sh ~/shrootkit
 ```
 
 Download first rather than piping the script into `sh`: the installer reads
-your answers from the terminal. Use the installer from the matching release
-tag for an older APK, or from `develop` when testing unreleased changes with
-a development APK.
+your answers from the terminal. For reproducible installs, select a numbered
+[ShrootKit release](https://github.com/mekhontsev/shrootkit/releases).
+If an older MagicDesk console does not include `curl`, follow the Linux installer
+instructions in that APK's MagicDesk release tag.
+
+The installer uses the library shown by `shroot --print-library`. User and
+Shell consoles identify themselves with `MAGICDESK_CONSOLE=1`. Opening Termux
+through MagicDesk does not change its installer host or library. Recipe
+archives are verified before replacing files in `--downloads`; OCI images
+are fetched by Shroot. DNS defaults to the Android network in MagicDesk and the
+host's `resolv.conf` in standalone Shroot (`$PREFIX/etc/resolv.conf` in Termux).
+Use `--dns preserve` to keep image
+settings. To resume, run the saved script in the same host shell with
+`--name NAME --resume`; it does not fetch the image again.
 
 Choose a distribution, an environment name and a GUI profile. Run
-`sh ~/install_linux.sh --list` for the current combinations by distribution,
+`sh ~/shrootkit --list` for the current combinations by distribution,
 or `--help` for noninteractive options. A recipe prepares Linux packages,
 guest helpers and launchers; it does not open the desktop or boot system
 services during installation.
@@ -64,34 +71,32 @@ and [SteamOS](#steamos-recovery-image).
 | Terminal only | `none` |
 | Individual windows | `apps`: Mousepad, Thunar and Xfce Terminal |
 | Whole desktop | `xfce` for X11; `weston` for Wayland with Xwayland |
-| KDE Plasma | `plasma` on Debian, Ubuntu 26.04, NixOS or SteamOS |
-| Fedora GNOME development kit | `gnome`; needs a Linux system bus, not just a session bus |
+| KDE Plasma | `plasma` on Debian, Ubuntu 26.04 LTS, NixOS and SteamOS. Nested Wayland and X11 are separate sessions. The installer offers the X11 session only where the distribution still ships it. |
+| Nested GNOME Shell | `gnome` on Fedora and Ubuntu 26.04 LTS. Enable **Start system services** in Launch options. This uses [GNOME Shell's nested development kit](https://github.com/GNOME/gnome-shell/blob/gnome-50/docs/building-and-running.md#running-a-nested-instance), not a full login session. Start it as an ordinary Linux user. |
+
+[Plasma 6.8](https://kde.org/announcements/plasma/6/6.8.0/) retired the X11
+desktop session, not X11 applications. It also [removed the QPainter renderer](https://kde.org/announcements/changelogs/plasma/6/6.7.5-6.8.0/).
+Stock KWin on that branch needs a compatible render device for nested Wayland.
+Until MagicDesk can supply that path, the Fedora 45, Arch and Tumbleweed
+recipes offer individual KDE apps through the package manager, not a Plasma desktop.
 
 For example, to install Debian with Xfce:
 
 ```sh
-sh ~/install_linux.sh --distro debian --name work --gui xfce
+sh ~/shrootkit --distro debian --name work --gui xfce
 ```
 
-To install Ubuntu 26.04 with Plasma:
-
-```sh
-sh ~/install_linux.sh --distro ubuntu-26.04 --name ubuntu-plasma --gui plasma
-```
-
-Open **Plasma Desktop (x11)** or **Plasma Desktop (wayland)** from **Apps** after
-installation. The `ubuntu`
-recipe still selects Ubuntu 24.04. `--resume` selects the Ubuntu recipe by the
-installed release. If Shroot cannot run Ubuntu 26.04's default uutils commands,
-setup switches the guest to Ubuntu's GNU coreutils package provider.
-
-Debian and Ubuntu Plasma install **System Settings** and the KScreen display
-module. To change the interface scale, long-press the Plasma entry in **Apps**
-and choose **Interface scale**. An embedded X11 desktop follows the Android
-viewer size. MagicDesk's **Resolution and refresh rate** control is available
-for supported wired displays.
-
-Use `--protocol x11|wayland|both` for recipe-created application entries.
+Use `--protocol x11|wayland|both` for individual application entries; this
+does not change the desktop's protocol. With `--resume --gui keep`, omitting
+the option keeps the existing entries; specifying it changes only entries for
+installer-managed apps. It does not add a GUI to a console installation.
+New environments use the host's locale and time zone when available: Android
+settings in MagicDesk and Termux, Linux settings on an ARM64 Linux host.
+The font default follows the selected locale
+(CJK fonts for Chinese, Japanese and Korean); SteamOS keeps its supplied fonts.
+When first adding Plasma, the recipe disables automatic guest locking unless
+the guest already configures it. Resuming an installed desktop does not change
+its lock settings. Android's lock and the user's KDE settings are unchanged.
 `--create-user NAME` creates a guest account with a **locked** password. To
 use it for a desktop that locks, set its password inside Linux as guest root
 with `passwd NAME`, then choose that user in [Launch options](#systemd-openrc-and-runit).
@@ -101,9 +106,9 @@ Creating another account does not change the user of an already running desktop.
 it does not follow later Wi-Fi or VPN changes. For Android Private DNS, choose
 explicit guest DNS addresses or keep a working image resolver. No public
 resolver is selected for you. To refresh an inactive environment after changing
-networks, use `shroot dns work system --replace` in its MagicDesk Console.
+networks, use `magicdesk linux dns work system --replace` in its MagicDesk Console.
 On an IPv4-only network, Void's package downloads can be limited to IPv4 with
-`FORCE_IPV4=1 sh ~/install_linux.sh --distro void`.
+`FORCE_IPV4=1 sh ~/shrootkit --distro void`.
 
 ### Resume An Interrupted Installation
 
@@ -113,15 +118,18 @@ original executor and run:
 
 ```sh
 shroot list
-sh ~/install_linux.sh --name work --resume
+sh ~/shrootkit --name work --resume
 ```
 
 Resume detects the installed distribution, reruns package setup and refreshes
-recipe-owned helpers (including `magicdesk-init`) and launchers. It does not
+recipe-owned helpers (including `shrootkit-init`) and launchers. It does not
 redownload the rootfs, replace user launchers or reset the saved DNS. Package
 setup may still need network access. Do not pass `--image` or `--dns` with
-`--resume`. Specify a profile to add or change it, for example
-`sh ~/install_linux.sh --name work --resume --gui plasma --gpu turnip`.
+`--resume`. Ubuntu 24.04, Alpine 3.23 and Fedora 44 environments resume
+in place; selecting a newer base image for new installs does not upgrade
+an existing distribution to a different release. Specify a
+supported profile to add or change it, for example on Debian
+`sh ~/shrootkit --name work --resume --gui plasma --gpu turnip`.
 
 Closing a console **window** retains the PTY: reopen **Terminal sessions** to
 return to the running installer. **End session**, process death or APK
@@ -130,14 +138,20 @@ replacement ends the PTY; use `--resume` in a new console in that case.
 ### NixOS
 
 ```sh
-sh ~/install_linux.sh --distro nixos --name nixos --gpu software
-sh ~/install_linux.sh --name nixos --resume --package ripgrep
+sh ~/shrootkit --distro nixos --name nixos --gpu software
+sh ~/shrootkit --name nixos --resume --package ripgrep
 ```
 
-The recipe imports the ARM64 LXC image, registers the Nix store and prepares a
+The recipe imports the NixOS 26.11 ARM64 LXC image, registers the Nix store and prepares a
 system generation with `nixos-rebuild boot`; this does **not** boot PID 1.
-Plasma is the default desktop. Software graphics avoids the private Mesa/KWin
-builds; packages absent from the binary cache may still need compilation.
+Plasma is the default desktop. Software graphics uses the distribution's Mesa.
+KWin versions with QPainter can use the packaged compositor for software rendering;
+OpenGL-only versions need the nested Wayland adaptation even for llvmpipe.
+Packages absent from the binary cache may need compilation.
+With `--gpu auto` or `turnip`, the installer runs Vulkan enumeration with
+the candidate driver's own profile before selecting the generation. Only
+`auto` falls back to software if the GPU is unavailable. A build or download
+failure leaves the existing generation selected.
 
 Edit `/etc/nixos/configuration.nix` for your settings. The installer owns
 `/etc/nixos/magicdesk.nix`. If your existing configuration does not import
@@ -149,7 +163,7 @@ with Nix tools; `--cache clean` is not Nix garbage collection.
 ### SteamOS Recovery Image
 
 ```sh
-sh ~/install_linux.sh --distro steamos --name steamos --yes
+sh ~/shrootkit --distro steamos --name steamos --yes
 ```
 
 Allow **about 35 GB free** during conversion and import. The recipe uses
@@ -169,7 +183,7 @@ for every game or Proton configuration.
 Verified downloads remain in `~/downloads` unless you choose `--downloads DIR`.
 If conversion fails, the console prints the retained work directory. If the
 environment was imported but package or graphics setup failed, use
-`sh ~/install_linux.sh --name steamos --resume --gui plasma --gpu auto`.
+`sh ~/shrootkit --name steamos --resume --gui plasma --gpu auto`.
 
 ### Graphics Drivers
 
@@ -178,6 +192,9 @@ a private Mesa inside Linux and requires a compatible Adreno GPU with accessible
 KGSL. On SteamOS the default is **auto**: select Turnip when supported, otherwise
 use software. An explicit Turnip request reports failure rather than silently
 changing driver. A failed download or compile is not an unsupported-GPU result.
+
+For X11, MagicDesk can instead use [Android's system Vulkan driver through
+Venus](graphics.md) without rebuilding the distribution.
 
 Allow several GB for a driver build. `--jobs N` controls Mesa, KWin and Weston
 compiler parallelism (1–8, default 4). A failed build retains the previous
@@ -197,15 +214,27 @@ Alternatively, in **MagicDesk Console**:
 
 ```sh
 shroot list
-shroot inspect work
+magicdesk linux inspect work
 shroot login work
 ```
 
 Run Linux commands such as `apt` in that login shell. Use `exit` to return to
 MagicDesk Console. To run a single command instead, use
 `shroot exec work -- /usr/bin/id`. Each launch starts its own process tree.
-Use `shroot launches work` to list active IDs and `shroot stop work ID` to
+Use `magicdesk linux launches work` to list active IDs and `magicdesk linux stop work ID` to
 cancel one. Stopping a launch does not remove the environment.
+
+`shroot` uses the same native commands in User, Shell and standalone Termux.
+`shroot list` returns JSON; `shroot path work` prints only the store path.
+When creating a Linux shortcut, select **Shroot** and choose the installed
+environment from the list, or select **Enter environment path** and enter
+the absolute path printed by `shroot path work` in the owning executor.
+Both choices launch the same instance with the same settings.
+Use `magicdesk linux --help` for Android-specific commands in a User or Shell
+console. These use the calling console's identity, not a global selected guest.
+Normal launches still attach the folders and services selected for that store.
+Plain `shroot install` preserves the image's resolver by default. ShrootKit
+requests Android DNS explicitly and installs it before publishing the new name.
 
 `shroot --print-library` shows where the selected executor stores Linux.
 Start discovers applications from that executor's default library; pointing a
@@ -299,7 +328,7 @@ shroot login work --user 0:0 --network routed
 Then, **inside Linux**:
 
 ```sh
-exec magicdesk-init
+exec shrootkit-init
 ```
 
 If the helper is missing, [resume the recipe](#resume-an-interrupted-installation)
@@ -342,7 +371,7 @@ for tested engines, storage and networking backends.
 
 ### K3s
 
-Boot Debian or Alpine with [`magicdesk-init`](#systemd-openrc-and-runit) and
+Boot Debian or Alpine with [`shrootkit-init`](#systemd-openrc-and-runit) and
 `--network routed`. In that **booted guest root console**, install k3s once:
 
 ```sh

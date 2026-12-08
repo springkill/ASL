@@ -1,7 +1,5 @@
 package io.github.mekhontsev.magicdesk;
 
-import java.util.ArrayList;
-import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -14,8 +12,7 @@ final class DesktopPreferences {
     }
 
     static List<AppReference> taskbarApps() {
-        return DesktopStateStore.read(state -> new ArrayList<>(state.taskbarApps),
-                new ArrayList<>());
+        return DesktopStateStore.pins();
     }
 
     /** Launch recipes of the pinned hosted applications, by recipe key. */
@@ -33,44 +30,40 @@ final class DesktopPreferences {
                 ? state.taskbarRecipes.get(app.hostedRecipe) : null, null);
     }
 
-    static void saveTaskbarApps(final Collection<AppReference> apps) {
-        saveTaskbarApps(apps, List.of());
+    static boolean canPin(final AppReference app) {
+        return canPin(app, null);
     }
 
     /**
-     * Saves the pinned applications. A hosted application is pinned with its launch recipe, which
-     * is either among {@code recipes} or already retained; one without a recipe is not pinned.
+     * A built-in application is pinnable by itself. A hosted application is pinned with the
+     * launch recipe that starts it; once pinned, its retained recipe also allows unpinning it.
      */
-    static boolean saveTaskbarApps(final Collection<AppReference> apps,
-            final Collection<RecentApplicationStore.Entry> recipes) {
+    static boolean canPin(final AppReference app, final RecentApplicationStore.Entry recipe) {
+        if (app == null) return false;
+        if (app.hostedRecipe.isEmpty()) return BuiltInDesktopAppCatalog.isPinnable(app.launchTarget());
+        return (recipe != null && app.hostedRecipe.equals(recipe.key())) || taskbarRecipe(app) != null;
+    }
+
+    static boolean isPinned(final AppReference app) {
+        return DesktopStateStore.isPinned(app);
+    }
+
+    static boolean setPinned(final AppReference app, final boolean pinned) {
+        return setPinned(app, null, pinned);
+    }
+
+    /** Unpinning a hosted application also forgets its recipe. */
+    static boolean setPinned(final AppReference app, final RecentApplicationStore.Entry recipe,
+            final boolean pinned) {
+        if (!canPin(app, recipe)) return false;
         return DesktopStateStore.update(state -> {
-            final Map<String, RecentApplicationStore.Entry> available =
-                    new LinkedHashMap<>(state.taskbarRecipes);
-            for (final RecentApplicationStore.Entry recipe : recipes) {
-                available.put(recipe.key(), recipe);
+            if (!pinned) {
+                state.taskbarApps.remove(app);
+                if (!app.hostedRecipe.isEmpty()) state.taskbarRecipes.remove(app.hostedRecipe);
+                return;
             }
-            final List<AppReference> stored = new ArrayList<>();
-            final Map<String, RecentApplicationStore.Entry> retained = new LinkedHashMap<>();
-            if (apps != null) {
-                for (final AppReference app : apps) {
-                    if (app == null || stored.contains(app)) {
-                        continue;
-                    }
-                    if (app.hostedRecipe.isEmpty()) {
-                        if (BuiltInDesktopAppCatalog.isPinnable(app.launchTarget())) {
-                            stored.add(app);
-                        }
-                    } else if (available.containsKey(app.hostedRecipe)) {
-                        stored.add(app);
-                        retained.put(app.hostedRecipe, available.get(app.hostedRecipe));
-                    }
-                }
-            }
-            state.taskbarApps.clear();
-            state.taskbarApps.addAll(stored);
-            // Unpinning an application also forgets its recipe.
-            state.taskbarRecipes.clear();
-            state.taskbarRecipes.putAll(retained);
+            if (!state.taskbarApps.contains(app)) state.taskbarApps.add(app);
+            if (recipe != null && !app.hostedRecipe.isEmpty()) state.taskbarRecipes.put(app.hostedRecipe, recipe);
         });
     }
 

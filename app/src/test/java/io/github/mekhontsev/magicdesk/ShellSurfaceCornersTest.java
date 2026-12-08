@@ -32,7 +32,12 @@ public final class ShellSurfaceCornersTest {
         }
         assertTrue(source("TerminalSessionsDialog").contains("UiAppearance.menu(activity)"));
         assertTrue(source("UiChoiceAdapter").contains("UiAppearance.menu(spinner.getContext())"));
-        assertTrue(RuntimeSourceFixture.methods("UiAppearance", "dialog").contains("popup(root.getContext())"));
+        // A dialog paints the popup surface (fill, corner and edge) with a backdrop, fixed at construction.
+        assertTrue(RuntimeSourceFixture.methods("UiAppearance", "popup").replaceAll("\\s+", " ")
+                .contains("paint(context, UiColor.PANEL, radius(context, Corner.LARGE), UiColor.SURFACE)"));
+        assertTrue("dialogs do not share the popup surface", RuntimeSourceFixture.methods("UiAppearance", "dialog")
+                .replaceAll("\\s+", " ").contains("paint(root.getContext(), UiColor.PANEL, "
+                        + "radius(root.getContext(), Corner.LARGE), UiColor.SURFACE, null, true)"));
         assertTrue(RuntimeSourceFixture.methods("DesktopUiFactory", "popupSurface").contains("UiAppearance.popup("));
         assertTrue(RuntimeSourceFixture.methods("DesktopUiFactory", "menuSurface").contains("UiAppearance.menu("));
     }

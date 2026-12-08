@@ -341,7 +341,7 @@ public final class ExternalDisplayDesktopAutoStartTest {
                     void handleDisplayStateChanged(int id, boolean removed) { calls.add("session " + id + " " + removed); }
                 }
                 static class Input {
-                    void releaseForSessionClose(int id, Runnable done) { calls.add("release " + id); }
+                    void releaseForSessionClose(int id, java.util.function.Consumer<Boolean> done) { calls.add("release " + id); }
                     void reconcileSoftwareKeyboardPolicy() { }
                 }
                 final AutoStart mDisplayAutoStart = new AutoStart();
@@ -368,9 +368,13 @@ public final class ExternalDisplayDesktopAutoStartTest {
                 enum Change { ADDED, CHANGED, REMOVED }
                 static List<String> calls = new ArrayList<>();
                 final Listener mListener = (id, change) -> calls.add(change + " " + id);
+                boolean mStarted;
                 static void record(String operation, int displayId) { }
                 public static void verify() {
                     Fixture f = new Fixture();
+                    f.onDisplayAdded(3); f.onDisplayChanged(3); f.onDisplayRemoved(3);
+                    check(calls.isEmpty(), "a stopped coordinator published: " + calls);
+                    f.mStarted = true;
                     f.onDisplayAdded(3); f.onDisplayChanged(3); f.onDisplayRemoved(3);
                     check(calls.equals(List.of("ADDED 3", "CHANGED 3", "REMOVED 3")), "display events: " + calls);
                 }

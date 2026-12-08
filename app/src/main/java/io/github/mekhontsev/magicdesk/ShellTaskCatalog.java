@@ -1,11 +1,8 @@
 package io.github.mekhontsev.magicdesk;
 
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /** Workspace-scoped public handles; stale protocol requests never become raw task operations. */
 final class ShellTaskCatalog implements AutoCloseable {
@@ -25,10 +22,10 @@ final class ShellTaskCatalog implements AutoCloseable {
     record Window(long id, Task task) { }
     interface Actions { void request(Task task, Action action); }
     private final Actions actions;
-    private final Map<Integer, Window> windows = new LinkedHashMap<>();
-    private final Set<Runnable> listeners = new LinkedHashSet<>();
+    private Map<Integer, Window> windows = Map.of();
+    private final ShellChangeListeners listeners = new ShellChangeListeners();
     private List<Window> snapshot = List.of();
-    private long serial, generation;
+    private long serial;
     private boolean available, closed;
 
     ShellTaskCatalog(Actions actions) { this.actions = java.util.Objects.requireNonNull(actions); }
@@ -41,20 +38,26 @@ final class ShellTaskCatalog implements AutoCloseable {
     void update(List<Task> tasks, boolean known) {
         if (closed) return;
         boolean availabilityChanged = available != known;
-        available = known;
-        if (!known) { if (availabilityChanged) changed(); return; }
+        if (!known) {
+            available = false;
+            if (availabilityChanged) listeners.publish();
+            return;
+        }
         var next = new LinkedHashMap<Integer, Window>();
+        long nextSerial = serial;
         for (var task : tasks) {
             if (next.containsKey(task.taskId())) throw new IllegalArgumentException("Duplicate task identity");
             var previous = windows.get(task.taskId());
-            long id = previous != null && previous.task().identity().equals(task.identity()) ? previous.id() : ++serial;
+            long id = previous != null && previous.task().identity().equals(task.identity()) ? previous.id() : ++nextSerial;
             next.put(task.taskId(), new Window(id, task));
         }
-        windows.clear(); windows.putAll(next);
         var publication = List.copyOf(next.values());
         if (snapshot.equals(publication) && !availabilityChanged) return;
+        serial = nextSerial;
+        windows = next;
         snapshot = publication;
-        changed();
+        available = true;
+        listeners.publish();
     }
 
     boolean request(long id, Action action) {
@@ -66,17 +69,10 @@ final class ShellTaskCatalog implements AutoCloseable {
         return false;
     }
 
-    private void changed() {
-        long current = ++generation;
-        for (var listener : new ArrayList<>(listeners)) {
-            if (current != generation) break;
-            if (listeners.contains(listener)) listener.run();
-        }
-    }
     @Override public void close() {
         if (closed) return;
         closed = true; available = false;
-        windows.clear(); snapshot = List.of();
-        changed(); listeners.clear();
+        windows = Map.of(); snapshot = List.of();
+        listeners.publishClosure();
     }
 }

@@ -14,13 +14,15 @@
 #include <sys/stat.h>
 #include <sys/file.h>
 #include <sys/time.h>
-#include <sys/prctl.h>
 #include <sys/un.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <unistd.h>
 #include <limits.h>
 #include "magicdesk_guest_session.inc"
+#include "magicdesk_child_fds.h"
+#include "magicdesk_parent_socket.h"
+#include "magicdesk_unix_connect.h"
 
 static int exec_session(const char *protocol, int count, char **command) {
     char **args = calloc((size_t)count + 6, sizeof(*args));
@@ -73,19 +75,30 @@ static int reply(int socket, int fd, int error) {
 
 struct imports {
     char directory[PATH_MAX];
-    char *names[128];
     unsigned count;
     uint64_t bytes;
     int terminal;
     int lock_plus_one;
 };
 
+/* Consume fd on both outcomes; fdopendir only takes ownership on success. */
+static DIR *take_directory(int fd) {
+    if (fd < 0) return NULL;
+    DIR *dir = fdopendir(fd);
+    if (!dir) {
+        int saved = errno;
+        close(fd);
+        errno = saved;
+    }
+    return dir;
+}
+
 /* All mutations stay beneath the owned directory, including after guest edits. */
 static int remove_tree(int parent, const char *name) {
     int fd = openat(parent, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
     if (fd < 0) return unlinkat(parent, name, 0) && errno != ENOENT ? -1 : 0;
-    DIR *dir = fdopendir(fd);
-    if (!dir) { close(fd); return -1; }
+    DIR *dir = take_directory(fd);
+    if (!dir) return -1;
     int result = 0;
     struct dirent *entry;
     while ((entry = readdir(dir))) {
@@ -106,7 +119,7 @@ static int ensure_directory(struct imports *files) {
         if (parent < 0) return -1;
         /* Serialize admission with orphan collection, not with file transfers. */
         if (flock(parent, LOCK_EX)) { close(parent); return -1; }
-        DIR *dir = fdopendir(dup(parent));
+        DIR *dir = take_directory(fcntl(parent, F_DUPFD_CLOEXEC, 0));
         if (dir) {
             struct dirent *entry;
             while ((entry = readdir(dir))) {
@@ -144,21 +157,21 @@ static int path_reply(int socket, const char *path) {
     return transfer(socket, response, sizeof(response), 1) || transfer(socket, (void *)path, length, 1) ? -1 : 0;
 }
 
+static int file_status(int socket, unsigned char status) {
+    return transfer(socket, &status, 1, 1);
+}
+
 static void clear_imports(struct imports *files) {
     if (!*files->directory) return;
     int directory = open(files->directory, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
-    if (directory >= 0) {
-        DIR *dir = fdopendir(dup(directory));
-        if (dir) {
-            struct dirent *entry;
-            while ((entry = readdir(dir))) {
-                if (strcmp(entry->d_name, ".") && strcmp(entry->d_name, "..")) remove_tree(directory, entry->d_name);
-            }
-            closedir(dir);
+    DIR *dir = take_directory(directory);
+    if (dir) {
+        struct dirent *entry;
+        while ((entry = readdir(dir))) {
+            if (strcmp(entry->d_name, ".") && strcmp(entry->d_name, "..")) remove_tree(directory, entry->d_name);
         }
+        closedir(dir);
     }
-    for (unsigned i = 0; i < files->count; ++i) free(files->names[i]);
-    if (directory >= 0) close(directory);
     rmdir(files->directory);
     if (files->lock_plus_one) { close(files->lock_plus_one - 1); files->lock_plus_one = 0; }
 }
@@ -211,29 +224,25 @@ static int mutate_import(int socket, int operation, char *path, struct imports *
     if (operation == 4 && read_size(socket, &size)) return -1;
     char *leaf = NULL;
     int parent = relative_parent(files, path, &leaf);
-    if (parent < 0) return -1;
+    if (parent < 0) return file_status(socket, EIO);
     int result = -1;
     if (operation == 3) result = mkdirat(parent, leaf, 0700);
     else if (operation == 5) result = remove_tree(parent, leaf);
     else if (operation == 4) {
         int fd = openat(parent, leaf, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
-        unsigned char admitted = fd < 0 ? EIO : 0;
-        if (transfer(socket, &admitted, 1, 1)) {
+        if (file_status(socket, fd < 0 ? EIO : 0)) {
             if (fd >= 0) { close(fd); unlinkat(parent, leaf, 0); }
             close(parent); return -1;
         }
         if (fd < 0) { close(parent); return 0; }
-        if (fd >= 0) {
-            result = receive_file(socket, fd, size);
-            close(fd);
-            if (result) unlinkat(parent, leaf, 0);
-        }
+        result = receive_file(socket, fd, size);
+        close(fd);
+        if (result) unlinkat(parent, leaf, 0);
     }
     close(parent);
-    unsigned char status = result ? EIO : 0;
     /* A failed upload leaves unread body bytes; disconnect rather than reinterpret them. */
     if (operation == 4 && result) return -1;
-    return transfer(socket, &status, 1, 1);
+    return file_status(socket, result ? EIO : 0);
 }
 
 static int import_file(int socket, const char *name, struct imports *files) {
@@ -242,23 +251,19 @@ static int import_file(int socket, const char *name, struct imports *files) {
     if (!*name || strlen(name) > 240 || strchr(name, '/') || strchr(name, '\\') || !strcmp(name, ".") || !strcmp(name, "..")
             || size > 128ULL*1024*1024 || size > 256ULL*1024*1024-files->bytes || files->count == 128) return -1;
     if (ensure_directory(files)) return -1;
-    char leaf[272], path[PATH_MAX];
-    snprintf(path, sizeof(path), "%s/%u", files->directory, files->count);
-    if (mkdir(path, 0700)) return -1;
-    snprintf(leaf, sizeof(leaf), "%u/%s", files->count, name);
-    snprintf(path, sizeof(path), "%s/%s", files->directory, leaf);
+    char container[PATH_MAX], path[PATH_MAX];
+    if (snprintf(container, sizeof(container), "%s/%u", files->directory, files->count) >= (int)sizeof(container)
+            || snprintf(path, sizeof(path), "%s/%s", container, name) >= (int)sizeof(path)
+            || mkdir(container, 0700)) return -1;
     int fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
     if (fd < 0) {
-        snprintf(path, sizeof(path), "%s/%u", files->directory, files->count);
-        rmdir(path); return -1;
+        rmdir(container); return -1;
     }
     int r = receive_file(socket, fd, size);
     close(fd);
-    if (!r && !(files->names[files->count] = strdup(leaf))) r = -1;
     if (r) {
         unlink(path);
-        snprintf(path, sizeof(path), "%s/%u", files->directory, files->count);
-        rmdir(path); return r;
+        rmdir(container); return r;
     }
     files->count++; files->bytes += size;
     return path_reply(socket, path);
@@ -277,7 +282,7 @@ static int serve(int socket, struct imports *files) {
         if (memchr(path, 0, size)) return 1;
         path[size] = 0;
         if (operation == 6) {
-            if (ensure_directory(files) || path_reply(socket, files->directory)) return 1;
+            if (ensure_directory(files) ? file_status(socket, EIO) : path_reply(socket, files->directory)) return 1;
             continue;
         }
         if (operation >= 3 && operation <= 5) {
@@ -299,19 +304,8 @@ static int serve(int socket, struct imports *files) {
     }
 }
 
-static volatile sig_atomic_t worker_socket = -1;
-static void stop_worker(int signal) {
-    (void)signal;
-    int saved = errno;
-    if (worker_socket >= 0) shutdown(worker_socket, SHUT_RDWR);
-    errno = saved;
-}
-
 static int run_worker_mode(int socket, pid_t parent, int terminal) {
-    worker_socket = socket;
-    struct sigaction action = {.sa_handler = stop_worker};
-    sigemptyset(&action.sa_mask);
-    if (sigaction(SIGTERM, &action, NULL) || prctl(PR_SET_PDEATHSIG, SIGTERM) || getppid() != parent) return 1;
+    if (md_parent_socket_watch(socket, parent)) return 1;
     // EVENT_WAIT: file requests, channel closure or command death; either owner loss releases imports.
     struct imports files = {.terminal = terminal};
     int result = serve(socket, &files);
@@ -319,7 +313,10 @@ static int run_worker_mode(int socket, pid_t parent, int terminal) {
     return result;
 }
 
-static int run_worker(int socket, pid_t parent) { return run_worker_mode(socket, parent, 0); }
+static int run_worker(int socket, pid_t parent) {
+    socket = md_child_detach(socket);
+    return socket < 0 ? 1 : run_worker_mode(socket, parent, 0);
+}
 
 static int connect_bridge(const char *endpoint, int terminal) {
     struct sockaddr_storage storage = {0};
@@ -335,12 +332,8 @@ static int connect_bridge(const char *endpoint, int terminal) {
         address->sin_port = htons((uint16_t)port);
         size = sizeof(*address);
     } else {
-        struct sockaddr_un *address = (struct sockaddr_un *)&storage;
-        size_t length = strlen(endpoint);
-        if (!length || length > sizeof(address->sun_path) - 2) { errno = EINVAL; return -1; }
-        address->sun_family = AF_UNIX;
-        memcpy(address->sun_path + 1, endpoint, length);
-        size = offsetof(struct sockaddr_un, sun_path) + 1 + length;
+        size = md_unix_address((struct sockaddr_un *)&storage, endpoint, 1);
+        if (!size) return -1;
     }
     int fd = socket(storage.ss_family, SOCK_STREAM | SOCK_CLOEXEC, 0), one = 1;
     if (fd < 0) return -1;
@@ -397,13 +390,7 @@ int main(int argc, char **argv) {
     pid_t parent = getpid();
     pid_t worker = fork();
     if (worker < 0) { perror("Guest file bridge fork"); return 1; }
-    if (!worker) {
-        // The graphical session owns this worker through its socket, not the command's pipes.
-        int null = open("/dev/null", O_RDWR);
-        for (int i = 0; i < 3; i++) { if (null >= 0) dup2(null, i); else close(i); }
-        if (null > 2) close(null);
-        _exit(run_worker(socketFd, parent));
-    }
+    if (!worker) _exit(run_worker(socketFd, parent));
     close(socketFd);
     if (protocol) exec_session(protocol, argc - at, argv + at);
     else execvp(argv[at], argv + at);

@@ -8,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 
 /** Presentation lifetime is independent of both the source display and Desktop. */
 final class DisplayPresentations {
@@ -29,6 +30,7 @@ final class DisplayPresentations {
         volatile boolean presentationWindow;
         volatile boolean fullscreen;
         volatile boolean closed;
+        CompletableFuture<Throwable> release;
         volatile boolean ready;
         volatile boolean visible;
         DisplayInputRequests.Request inputRequest;
@@ -67,9 +69,10 @@ final class DisplayPresentations {
         }
         TaskCommandQueue.execute(() -> {
             try {
-                target.requireCurrent(DesktopRuntimeBridge.workspaceDisplayIds());
-                final DesktopDisplayInfo source = requireSource(sourceId, null);
-                final DesktopDisplayInfo output = DesktopDisplayCatalog.require(target.displayId, outputUniqueId);
+                target.requireCurrent(DesktopRuntimeBridge::hasWorkspace);
+                final var catalog = DesktopDisplayCatalog.read();
+                final DesktopDisplayInfo source = DesktopDisplayCatalog.require(catalog, sourceId, null);
+                final DesktopDisplayInfo output = DesktopDisplayCatalog.require(catalog, target.displayId, outputUniqueId);
                 MAIN.post(() -> {
                     try {
                         final Session session = mirror(source, output);
@@ -132,8 +135,9 @@ final class DisplayPresentations {
             BuiltInWindowLauncher.Callback callback) {
         TaskCommandQueue.execute(() -> {
             try {
-                final DesktopDisplayInfo source = requireSource(sourceId, sourceUniqueId);
-                final DesktopDisplayInfo output = DesktopDisplayCatalog.require(outputId, outputUniqueId);
+                final var catalog = DesktopDisplayCatalog.read();
+                final DesktopDisplayInfo source = DesktopDisplayCatalog.require(catalog, sourceId, sourceUniqueId);
+                final DesktopDisplayInfo output = DesktopDisplayCatalog.require(catalog, outputId, outputUniqueId);
                 source.requirePresentationOutput(output);
                 MAIN.post(() -> {
                     try {
@@ -212,7 +216,7 @@ final class DisplayPresentations {
     static void showForSource(int sourceId, BuiltInWindowLauncher.Callback callback) {
         TaskCommandQueue.execute(() -> {
             try {
-                final DesktopDisplayInfo source = requireSource(sourceId, null);
+                final DesktopDisplayInfo source = DesktopDisplayCatalog.require(sourceId, null);
                 MAIN.post(() -> showSource(source, callback));
             } catch (Exception error) { MAIN.post(() -> callback.onComplete(error)); }
         });
@@ -306,44 +310,49 @@ final class DisplayPresentations {
             BuiltInWindowLauncher.Callback completion) {
         TaskCommandQueue.execute(() -> {
             try {
-                final DesktopDisplayInfo source = requireSource(sourceId, uniqueId);
-                source.requirePresentationOutput(DesktopDisplayCatalog.require(session.output.id, session.output.uniqueId));
-                MAIN.post(() -> {
-                    if (session.closed) { completion.onComplete(new IllegalStateException("viewer was detached")); return; }
-                    try {
-                        if (session.change != null) {
-                            if (!source.uniqueId.equals(session.change.next.get(session).uniqueId)) {
-                                throw new IllegalStateException("viewer source change is in progress");
-                            }
-                            session.completions.add(completion);
-                            return;
-                        }
-                        if (source.uniqueId.equals(session.source.uniqueId)) {
-                            if (session.ready || (!session.visible && session.listener != null
-                                    && session.error.isEmpty())) {
-                                session.error = "";
-                                notify(session);
-                                completion.onComplete(null);
-                                return;
-                            }
-                            if (session.error.isEmpty()) {
-                                session.completions.add(completion);
-                                return;
-                            }
-                        }
-                        // Retrying a failed binding uses the same serialized
-                        // detach/attach transaction as changing its source.
-                        final Session other = session.outputAttachment ? forSource(source.id) : null;
-                        final Map<Session, DesktopDisplayInfo> next = new LinkedHashMap<>();
-                        next.put(session, source);
-                        if (other != null && other != session) next.put(other, session.source);
-                        final Change change = new Change(next, followInput);
-                        session.completions.add(completion);
-                        change.start();
-                    } catch (RuntimeException error) { completion.onComplete(error); }
-                });
+                final var catalog = DesktopDisplayCatalog.read();
+                MAIN.post(() -> selectObserved(session, catalog, sourceId, uniqueId, followInput, completion));
             } catch (Exception error) { MAIN.post(() -> completion.onComplete(error)); }
         });
+    }
+
+    /** Main-thread admission from a single catalog, including one already read for UI selection. */
+    static void selectObserved(Session session, DesktopDisplayInfo[] catalog, int sourceId,
+            String uniqueId, boolean followInput, BuiltInWindowLauncher.Callback completion) {
+        try {
+            if (session.closed) throw new IllegalStateException("viewer was detached");
+            final var source = DesktopDisplayCatalog.require(catalog, sourceId, uniqueId);
+            source.requirePresentationOutput(DesktopDisplayCatalog.require(catalog, session.output.id, session.output.uniqueId));
+            if (session.change != null) {
+                if (!source.uniqueId.equals(session.change.next.get(session).uniqueId)) {
+                    throw new IllegalStateException("viewer source change is in progress");
+                }
+                session.completions.add(completion);
+                return;
+            }
+            if (source.uniqueId.equals(session.source.uniqueId)) {
+                if (session.ready || (!session.visible && session.listener != null
+                        && session.error.isEmpty())) {
+                    session.error = "";
+                    notify(session);
+                    completion.onComplete(null);
+                    return;
+                }
+                if (session.error.isEmpty()) {
+                    session.completions.add(completion);
+                    return;
+                }
+            }
+            // Retrying a failed binding uses the same serialized
+            // detach/attach transaction as changing its source.
+            final Session other = session.outputAttachment ? forSource(source.id) : null;
+            final Map<Session, DesktopDisplayInfo> next = new LinkedHashMap<>();
+            next.put(session, source);
+            if (other != null && other != session) next.put(other, session.source);
+            final Change change = new Change(next, followInput);
+            session.completions.add(completion);
+            change.start();
+        } catch (java.io.IOException | RuntimeException error) { completion.onComplete(error); }
     }
 
     static void previous(Session session) {
@@ -383,11 +392,13 @@ final class DisplayPresentations {
 
     static boolean canSwitchOutput(DesktopDisplayInfo source, DesktopDisplayInfo output) {
         final Session session = forOutput(output.id);
-        if (session != null && (session.closed || session.change != null || session.listener == null)) return false;
+        if (session != null && (session.closed || session.change != null || session.listener == null
+                || !session.output.uniqueId.equals(output.uniqueId))) return false;
         if (source.uniqueId.equals(output.uniqueId)) return true;
         try {
             if (session == null) validate(source, output, true);
             else {
+                source.requirePresentationOutput(output);
                 final Map<Session, DesktopDisplayInfo> next = new LinkedHashMap<>();
                 next.put(session, source);
                 final Session other = forSource(source.id);
@@ -409,29 +420,35 @@ final class DisplayPresentations {
     }
 
     static void detach(Session session, BuiltInWindowLauncher.Callback completion) {
-        if (session.closed) { completion.onComplete(null); return; }
-        if (session.change != null) session.change.fail(new IllegalStateException("viewer was detached"));
-        if (session.inputRequest != null) session.inputRequest.cancel();
+        if (session.release != null) { session.release.thenAccept(completion::onComplete); return; }
+        final var input = new CompletableFuture<Throwable>();
+        final var surface = new CompletableFuture<Throwable>();
+        session.release = input.thenCombine(surface, ResourceCleanup::combine);
+        session.release.thenAccept(completion::onComplete);
         session.closed = true;
         session.ready = false;
         synchronized (SESSIONS) {
             SESSIONS.remove(session.id);
             LAST_OUTPUTS.values().removeIf(output -> output == session);
         }
-        complete(session, new IllegalStateException("viewer was detached"));
-        final int[] pending = {2};
-        final Throwable[] failure = {null};
-        final BuiltInWindowLauncher.Callback released = error -> {
-            if (error != null) failure[0] = error;
-            if (--pending[0] == 0) completion.onComplete(failure[0]);
-        };
-        if (session.outputAttachment) MagicDeskRuntime.releaseSelectedInput(session.source.id, result -> {
-            released.onComplete(result.success ? null : new IllegalStateException(result.message));
-        });
-        else released.onComplete(null);
-        if (session.listener != null) session.listener.detach(released);
-        else released.onComplete(null);
-        notify(session);
+        // Reserve the release before abort callbacks can select another source or reenter detach.
+        if (session.inputRequest != null) session.inputRequest.cancel();
+        try {
+            if (session.outputAttachment) MagicDeskRuntime.releaseSelectedInput(session.source.id, result ->
+                    input.complete(result.success ? null : new IllegalStateException(result.message)));
+            else input.complete(null);
+        } catch (RuntimeException error) { input.complete(error); }
+        try {
+            final var detached = new IllegalStateException("viewer was detached");
+            if (session.change != null) session.change.fail(detached);
+            complete(session, detached);
+        } finally {
+            try {
+                if (session.listener != null) session.listener.detach(surface::complete);
+                else surface.complete(null);
+            } catch (RuntimeException error) { surface.complete(error); }
+            notify(session);
+        }
     }
 
     static void failed(Session session, Throwable error) {
@@ -546,9 +563,13 @@ final class DisplayPresentations {
                 session.change = this;
                 session.ready = false;
                 session.error = "";
+            }
+            for (Session session : next.keySet()) {
+                if (finished) return;
                 DisplayPresentations.notify(session);
             }
             for (Session session : next.keySet()) {
+                if (finished) return;
                 session.listener.detach(error -> {
                     if (finished) return;
                     if (error != null) { fail(error); return; }
@@ -615,27 +636,31 @@ final class DisplayPresentations {
             }
         }
         void complete() {
-            if (finished) return;
-            finished = true;
-            for (Session session : next.keySet()) {
-                session.change = null;
-                session.error = "";
-                rememberOutput(session);
-                DisplayPresentations.notify(session);
-                DisplayPresentations.complete(session, null);
-            }
+            finish(null);
         }
         void fail(Throwable error) {
+            finish(error);
+        }
+        private void finish(Throwable error) {
             if (finished) return;
             finished = true;
-            if (inputRequest != null) inputRequest.cancel();
+            if (error != null && inputRequest != null) inputRequest.cancel();
+            final var callbacks = new ArrayList<BuiltInWindowLauncher.Callback>();
             for (Session session : next.keySet()) {
                 session.change = null;
-                session.ready = false;
-                session.error = ShellAccess.usefulMessage(error);
-                DisplayPresentations.notify(session);
-                DisplayPresentations.complete(session, error);
+                if (error == null) {
+                    session.error = "";
+                    rememberOutput(session);
+                } else {
+                    session.ready = false;
+                    session.error = ShellAccess.usefulMessage(error);
+                }
+                callbacks.addAll(session.completions);
+                session.completions.clear();
             }
+            // Publish the whole swap before a listener can begin another one.
+            for (Session session : next.keySet()) if (!session.closed) DisplayPresentations.notify(session);
+            for (var callback : callbacks) callback.onComplete(error);
         }
     }
 
@@ -662,10 +687,6 @@ final class DisplayPresentations {
 
     private static DesktopDisplayInfo reservedSource(Session session) {
         return session.change == null ? session.source : session.change.next.get(session);
-    }
-
-    static DesktopDisplayInfo requireSource(int displayId, String uniqueId) throws java.io.IOException {
-        return DesktopDisplayCatalog.require(displayId, uniqueId);
     }
 
     private static void validate(DesktopDisplayInfo source, DesktopDisplayInfo output, boolean outputAttachment) {

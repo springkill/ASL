@@ -137,12 +137,13 @@ See [appearance and theme format](docs/appearance.md) and
 Use **Apps** in Phone Control Panel to open tools on the phone or another allowed
 display. The terminal button beside Settings opens the shared session picker;
 **Apps > Terminal sessions** uses Start's selected destination.
+See [User and Shell console commands](docs/getting-started.md#user-and-shell-console-commands) for the tools in those consoles.
 
 ### Files And Content
 
 Files supports multiple windows, search, selection, copy, move, rename, delete,
 properties, file handlers and Android document import under the selected shell
-identity. The default Desktop folder is `/storage/emulated/0/Desktop`.
+identity. The default Desktop folder is the `Desktop` directory in the app's Android profile (for example, `/storage/emulated/0/Desktop` for user 0).
 
 External applications receive scoped content-URI grants for selected files,
 never the shell identity. Files, terminals, Desktop and Android sharing use the
@@ -216,20 +217,22 @@ code. To give a distribution its own Android UID, create a
 
 Open MagicDesk, tap the terminal icon beside **Settings**, then choose
 **New session > User** or **Shell**. The installer uses that console's Linux
-library; use the same executor when resuming. Run these commands there, not in
-Termux or inside Linux. No MagicDesk Desktop session is needed; see
+library; use the same executor when resuming. Run the commands below in that
+console, outside the guest. No MagicDesk Desktop session is needed; see
 [opening the Android shell console](docs/getting-started.md#open-the-android-shell-console)
 for access setup and other terminal types.
 
-Use `main` with the stable APK, `develop` with the development APK, or the
-matching release tag with an older APK. Download the script before running it
-so the installer can read your answers:
+[ShrootKit](https://github.com/mekhontsev/shrootkit) publishes the Linux recipes
+independently of the APK. Download the installer before running it so it can read your answers:
 
 ```sh
-channel=main
-magicdesk download "https://raw.githubusercontent.com/mekhontsev/magicdesk/$channel/scripts/install_linux.sh" ~/install_linux.sh
-sh ~/install_linux.sh
+curl -fL --proto '=https' -o ~/shrootkit https://github.com/mekhontsev/shrootkit/releases/latest/download/shrootkit &&
+    sh ~/shrootkit
 ```
+
+The same [installer works with standalone Shroot](docs/shroot.md#linux-installer)
+in Termux or on ARM64 Linux. There it uses the host's `curl` and Shroot library,
+not MagicDesk's User or Shell library.
 
 **First launch:** once installation finishes, open your program or desktop from
 **Apps**. For a login shell, choose **New session > Shroot environments** in the
@@ -249,12 +252,12 @@ See the [installer guide](docs/shroot.md#linux-installer) for desktop choices,
 image sources, graphics and network settings.
 
 **Update an existing environment:** updating the APK does not replace
-`magicdesk-init` inside Linux. Download the matching installer as above, then
+`shrootkit-init` inside Linux. Download the matching installer as above, then
 run these commands in the same **User** or **Shell** console used to install it:
 
 ```sh
 shroot list
-sh ~/install_linux.sh --name debian --resume
+sh ~/shrootkit --name debian --resume
 ```
 
 Replace `debian` with the name shown by `shroot list`. Resume refreshes the
@@ -340,12 +343,14 @@ See [Android launcher exports](docs/desktop-entries.md#android-launcher-exports)
 ### A Linux Distribution As Its Own Android App
 
 A **Linux Capsule** is a distribution you can install, launch and uninstall
-like any other Android app. Unlike a launcher-only APK, it contains its own
-Shroot runtime, terminal and private copy of the distribution. It uses the
+like any other Android app. Its APK provides the Shroot runtime and terminal;
+on first launch it imports the distribution into the app's private storage. It uses the
 phone's kernel and runs without MagicDesk, Shizuku or Android root.
 
 To create one, open **Console > New session > Shroot environments**, select the
-distribution and choose **Install Linux as an application**.
+distribution and choose **Install Linux as an application**. MagicDesk supplies
+the initial backup. To [move the capsule to another phone](docs/linux-applications.md#data-and-updates),
+take both the APK and a backup of its current Linux files.
 
 Android's UID, SELinux and seccomp protections apply to the Linux processes.
 Even guest root cannot access another package's private data by default: this
@@ -378,6 +383,10 @@ supported Adreno GPUs with accessible KGSL. Depending on the desktop profile,
 the recipe also builds compatible KWin or Weston components. Zink supplies OpenGL
 over Vulkan; the embedded X11/Wayland host presents the result through Android. This does
 not replace Android's graphics driver or require managed Desktop.
+
+For Shroot X11 sessions, **Settings > Linux graphics** also offers **System
+Vulkan (Venus)**. It uses the Android GPU driver without installing Turnip.
+Leave it off to keep the distribution's graphics profile.
 
 Software rendering remains available. GPU admission uses capability probes,
 not just the GPU name or kernel version. An APK update does not rebuild an
@@ -617,12 +626,16 @@ Reports omit user files, account data, notification contents and the installed
 app catalog, but logs can contain filenames and package names. Review before
 sending. Interactive self-tests certify their exact scenarios, not every firmware.
 
-Build prerequisites and device checks are in [Contributing](CONTRIBUTING.md):
+Build prerequisites and device checks are in [Contributing](CONTRIBUTING.md).
+From a fresh clone:
 
 ```sh
 git submodule update --init --recursive
 ./gradlew verifyDevelopment
 ```
+
+When developing Shroot in `native/shroot`, build directly with Gradle; updating
+the submodule would switch that checkout back to MagicDesk's recorded revision.
 
 Native helpers currently target ARM64. Host builds do not replace device checks.
 

@@ -412,7 +412,7 @@ final class NativeWindowBoundsController {
         final DesktopViewport viewport = mRuntimeState.viewport();
         return viewport == null
                 ? getFullscreenBounds()
-                : viewport.contentBounds();
+                : viewport.nativeCaptionBounds();
     }
 
     private static boolean sameBounds(

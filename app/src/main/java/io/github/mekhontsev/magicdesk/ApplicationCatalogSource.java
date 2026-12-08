@@ -65,7 +65,7 @@ final class ApplicationCatalogSource<T> {
         snapshot = new Snapshot<>(List.of(), false, false, error);
         finishWaiters(new Snapshot<>(List.of(), false, false,
                 error.isEmpty() ? "Application catalog identity changed" : error));
-        changed.run();
+        ObserverDelivery.notify(changed);
     }
 
     void refresh(Consumer<Snapshot<T>> complete) {
@@ -75,7 +75,8 @@ final class ApplicationCatalogSource<T> {
         dirty = false;
         readStarted = clock.getAsLong();
         snapshot = new Snapshot<>(snapshot.entries(), snapshot.ready(), true, "");
-        changed.run();
+        ObserverDelivery.notify(changed);
+        if (request != requestGeneration) return;
         try {
             loader.load((entries, error, available) -> complete(request, requestedRevision, entries, error, available));
         } catch (RuntimeException error) {
@@ -96,12 +97,12 @@ final class ApplicationCatalogSource<T> {
                         ? snapshot.entries() : List.copyOf(entries), true, false, error)
                 : new Snapshot<>(snapshot.entries(), snapshot.ready(), false, error);
         finishWaiters(snapshot);
-        changed.run();
+        ObserverDelivery.notify(changed);
     }
 
     private void finishWaiters(Snapshot<T> result) {
         final var callbacks = List.copyOf(waiting);
         waiting.clear();
-        for (var callback : callbacks) callback.accept(result);
+        for (var callback : callbacks) ObserverDelivery.notify(callback, result);
     }
 }

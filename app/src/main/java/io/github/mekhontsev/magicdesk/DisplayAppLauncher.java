@@ -18,8 +18,7 @@ final class DisplayAppLauncher {
     static void launch(Activity activity, AppItem app, int displayId, String uniqueId,
             DesktopLaunchPresentation presentation, BooleanSupplier canLaunch,
             Runnable onStarted, Consumer<Throwable> onFailure) {
-        launch(activity, app, ToolLaunchTarget.resolve("auto", displayId,
-                DesktopRuntimeBridge.workspaceDisplayIds()), uniqueId, presentation,
+        launch(activity, app, DesktopRuntimeBridge.resolveToolTarget("auto", displayId), uniqueId, presentation,
                 canLaunch, onStarted, onFailure);
     }
 
@@ -39,16 +38,25 @@ final class DisplayAppLauncher {
         }
         TaskCommandQueue.execute(() -> {
             try {
-                app.identity.requireProfile(AppProfile.current(activity));
-                RuntimeCapabilities.current(activity).require(activity,
+                final boolean local = AppProfile.current(activity).serialNumber == app.profile.serialNumber;
+                if (local) RuntimeCapabilities.current(activity).require(activity,
                         BuiltInDesktopAppCatalog.requiredService(app.launchTarget));
                 InteractiveActivityLaunch.requireDestination(activity, target.displayId, uniqueId);
-                target.requireCurrent(DesktopRuntimeBridge.workspaceDisplayIds());
+                target.requireCurrent(DesktopRuntimeBridge::hasWorkspace);
                 if (!canLaunch.getAsBoolean()) { return; }
-                if (target.desktop) {
-                    final boolean accepted = DesktopRuntimeBridge.launchApplication(
-                            app.identity, app.launchTarget, presentation, target.displayId);
-                    if (!accepted) { throw new IllegalStateException("desktop launch was rejected"); }
+                if (!local) {
+                    WorkProfileLauncher.start(activity, app, target.displayId, presentation);
+                } else if (target.desktop) {
+                    activity.runOnUiThread(() -> {
+                        if (!canLaunch.getAsBoolean()) return;
+                        DesktopRuntimeBridge.launchApplication(app.identity, app.launchTarget, presentation, target.displayId,
+                                result -> activity.runOnUiThread(() -> {
+                                    if (!canLaunch.getAsBoolean()) return;
+                                    if (result.succeeded()) onStarted.run();
+                                    else onFailure.accept(new IllegalStateException(result.error));
+                                }));
+                    });
+                    return;
                 } else {
                     OrdinaryActivityLaunch.requirePresentation(presentation);
                     final Intent source = app.launchTarget.resolve(activity.getPackageManager());
@@ -65,4 +73,5 @@ final class DisplayAppLauncher {
             }
         });
     }
+
 }

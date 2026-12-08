@@ -45,8 +45,6 @@ public class DesktopSelfTestActivity extends Activity {
     private static final int CHILD_REQUEST_CODE = 1;
     static final String EXTRA_IMMERSIVE = "self_test_immersive";
     static final String EXTRA_TARGET_TOKEN = "self_test_target_token";
-    private static final String MANAGE_ACTIVITY_TASKS_PERMISSION =
-            "android.permission.MANAGE_ACTIVITY_TASKS";
     static final String FIRST_FRAME_MARKER_FILE =
             "desktop-self-test-first-frame.txt";
     static final String TEXT_MARKER_FILE = "desktop-self-test-text.txt";
@@ -101,6 +99,32 @@ public class DesktopSelfTestActivity extends Activity {
                 }
             };
 
+    private static Intent command(Context context, String action, String token) {
+        return new Intent(action).setPackage(context.getPackageName()).putExtra(EXTRA_TARGET_TOKEN, token);
+    }
+
+    static void requestRecreation(Context context, String token) {
+        context.sendBroadcast(command(context, ACTION_RECREATE, token));
+    }
+
+    static void requestImmersive(Context context, String token, boolean enabled) {
+        context.sendBroadcast(command(context, ACTION_SET_IMMERSIVE, token).putExtra(EXTRA_IMMERSIVE, enabled));
+    }
+
+    static void requestChild(Context context, String token, String childToken) {
+        context.sendBroadcast(command(context, ACTION_LAUNCH_CHILD, token).putExtra(EXTRA_CHILD_TOKEN, childToken));
+    }
+
+    /** Has the fixture minimize itself, as an application that moves its task to the back does. */
+    static void requestMoveToBack(Context context, String token) {
+        context.sendBroadcast(command(context, ACTION_MOVE_TO_BACK, token));
+    }
+
+    /** Has the fixture finish its Activity, as an application that closes itself does. */
+    static void requestFinish(Context context, String token) {
+        context.sendBroadcast(command(context, ACTION_FINISH, token));
+    }
+
     @Override
     protected void onCreate(final Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -130,12 +154,7 @@ public class DesktopSelfTestActivity extends Activity {
         commands.addAction(ACTION_RECREATE);
         commands.addAction(ACTION_MOVE_TO_BACK);
         commands.addAction(ACTION_FINISH);
-        registerReceiver(
-                mCommandReceiver,
-                commands,
-                MANAGE_ACTIVITY_TASKS_PERMISSION,
-                null,
-                Context.RECEIVER_EXPORTED);
+        registerReceiver(mCommandReceiver, commands, Context.RECEIVER_NOT_EXPORTED);
         mCommandReceiverRegistered = true;
         finishIfMoved();
     }
@@ -289,6 +308,8 @@ public class DesktopSelfTestActivity extends Activity {
         root.setFocusableInTouchMode(true);
 
         final EditText input = new EditText(this);
+        // Panel-coverage probes must see the fixture surface, not a themed editor underline.
+        input.setBackground(null);
         input.setGravity(Gravity.CENTER);
         input.setInputType(InputType.TYPE_CLASS_NUMBER);
         input.setSingleLine(true);
@@ -323,7 +344,8 @@ public class DesktopSelfTestActivity extends Activity {
                 new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.MATCH_PARENT);
-        inputLayout.setMargins(48, 48, 48, 48);
+        final int margin = DesktopSelfTestGeometry.FIXTURE_EDITOR_MARGIN_PX;
+        inputLayout.setMargins(margin, margin, margin, margin);
         root.addView(input, inputLayout);
         // Keep a deterministic editor focused inside each fixture. The
         // desktop taskbar can focus a window, but it must not guess which

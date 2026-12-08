@@ -363,19 +363,19 @@ final class DesktopContextMenuController {
                 UiColor.SURFACE,
                 true,
                 view -> mActivity.chooseDesktopWallpaper());
-        addAction(
-                R.string.action_use_default_wallpaper,
-                UiColor.SURFACE,
-                mActivity.isUsingCustomDesktopWallpaper() || mActivity.isUsingSystemWallpaper(),
-                view -> mActivity.useDefaultDesktopWallpaper());
-        if (mActivity.canUseSystemWallpaper()) {
-            addAction(
-                    R.string.action_use_system_wallpaper,
-                    UiColor.SURFACE,
-                    !mActivity.isUsingSystemWallpaper(),
-                    view -> mActivity.useSystemDesktopWallpaper());
+        var source = mActivity.wallpaperSource();
+        boolean android = source.usesAndroid();
+        if (source.available()) {
+            addCheckableAction(R.string.action_use_system_wallpaper, android, (selected, done) -> {
+                source.selectAndroid(selected);
+                done.run();
+            });
         }
-        addSubmenuAction(R.string.action_wallpaper_fit, view -> showWallpaperFitMenu(x, y));
+        if (!android) {
+            addAction(R.string.action_use_default_wallpaper, UiColor.SURFACE, mActivity.isUsingCustomDesktopWallpaper(),
+                    view -> mActivity.useDefaultDesktopWallpaper());
+            addSubmenuAction(R.string.action_wallpaper_fit, view -> showWallpaperFitMenu(x, y));
+        }
         addAction(
                 R.string.action_refresh,
                 UiColor.ACCENT,
@@ -472,6 +472,12 @@ final class DesktopContextMenuController {
             java.util.function.Supplier<StartDisplaySelector.Target> destination,
             java.util.function.Supplier<DesktopLaunchPresentation> presentation, Runnable removeRecent) {
         registerTarget(view, ContextTarget.startApp(app, destination, presentation, removeRecent));
+    }
+
+    void unregisterTarget(View view) {
+        if (mTargets.remove(view) == null) return;
+        if (mHoveredTargetView == view) mHoveredTargetView = null;
+        view.setOnHoverListener(null);
     }
 
     private void showTargetMenu(
@@ -639,7 +645,7 @@ final class DesktopContextMenuController {
                 },
                 mActivity::hideAllPanels);
         final var shortcut = file.applicationShortcut();
-        final String sourcePath = ShellDesktopDirectory.ABSOLUTE_PATH + "/" + file.relativePath;
+        final String sourcePath = ProfileSharedStorage.app().desktop + "/" + file.relativePath;
         if (GraphicalScaleDialog.supports(shortcut, sourcePath)) {
             FileItemContextMenu.addAction(mPanel, mUi, R.string.app_presentation_scale,
                     UiColor.SURFACE, true, mActivity::hideAllPanels,
@@ -799,17 +805,7 @@ final class DesktopContextMenuController {
                 R.string.action_window,
                 view -> showWindowMenu(state));
 
-        final boolean pinned = state.app.reference != null
-                && mActivity.getPinnedApps().contains(state.app.reference);
-        // A hosted application is pinned together with the recipe that starts it.
-        if (pinned || (state.app.hosted() ? state.app.recipe != null
-                : BuiltInDesktopAppCatalog.isPinnable(state.app.launchTarget))) {
-            addAction(
-                    pinned ? R.string.action_unpin : R.string.action_pin,
-                    UiColor.SURFACE,
-                    true,
-                    view -> mActivity.togglePinned(state.app));
-        }
+        addPinAction(state.app);
         if (state.desktopFile != null) {
             addAction(
                     R.string.action_rename,
@@ -870,6 +866,15 @@ final class DesktopContextMenuController {
         positionAndShow(state.x, state.y);
     }
 
+    private void addPinAction(final AppItem app) {
+        // A hosted application is pinned together with the recipe that starts it.
+        if (DesktopPreferences.canPin(app.reference, app.recipe)) {
+            final boolean pinned = DesktopPreferences.isPinned(app.reference);
+            addAction(pinned ? R.string.action_unpin : R.string.action_pin,
+                    UiColor.SURFACE, true, view -> mActivity.setPinned(app, !pinned));
+        }
+    }
+
     private void showAppActionsMenu(final AppMenuState state) {
         prepareSubmenuTitle(
                 mActivity.getString(
@@ -894,7 +899,7 @@ final class DesktopContextMenuController {
                                     new AndroidShortcutSpec(state.app.identity, state.app.launchTarget, shortcut.id),
                                     null, DesktopLaunchPresentation.forMode(state.presentation.mode), DesktopLaunchArguments.empty(), ""),
                                     state.destination, () -> !mActivity.isActivityUnavailable(),
-                                    mActivity::hideAllPanels, this::launchFailed);
+                                    () -> { }, this::launchFailed);
                         }
                     });
         }
@@ -1048,7 +1053,7 @@ final class DesktopContextMenuController {
                 : selected;
         DisplayAppLauncher.launch(mActivity, state.app, StartEntryLauncher.placement(destination), destination.uniqueId(),
                 presentation, () -> !mActivity.isActivityUnavailable(),
-                mActivity::hideAllPanels, this::launchFailed);
+                () -> { }, this::launchFailed);
     }
 
     private void launchFailed(Throwable error) {
@@ -1288,7 +1293,7 @@ final class DesktopContextMenuController {
                     "PANEL-001",
                     mActivity.getString(
                             R.string.status_desktop_panel_unavailable));
-        } else if (panels.isTopPanelFocusable()) {
+        } else if (panels.requestsKeyboardFor(mMenuRoot)) {
             mMenuNavigator.activate(mMenuRoot);
         }
     }

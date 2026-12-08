@@ -63,7 +63,7 @@ final class DesktopPanelWindowController {
     private DesktopChromeActivity mHostActivity;
     private WindowManager mWindowManager;
     private IBinder mWindowToken;
-    private boolean mHostLaunchRequested;
+    private HostLaunch mPendingHostLaunch;
     private boolean mReleased;
     private boolean mClearingHost;
 
@@ -184,24 +184,20 @@ final class DesktopPanelWindowController {
         if (controller == null || controller.mReleased || controller.mClearingHost
                 || controller.mHostActivity == null)
             throw new IllegalStateException("Desktop surface parent is unavailable");
-        return controller.borrowSurfaceParent();
+        return controller.acquireSurfaceParent();
     }
 
-    private DesktopSurfaceParent.Lease borrowSurfaceParent() {
+    private DesktopSurfaceParent.Lease acquireSurfaceParent() {
         if (mSurfaceParent != null) return mSurfaceParent.borrow();
         final var parent = new DesktopSurfaceParent(released -> {
             if (mSurfaceParent == released) mSurfaceParent = null;
         });
         mSurfaceParent = parent;
         final var lease = parent.borrow();
-        MagicDeskRuntime.prepareDesktopChromeHost(mDisplayId, true, result -> {
-            if (mSurfaceParent != parent) return;
-            if (mReleased || mClearingHost || mHostActivity == null || result == null || !result.success) {
-                parent.fail(new IllegalStateException(result == null ? "Desktop host unavailable" : result.message));
-                return;
-            }
+        prepareTrustedHost(() -> mSurfaceParent == parent, () -> {
+            if (mHostActivity == null) throw new IllegalStateException("Desktop host unavailable");
             parent.attach(mHostActivity, mWindowManager, mWindowToken);
-        });
+        }, parent::fail);
         return lease;
     }
 
@@ -218,37 +214,64 @@ final class DesktopPanelWindowController {
             @Override public HostedShellWindows.Window open(HostedShellWindows.Surface surface) {
                 validate(surface);
                 var output = outputs.apply(surface);
-                HostedShellSurfaceView view = null;
+                final HostedShellSurfaceView view;
                 try {
                     view = new HostedShellSurfaceView(context, output);
-                    var window = borrowShellSurface(view, surface.bounds(), "MagicDesk shell surface " + surface.id());
+                } catch (RuntimeException | Error error) {
+                    ResourceCleanup.rollback(error, output::close);
+                    throw error;
+                }
+                final ShellWindow window = borrowShellSurface(view, surface.bounds(), "MagicDesk shell surface " + surface.id());
+                try {
                     if (surface.keyboard() == ShellSurface.Keyboard.ON_DEMAND)
                         view.keyboardRequests(window::requestKeyboard, window::releaseKeyboard);
                     return window;
-                } catch (RuntimeException error) {
-                    if (view != null) view.close(); else output.close();
+                } catch (RuntimeException | Error error) {
+                    window.finish(error);
                     throw error;
                 }
             }
         };
     }
 
-    /** Persistent surface lease; popup dismissal does not own its lifetime. */
+    /** Takes ownership of the view on the main thread, including failed admission. */
     ShellWindow borrowShellSurface(final HostedShellSurfaceView view, final ShellBounds bounds, final String title) {
-        if (mReleased || mClearingHost) throw new IllegalStateException("Desktop panel host is released");
         if (Looper.myLooper() != Looper.getMainLooper()) throw new IllegalStateException("Shell host requires main thread");
-        final ShellWindow window = new ShellWindow(view, bounds, title);
+        java.util.Objects.requireNonNull(view);
+        final ShellWindow window;
+        try {
+            if (mReleased || mClearingHost) throw new IllegalStateException("Desktop panel host is released");
+            window = new ShellWindow(view, bounds, title);
+        } catch (RuntimeException | Error error) {
+            ResourceCleanup.rollback(error, view::close);
+            throw error;
+        }
         mShellWindows.add(window);
-        MagicDeskRuntime.prepareDesktopChromeHost(mDisplayId, true, result -> {
-            if (window.closed) return;
-            if (result == null || !result.success) {
-                window.fail(result == null ? "Shell host returned no capability result" : result.message);
-                return;
-            }
+        prepareTrustedHost(() -> !window.closed, () -> {
             window.trusted = true;
-            if (!ensureHostAndAttach()) window.fail("Shell host is unavailable");
-        });
+            if (!ensureHostAndAttach()) throw new IllegalStateException("Shell host is unavailable");
+        }, window::finish);
         return window;
+    }
+
+    private void prepareTrustedHost(java.util.function.BooleanSupplier current, Runnable granted,
+            java.util.function.Consumer<Throwable> failed) {
+        try {
+            MagicDeskRuntime.prepareDesktopChromeHost(mDisplayId, true, result -> {
+                if (!current.getAsBoolean()) return;
+                if (mReleased || mClearingHost || result == null || !result.success) {
+                    failed.accept(new IllegalStateException(result == null || result.success
+                            ? "Desktop shell host is unavailable" : result.message));
+                    return;
+                }
+                try { granted.run(); }
+                catch (RuntimeException error) { failed.accept(error); }
+                catch (Error error) { ResourceCleanup.rollback(error, () -> failed.accept(error)); throw error; }
+            });
+        } catch (RuntimeException | Error error) {
+            if (current.getAsBoolean()) ResourceCleanup.rollback(error, () -> failed.accept(error));
+            throw error;
+        }
     }
 
     final class ShellWindow implements HostedShellWindows.Window {
@@ -285,7 +308,7 @@ final class DesktopPanelWindowController {
 
         private void attach() {
             if (closed || added || !trusted) return;
-            if (!addView(view, params, params.getTitle().toString(), "shell surface")) {
+            if (!addView(view, params, params.getTitle().toString(), "shell surface", () -> !closed)) {
                 fail("Could not attach shell surface");
                 return;
             }
@@ -320,20 +343,25 @@ final class DesktopPanelWindowController {
         }
 
         private void fail(String message) {
-            ready.completeExceptionally(new IllegalStateException(message));
-            close();
+            finish(new IllegalStateException(message));
         }
 
-        @Override public void close() {
+        @Override public void close() { finish(null); }
+
+        private void finish(Throwable failure) {
             if (closed) return;
-            releaseKeyboard();
             closed = true;
             mShellWindows.remove(this);
-            view.close();
-            if (added && mWindowManager != null) removeView(view, "shell surface");
+            final boolean detach = added, hadKeyboard = mKeyboardShell == this;
             added = false;
-            ready.completeExceptionally(new java.util.concurrent.CancellationException("Shell window released"));
-            ended.complete(null);
+            if (hadKeyboard) mKeyboardShell = null;
+            ResourceCleanup.finish(ended, failure,
+                    () -> { if (keyboardEnabled) view.keyboard(false); },
+                    view::close,
+                    () -> { if (detach && mWindowManager != null) removeView(view, "shell surface"); },
+                    () -> { if (hadKeyboard && !mClearingHost) updateHostFocus(); },
+                    () -> { if (!ready.isDone()) ready.completeExceptionally(failure != null ? failure
+                            : new java.util.concurrent.CancellationException("Shell window released")); });
         }
     }
 
@@ -355,16 +383,22 @@ final class DesktopPanelWindowController {
             return false;
         }
         if (showsInPlace(panel, focusable, inputMethodTarget)) {
-            updateVisiblePanel(placement, title);
-            return true;
+            return updateVisiblePanel(placement, title);
         }
         final boolean replacingSamePanel = mVisibleRequested
                 && mVisiblePanel == panel;
         hideAll(replacingSamePanel);
+        if (mReleased || mPanelLayout != null) return false;
         dismissDialog();
-        mPanelLayout = mLayout.bind();
+        if (mReleased || mPanelLayout != null) return false;
+        final var owner = mPanelLayout = mLayout.bind();
         mPanelPlacement = placement;
-        final ShellBounds bounds = place(mPanelLayout, placement, focusable);
+        final ShellBounds bounds = place(owner, placement, focusable);
+        if (bounds == null || mPanelLayout != owner) {
+            if (mPanelLayout == owner) clearVisibleRequest(false);
+            if (replacingSamePanel && !isRequested(panel)) notifyPanelVisibilityChanged(panel, false);
+            return false;
+        }
         final int left = bounds.left();
         final int top = bounds.top();
         final int width = bounds.width();
@@ -387,16 +421,12 @@ final class DesktopPanelWindowController {
 
         panel.setVisibility(View.VISIBLE);
         panel.setOnTouchListener((target, event) -> {
-            if (event.getActionMasked() == MotionEvent.ACTION_OUTSIDE
-                    && target == mVisiblePanel
-                    && !mChildBounds.contains(
-                            Math.round(event.getRawX()),
-                            Math.round(event.getRawY()))
-                    && !interactionOwnerContains(
-                            Math.round(event.getRawX()),
-                            Math.round(event.getRawY()))) {
-                hideAll();
+            if (event.getActionMasked() != MotionEvent.ACTION_OUTSIDE || target != mVisiblePanel) return false;
+            if (OutsideTouch.hasLocation(event)) {
+                final int x = Math.round(event.getRawX()), y = Math.round(event.getRawY());
+                if (mChildBounds.contains(x, y) || interactionOwnerContains(x, y)) return false;
             }
+            hideAll();
             return false;
         });
         mVisiblePanel = panel;
@@ -408,11 +438,11 @@ final class DesktopPanelWindowController {
         if (!replacingSamePanel) {
             notifyPanelVisibilityChanged(panel, true);
         }
-        if (!ensureHostAndAttach()) {
-            clearVisibleRequest(true);
+        if (mPanelLayout != owner || !ensureHostAndAttach()) {
+            if (mPanelLayout == owner) clearVisibleRequest(true);
             return false;
         }
-        return true;
+        return mPanelLayout == owner;
     }
 
     /**
@@ -429,12 +459,16 @@ final class DesktopPanelWindowController {
     }
 
     /** Like a replacement, a new presentation closes the previous one's child, transient and dialog. */
-    private void updateVisiblePanel(final ShellPanelPlacement placement, final String title) {
+    private boolean updateVisiblePanel(final ShellPanelPlacement placement, final String title) {
         hideChild(false);
         hideTransient();
         dismissDialog();
+        final var owner = mPanelLayout;
+        if (mReleased || owner == null) return false;
         mPanelPlacement = placement;
-        final ShellBounds bounds = place(mPanelLayout, placement, mVisibleFocusable);
+        final ShellBounds bounds = place(owner, placement, mVisibleFocusable);
+        if (owner != mPanelLayout) return false;
+        if (bounds == null) { hideAll(); return false; }
         mBounds.set(bounds.left(), bounds.top(), bounds.right(), bounds.bottom());
         final String visibleTitle = safeTitle(title);
         final boolean retitled = !visibleTitle.equals(mVisibleTitle);
@@ -445,6 +479,7 @@ final class DesktopPanelWindowController {
         if (updateGeometry(mVisiblePanel, mVisibleParams, bounds, true, retitled)) {
             recordPanelState(true, mVisibleTitle, mBounds);
         }
+        return true;
     }
 
     /** Shows one modal child while retaining its owning desktop panel. */
@@ -457,13 +492,21 @@ final class DesktopPanelWindowController {
         if (mReleased || panel == null || placement == null) {
             return false;
         }
+        final var parent = mPanelLayout;
         final View ownerFocus = mChildRequested
                 ? mOwnerFocusBeforeChild : mVisiblePanel.findFocus();
         hideChild(false);
+        if (mReleased || mChildLayout != null || parent == null || mPanelLayout != parent) return false;
+        final var anchor = parent.surface("panel");
+        if (anchor == null) return false;
         mOwnerFocusBeforeChild = ownerFocus;
-        mChildLayout = mLayout.bind();
-        mChildPlacement = placement.ownedBy(mPanelLayout.surface("panel"));
-        final ShellBounds bounds = place(mChildLayout, mChildPlacement, mVisibleFocusable);
+        final var owner = mChildLayout = mLayout.bind();
+        mChildPlacement = placement.ownedBy(anchor);
+        final ShellBounds bounds = place(owner, mChildPlacement, mVisibleFocusable);
+        if (bounds == null || mChildLayout != owner) {
+            if (mChildLayout == owner) clearChildRequest();
+            return false;
+        }
         final int left = bounds.left();
         final int top = bounds.top();
         final int width = bounds.width();
@@ -506,7 +549,7 @@ final class DesktopPanelWindowController {
             }
             final int x = Math.round(event.getRawX());
             final int y = Math.round(event.getRawY());
-            if (interactionOwnerContains(x, y)) {
+            if (OutsideTouch.hasLocation(event) && interactionOwnerContains(x, y)) {
                 hideChild();
             } else {
                 hideAll();
@@ -521,11 +564,11 @@ final class DesktopPanelWindowController {
         mChildFocusable = mVisibleFocusable;
         mChildBounds.set(left, top, left + width, top + height);
         if (!ensureHostAndAttach()) {
-            clearChildRequest();
-            restoreOwnerFocus(ownerFocus);
+            if (mChildLayout == owner) clearChildRequest();
+            if (mPanelLayout == parent && mChildLayout == null) restoreOwnerFocus(ownerFocus);
             return false;
         }
-        return true;
+        return mChildLayout == owner;
     }
 
     boolean showTransient(final View view, final ShellPanelPlacement placement, final long durationMillis,
@@ -534,9 +577,14 @@ final class DesktopPanelWindowController {
             return false;
         }
         hideTransient();
-        mTransientLayout = mLayout.bind();
+        if (mReleased || mTransientLayout != null) return false;
+        final var owner = mTransientLayout = mLayout.bind();
         mTransientPlacement = placement;
-        final ShellBounds bounds = place(mTransientLayout, placement, false);
+        final ShellBounds bounds = place(owner, placement, false);
+        if (bounds == null || mTransientLayout != owner) {
+            if (mTransientLayout == owner) clearTransientRequest();
+            return false;
+        }
         final int flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                 | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                 | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
@@ -548,10 +596,10 @@ final class DesktopPanelWindowController {
         mTransientRequested = true;
         view.setVisibility(View.VISIBLE);
         if (!ensureHostAndAttach()) {
-            clearTransientRequest();
+            if (mTransientLayout == owner) clearTransientRequest();
             return false;
         }
-        return true;
+        return mTransientLayout == owner;
     }
 
     boolean showDialog(final DesktopDialogPresenter.Factory factory) {
@@ -562,22 +610,25 @@ final class DesktopPanelWindowController {
         dismissDialog();
         mDialogFactory = factory;
         if (!ensureHostAndAttach()) {
-            mDialogFactory = null;
+            if (mDialogFactory == factory) mDialogFactory = null;
             return false;
         }
-        return true;
+        return mDialogFactory == factory;
+    }
+
+    View requestedTransient() {
+        return mTransientRequested ? mTransientView : null;
     }
 
     void hideTransient() {
+        final var owner = mTransientLayout;
         mMainHandler.removeCallbacks(mTransientTimeout);
         final View view = mTransientView;
         if (mTransientAdded && view != null && mWindowManager != null) {
+            mTransientAdded = false;
             removeView(view, "transient panel");
         }
-        if (view != null) {
-            view.setVisibility(View.GONE);
-        }
-        clearTransientRequest();
+        if (mTransientLayout == owner) clearTransientRequest();
     }
 
     void hide(final View panel) {
@@ -604,21 +655,18 @@ final class DesktopPanelWindowController {
     }
 
     private void hideAll(final boolean preservePanelVisibility) {
+        final var owner = mPanelLayout;
+        final var transientOwner = mTransientLayout;
         hideChild(false);
-        hideTransient();
+        if (mTransientLayout == transientOwner) hideTransient();
+        if (mPanelLayout != owner) return;
         final View panel = mVisiblePanel;
-        final boolean wasRequested = mVisibleRequested && panel != null;
         if (mVisibleAdded && panel != null && mWindowManager != null) {
+            mVisibleAdded = false;
             recordPanelState(false, mVisibleTitle, mBounds);
             removeView(panel, "panel");
         }
-        if (panel != null) {
-            panel.setVisibility(View.GONE);
-        }
-        clearVisibleRequest(false);
-        if (wasRequested && !preservePanelVisibility) {
-            notifyPanelVisibilityChanged(panel, false);
-        }
+        if (mPanelLayout == owner) clearVisibleRequest(!preservePanelVisibility);
     }
 
     private void hideChild() {
@@ -626,22 +674,19 @@ final class DesktopPanelWindowController {
     }
 
     private void hideChild(final boolean restoreOwnerFocus) {
-        final View panel = mChildPanel;
+        final var owner = mChildLayout;
+        final var parent = mPanelLayout;
         final FrameLayout host = mChildHost;
         final View ownerFocus = mOwnerFocusBeforeChild;
         final boolean wasFocusable = mChildFocusable;
         if (mChildAdded && host != null && mWindowManager != null) {
+            mChildAdded = false;
             recordPanelState(false, mChildTitle, mChildBounds);
             removeView(host, "child panel");
         }
-        if (host != null && panel != null && panel.getParent() == host) {
-            host.removeView(panel);
-        }
-        if (panel != null) {
-            panel.setVisibility(View.GONE);
-        }
+        if (mChildLayout != owner) return;
         clearChildRequest();
-        if (restoreOwnerFocus && wasFocusable) {
+        if (restoreOwnerFocus && wasFocusable && mPanelLayout == parent && mChildLayout == null) {
             restoreOwnerFocus(ownerFocus);
         }
     }
@@ -756,11 +801,9 @@ final class DesktopPanelWindowController {
                         mVisibleAdded ? mVisiblePanel : null);
     }
 
-    boolean isTopPanelFocusable() {
-        if (mChildAdded) {
-            return mChildFocusable;
-        }
-        return mVisibleAdded && mVisibleFocusable;
+    boolean requestsKeyboardFor(View panel) {
+        if (mChildRequested) return mChildPanel == panel && mChildFocusable;
+        return mVisibleRequested && mVisiblePanel == panel && mVisibleFocusable;
     }
 
     private void attachHost(
@@ -779,7 +822,7 @@ final class DesktopPanelWindowController {
         mHostActivity = activity;
         mWindowManager = windowManager;
         mWindowToken = windowToken;
-        mHostLaunchRequested = false;
+        mPendingHostLaunch = null;
         attachRequestedWindows();
     }
 
@@ -816,7 +859,7 @@ final class DesktopPanelWindowController {
         if (mReleased) {
             return;
         }
-        mHostLaunchRequested = false;
+        mPendingHostLaunch = null;
         CompatibilityDiagnostics.record(
                 "PANEL-004", "A desktop panel could not be shown", detail);
         hideAll(false);
@@ -825,77 +868,75 @@ final class DesktopPanelWindowController {
     }
 
     private void clearHost() {
+        mPendingHostLaunch = null;
         mClearingHost = true;
         try {
-            if (mSurfaceParent != null) mSurfaceParent.close();
-            for (final var window : java.util.List.copyOf(mShellWindows)) window.close();
-            mFocusGate.reset();
+            ResourceCleanup.run(() -> { if (mSurfaceParent != null) mSurfaceParent.close(); },
+                    () -> ResourceCleanup.all(java.util.List.copyOf(mShellWindows), ShellWindow::close, null),
+                    mFocusGate::reset);
+        } finally {
             mHostActivity = null;
             mWindowManager = null;
             mWindowToken = null;
-            mHostLaunchRequested = false;
-        } finally { mClearingHost = false; }
+            mClearingHost = false;
+        }
     }
 
     private boolean ensureHostAndAttach() {
-        if (mReleased) {
+        if (mReleased || mClearingHost) {
             return false;
         }
         if (mHostActivity != null && mWindowManager != null
                 && mWindowToken != null) {
-            return attachRequestedWindows();
+            attachRequestedWindows();
+            return mWindowToken != null;
         }
-        if (mHostLaunchRequested) {
-            return true;
+        if (mPendingHostLaunch != null) return true;
+        final HostLaunch request = new HostLaunch();
+        mPendingHostLaunch = request;
+        try {
+            MagicDeskRuntime.prepareDesktopChromeHost(mDisplayId, false, request);
+        } catch (RuntimeException | Error error) {
+            if (mPendingHostLaunch == request)
+                ResourceCleanup.rollback(error, () -> failHostLaunch(error.toString()));
+            throw error;
         }
-        mHostLaunchRequested = true;
-        MagicDeskRuntime.prepareDesktopChromeHost(
-                mDisplayId,
-                false,
-                result -> {
-                    if (mReleased) {
-                        return;
-                    }
-                    mHostLaunchRequested = false;
-                    if (result == null || !result.success) {
-                        failHostLaunch(result == null
-                                ? "desktop chrome host returned no result"
-                                : result.message);
-                        return;
-                    }
-                    if (mHostActivity != null
-                            && mWindowManager != null
-                            && mWindowToken != null) {
-                        attachRequestedWindows();
-                    }
-                });
-        return true;
+        return !request.rejected;
     }
 
-    private boolean attachRequestedWindows() {
+    private final class HostLaunch implements TaskRepository.ActionCallback {
+        private boolean rejected;
+        @Override public void onComplete(TaskRepository.ActionResult result) {
+            // Registration can attach the waiting windows before the preparation reply arrives.
+            if (mPendingHostLaunch != this || mReleased) return;
+            mPendingHostLaunch = null;
+            rejected = result == null || !result.success;
+            if (rejected) failHostLaunch(result == null ? "desktop chrome host returned no result" : result.message);
+        }
+    }
+
+    private void attachRequestedWindows() {
         if (mWindowManager == null || mWindowToken == null) {
-            return false;
+            return;
         }
         for (final var window : java.util.List.copyOf(mShellWindows)) window.attach();
         if (!updateHostFocus()) {
-            return true;
+            return;
         }
         if (mKeyboardShell != null) mKeyboardShell.applyKeyboard(true);
-        boolean success = true;
         if (mVisibleRequested && !mVisibleAdded) {
-            success &= addVisiblePanel();
+            addVisiblePanel();
         }
         if (mChildRequested && !mChildAdded) {
-            success &= addChildPanel();
+            addChildPanel();
         }
         if (mTransientRequested && !mTransientAdded) {
-            success &= addTransientPanel();
+            addTransientPanel();
         }
         if (mDialogFactory != null && mDialog == null) {
-            success &= createDialog();
+            createDialog();
         }
         updateHostFocus();
-        return success;
     }
 
     private boolean updateHostFocus() {
@@ -912,57 +953,61 @@ final class DesktopPanelWindowController {
         return (mVisibleRequested && mVisibleFocusable) || (mChildRequested && mChildFocusable) || mDialogFactory != null;
     }
 
-    private boolean addVisiblePanel() {
+    private void addVisiblePanel() {
+        final var owner = mPanelLayout;
         final View panel = mVisiblePanel;
-        if (!addView(panel, mVisibleParams, mVisibleTitle, "panel")) {
-            clearVisibleRequest(true);
-            return false;
+        if (!addView(panel, mVisibleParams, mVisibleTitle, "panel", () -> mPanelLayout == owner)) {
+            if (mPanelLayout == owner) {
+                hideChild(false);
+                if (mPanelLayout == owner) clearVisibleRequest(true);
+            }
+            return;
         }
         mVisibleAdded = true;
         UiMotion.reveal(panel, true, null);
         recordPanelState(true, mVisibleTitle, mBounds);
         requestFrame(panel, mVisibleParams, mVisibleTitle);
-        return true;
     }
 
-    private boolean addChildPanel() {
+    private void addChildPanel() {
+        final var owner = mChildLayout;
         final FrameLayout host = mChildHost;
-        if (!addView(host, mChildParams, mChildTitle, "child panel")) {
-            clearChildRequest();
-            return false;
+        if (!addView(host, mChildParams, mChildTitle, "child panel", () -> mChildLayout == owner)) {
+            if (mChildLayout == owner) clearChildRequest();
+            return;
         }
         mChildAdded = true;
         UiMotion.reveal(mChildPanel, true, null);
         recordPanelState(true, mChildTitle, mChildBounds);
         requestFrame(host, mChildParams, mChildTitle);
-        return true;
     }
 
-    private boolean addTransientPanel() {
+    private void addTransientPanel() {
+        final var owner = mTransientLayout;
         final View view = mTransientView;
-        if (!addView(view, mTransientParams, "transient", "transient panel")) {
-            clearTransientRequest();
-            return false;
+        if (!addView(view, mTransientParams, "transient", "transient panel", () -> mTransientLayout == owner)) {
+            if (mTransientLayout == owner) clearTransientRequest();
+            return;
         }
         mTransientAdded = true;
         if (mTransientDurationMillis > 0) {
             mMainHandler.postDelayed(
                     mTransientTimeout, mTransientDurationMillis);
         }
-        return true;
     }
 
-    private boolean createDialog() {
+    private void createDialog() {
         final DesktopDialogPresenter.Factory factory = mDialogFactory;
         final DesktopChromeActivity activity = mHostActivity;
         if (factory == null || activity == null) {
-            return false;
+            return;
         }
         try {
             final AlertDialog dialog = factory.create(activity);
+            if (mDialogFactory != factory || mHostActivity != activity) return;
             if (dialog == null) {
                 mDialogFactory = null;
-                return false;
+                return;
             }
             mDialog = dialog;
             dialog.setOnDismissListener(ignored -> {
@@ -973,15 +1018,15 @@ final class DesktopPanelWindowController {
                 }
             });
             dialog.show();
-            return true;
         } catch (RuntimeException error) {
-            mDialog = null;
-            mDialogFactory = null;
+            if (mDialogFactory == factory) {
+                mDialog = null;
+                mDialogFactory = null;
+            }
             Log.w(TAG, "failed to show desktop dialog", error);
             CompatibilityDiagnostics.record(
                     "PANEL-011", "A desktop dialog could not be shown",
                     "display=" + mDisplayId, error);
-            return false;
         }
     }
 
@@ -989,28 +1034,38 @@ final class DesktopPanelWindowController {
             final View view,
             final WindowManager.LayoutParams params,
             final String title,
-            final String kind) {
-        if (view == null || params == null || mWindowManager == null
-                || mWindowToken == null) {
+            final String kind, final java.util.function.BooleanSupplier current) {
+        final var manager = mWindowManager;
+        final var token = mWindowToken;
+        if (view == null || params == null || manager == null || token == null) {
             return false;
         }
-        params.token = mWindowToken;
+        params.token = token;
+        UiPanelWindow decoration = null;
         try {
             if (view.getBackground() instanceof UiAppearance.Paint) {
-                final UiPanelWindow decoration = new UiPanelWindow(view);
-                mDecorations.put(view, decoration);
+                decoration = new UiPanelWindow(view);
                 decoration.attributes(params);
             }
-            mWindowManager.addView(windowView(view), params);
+            final View window = decoration == null ? view : decoration.view();
+            manager.addView(window, params);
+            if (!current.getAsBoolean() || manager != mWindowManager || token != mWindowToken) {
+                manager.removeViewImmediate(window);
+                return false;
+            }
+            if (decoration != null) {
+                mDecorations.put(view, decoration);
+                decoration = null;
+            }
             return true;
         } catch (RuntimeException error) {
-            final UiPanelWindow decoration = mDecorations.remove(view);
-            if (decoration != null) decoration.close();
             Log.w(TAG, "failed to show " + kind + " " + title, error);
             CompatibilityDiagnostics.record(
                     "PANEL-004", "A desktop panel could not be shown",
                     "panel=" + title, error);
             return false;
+        } finally {
+            if (decoration != null) decoration.close();
         }
     }
 
@@ -1019,7 +1074,8 @@ final class DesktopPanelWindowController {
             final WindowManager.LayoutParams params,
             final String title) {
         view.postOnAnimation(() -> {
-            if (!view.isAttachedToWindow() || mWindowManager == null) {
+            if ((params != mVisibleParams && params != mChildParams)
+                    || !view.isAttachedToWindow() || mWindowManager == null) {
                 return;
             }
             view.invalidate();
@@ -1055,12 +1111,12 @@ final class DesktopPanelWindowController {
     }
 
     private void removeView(final View view, final String kind) {
+        final UiPanelWindow decoration = mDecorations.remove(view);
         try {
-            mWindowManager.removeViewImmediate(windowView(view));
+            mWindowManager.removeViewImmediate(decoration == null ? view : decoration.view());
         } catch (RuntimeException error) {
             Log.w(TAG, "failed to remove " + kind, error);
         } finally {
-            final UiPanelWindow decoration = mDecorations.remove(view);
             if (decoration != null) decoration.close();
         }
     }
@@ -1088,17 +1144,11 @@ final class DesktopPanelWindowController {
     }
 
     private void clearVisibleRequest(final boolean notifyHidden) {
-        if (mPanelLayout != null) {
-            final var owner = mPanelLayout;
-            mPanelLayout = null;
-            mPanelPlacement = null;
-            owner.close();
-        }
+        final var owner = mPanelLayout;
+        mPanelLayout = null;
+        mPanelPlacement = null;
         final View panel = mVisiblePanel;
         final boolean wasRequested = mVisibleRequested;
-        if (panel != null) {
-            panel.setVisibility(View.GONE);
-        }
         mVisiblePanel = null;
         mVisibleTitle = "";
         mVisibleParams = null;
@@ -1106,32 +1156,24 @@ final class DesktopPanelWindowController {
         mVisibleAdded = false;
         mVisibleFocusable = false;
         mBounds.setEmpty();
-        updateHostFocus();
-        if (notifyHidden && wasRequested) {
-            notifyPanelVisibilityChanged(panel, false);
+        try {
+            if (panel != null) panel.setVisibility(View.GONE);
+            updateHostFocus();
+            if (notifyHidden && wasRequested && !isRequested(panel)) notifyPanelVisibilityChanged(panel, false);
+        } finally {
+            // Closing a binding publishes immediately and can open a replacement.
+            if (owner != null) owner.close();
         }
     }
 
     private void clearChildRequest() {
-        if (mChildLayout != null) {
-            final var owner = mChildLayout;
-            mChildLayout = null;
-            mChildPlacement = null;
-            owner.close();
-        }
+        final var owner = mChildLayout;
+        mChildLayout = null;
+        mChildPlacement = null;
         final View panel = mChildPanel;
         final FrameLayout host = mChildHost;
-        if (mChildDecoration != null) {
-            if (host != null) host.removeView(mChildDecoration.view());
-            mChildDecoration.close();
-            mChildDecoration = null;
-        }
-        if (host != null && panel != null && panel.getParent() == host) {
-            host.removeView(panel);
-        }
-        if (panel != null) {
-            panel.setVisibility(View.GONE);
-        }
+        final var decoration = mChildDecoration;
+        mChildDecoration = null;
         mChildPanel = null;
         mChildHost = null;
         mChildTitle = "";
@@ -1141,71 +1183,95 @@ final class DesktopPanelWindowController {
         mChildFocusable = false;
         mOwnerFocusBeforeChild = null;
         mChildBounds.setEmpty();
-        updateHostFocus();
+        try {
+            if (decoration != null) {
+                if (host != null) host.removeView(decoration.view());
+                decoration.close();
+            }
+            if (host != null && panel != null && panel.getParent() == host) host.removeView(panel);
+            if (panel != null && !isRequested(panel)) panel.setVisibility(View.GONE);
+            updateHostFocus();
+        }
+        finally { if (owner != null) owner.close(); }
     }
 
     private void clearTransientRequest() {
-        if (mTransientLayout != null) {
-            final var owner = mTransientLayout;
-            mTransientLayout = null;
-            mTransientPlacement = null;
-            owner.close();
-        }
-        if (mTransientView != null) {
-            mTransientView.setVisibility(View.GONE);
-        }
+        final var owner = mTransientLayout;
+        mTransientLayout = null;
+        mTransientPlacement = null;
+        final var view = mTransientView;
         mTransientView = null;
         mTransientParams = null;
         mTransientRequested = false;
         mTransientAdded = false;
         mTransientDurationMillis = 0;
+        try { if (view != null) view.setVisibility(View.GONE); }
+        finally { if (owner != null) owner.close(); }
     }
 
     private ShellBounds place(final ShellLayoutScope.Binding binding,
             final ShellPanelPlacement placement, final boolean focusable) {
+        final var layout = mLayout.snapshot();
+        if (binding.isClosed() || layout == null || !placement.hasMappedOwner(layout)) return null;
         binding.commit(java.util.List.of(new ShellSurface("panel", true, ShellSurface.Layer.OVERLAY,
                 focusable ? ShellSurface.Keyboard.ON_DEMAND : ShellSurface.Keyboard.NONE,
-                placement.resolve(mLayout.snapshot()), ShellSurface.Margins.NONE,
+                placement.resolve(layout), ShellSurface.Margins.NONE,
                 ShellSurface.Input.CONTENT, java.util.List.of())));
-        return binding.surface("panel").content();
+        final var surface = binding.surface("panel");
+        return surface == null || !placement.hasMappedOwner(mLayout.snapshot()) ? null : surface.content();
     }
 
     private void relayout() {
         if (mReleased || mRelayout) return;
         mRelayout = true;
         try {
-            if (mPanelPlacement != null && !mPanelPlacement.hasMappedOwner(mLayout.snapshot())) hideAll();
-            if (mChildPlacement != null && !mChildPlacement.hasMappedOwner(mLayout.snapshot())) hideChild();
-            if (mTransientPlacement != null && !mTransientPlacement.hasMappedOwner(mLayout.snapshot())) hideTransient();
-            if (mVisibleRequested && mPanelLayout != null && mPanelLayout.surface("panel") != null) {
-                final var bounds = place(mPanelLayout, mPanelPlacement, mVisibleFocusable);
-                mBounds.set(bounds.left(), bounds.top(), bounds.right(), bounds.bottom());
-                updateGeometry(mVisiblePanel, mVisibleParams, bounds, mVisibleAdded, false);
-            }
-            if (mChildRequested && mChildLayout != null && mChildLayout.surface("panel") != null) {
-                final var bounds = place(mChildLayout, mChildPlacement, mChildFocusable);
-                mChildBounds.set(bounds.left(), bounds.top(), bounds.right(), bounds.bottom());
-                final Rect host = new Rect(mBounds);
-                host.union(mChildBounds);
-                final Rect local = new Rect(mChildBounds);
-                local.offset(-host.left, -host.top);
-                ((ChildPanelHost) mChildHost).setMenuBounds(local);
-                final View menu = mChildDecoration == null ? mChildPanel : mChildDecoration.view();
-                final FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) menu.getLayoutParams();
-                if (params.width != local.width() || params.height != local.height()
-                        || params.leftMargin != local.left || params.topMargin != local.top) {
-                    params.width = local.width(); params.height = local.height();
-                    params.leftMargin = local.left; params.topMargin = local.top;
-                    menu.setLayoutParams(params);
-                }
-                updateGeometry(mChildHost, mChildParams,
-                        new ShellBounds(host.left, host.top, host.right, host.bottom), mChildAdded, false);
-            }
-            if (mTransientRequested && mTransientLayout != null && mTransientLayout.surface("panel") != null) {
-                updateGeometry(mTransientView, mTransientParams,
-                        place(mTransientLayout, mTransientPlacement, false), mTransientAdded, false);
-            }
+            relayoutPanel();
+            relayoutChild();
+            relayoutTransient();
         } finally { mRelayout = false; }
+    }
+
+    private void relayoutPanel() {
+        final var owner = mPanelLayout;
+        if (!mVisibleRequested || owner == null) return;
+        final var bounds = place(owner, mPanelPlacement, mVisibleFocusable);
+        if (owner != mPanelLayout) return;
+        if (bounds == null) { hideAll(); return; }
+        mBounds.set(bounds.left(), bounds.top(), bounds.right(), bounds.bottom());
+        updateGeometry(mVisiblePanel, mVisibleParams, bounds, mVisibleAdded, false);
+    }
+
+    private void relayoutChild() {
+        final var owner = mChildLayout;
+        if (!mChildRequested || owner == null) return;
+        final var bounds = place(owner, mChildPlacement, mChildFocusable);
+        if (owner != mChildLayout) return;
+        if (bounds == null) { hideChild(); return; }
+        mChildBounds.set(bounds.left(), bounds.top(), bounds.right(), bounds.bottom());
+        final Rect host = new Rect(mBounds);
+        host.union(mChildBounds);
+        final Rect local = new Rect(mChildBounds);
+        local.offset(-host.left, -host.top);
+        ((ChildPanelHost) mChildHost).setMenuBounds(local);
+        final View menu = mChildDecoration == null ? mChildPanel : mChildDecoration.view();
+        final FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) menu.getLayoutParams();
+        if (params.width != local.width() || params.height != local.height()
+                || params.leftMargin != local.left || params.topMargin != local.top) {
+            params.width = local.width(); params.height = local.height();
+            params.leftMargin = local.left; params.topMargin = local.top;
+            menu.setLayoutParams(params);
+        }
+        if (owner == mChildLayout) updateGeometry(mChildHost, mChildParams,
+                new ShellBounds(host.left, host.top, host.right, host.bottom), mChildAdded, false);
+    }
+
+    private void relayoutTransient() {
+        final var owner = mTransientLayout;
+        if (!mTransientRequested || owner == null) return;
+        final var bounds = place(owner, mTransientPlacement, false);
+        if (owner != mTransientLayout) return;
+        if (bounds == null) { hideTransient(); return; }
+        updateGeometry(mTransientView, mTransientParams, bounds, mTransientAdded, false);
     }
 
     /**
@@ -1232,9 +1298,10 @@ final class DesktopPanelWindowController {
         if (!mVisibleAdded || !mVisibleFocusable || mVisiblePanel == null) {
             return;
         }
+        final var owner = mVisibleParams;
         final View target = ownerFocus == null ? mVisiblePanel : ownerFocus;
         target.post(() -> {
-            if (mVisibleAdded && !mChildAdded
+            if (mVisibleParams == owner && mVisibleAdded && !mChildRequested
                     && target.isAttachedToWindow()) {
                 target.requestFocusFromTouch();
             }
@@ -1301,6 +1368,7 @@ final class DesktopPanelWindowController {
                 final float x = mSecondaryX;
                 final float y = mSecondaryY;
                 post(() -> {
+                    if (mChildHost != this) return;
                     hideChild(false);
                     if (mInputListener != null) {
                         mInputListener.onSecondaryClick(x, y);
@@ -1313,7 +1381,7 @@ final class DesktopPanelWindowController {
                 return true;
             }
             if (action == MotionEvent.ACTION_DOWN) {
-                post(DesktopPanelWindowController.this::hideChild);
+                post(() -> { if (mChildHost == this) hideChild(); });
                 return true;
             }
             return mOutsideSecondaryDown;

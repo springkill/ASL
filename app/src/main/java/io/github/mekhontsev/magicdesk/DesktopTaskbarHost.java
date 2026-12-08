@@ -27,7 +27,7 @@ final class DesktopTaskbarHost {
         }
     }
     interface BoundsListener { void onBoundsChanged(List<Rect> bounds); }
-    interface EdgeInputListener { void onEdgeInput(MotionEvent event); }
+    interface EdgeInputListener { void onEdgeInput(String id, ShellPanel.Edge edge, boolean inside, MotionEvent event); }
     private static final Object REGISTRY_LOCK = new Object();
     private static final Map<Integer, DesktopTaskbarHost> HOSTS = new HashMap<>();
     private static final Map<Integer, DesktopChromeActivity> ACTIVITIES = new HashMap<>();
@@ -37,7 +37,9 @@ final class DesktopTaskbarHost {
     private List<Panel> mPanels = List.of();
     private Panel mStrip;
     private boolean mPresented = true, mEdgeHidden, mBandsHidden, mReleased;
+    private boolean mLayoutPending, mStripPending, mPresentationPending, mBoundsPending;
     private int mEdgeHeight = 1;
+    private String mPointerPanel;
     private EdgeInputListener mEdgeInputListener;
 
     DesktopTaskbarHost(int displayId, BoundsListener boundsListener) {
@@ -52,45 +54,49 @@ final class DesktopTaskbarHost {
         return true;
     }
     void updatePanels(List<Panel> panels) {
-        if (mReleased || mPanels.equals(panels)) return;
-        mPanels = List.copyOf(panels);
-        apply(currentActivity());
-        if (mBoundsListener != null) mBoundsListener.onBoundsChanged(boundsList());
+        if (mReleased) return;
+        if (!mPanels.equals(panels)) {
+            mPanels = List.copyOf(panels);
+            mLayoutPending = true;
+            mBoundsPending = mBoundsListener != null;
+        }
+        flush();
     }
     List<Rect> boundsList() { return mPanels.stream().map(p -> new Rect(p.content())).toList(); }
     List<Panel> panels() { return mPanels; }
     Rect appliedBounds() { return mPanels.isEmpty() ? new Rect() : new Rect(mPanels.get(0).content()); }
-    boolean contains(float x, float y, boolean edgeHidden, boolean bandsHidden, int edgeHeight) {
-        for (var panel : mPanels) {
-            boolean hidden = edgeHidden && (bandsHidden || !panel.statusBand());
-            ShellBounds bounds = PanelGeometry.presented(bounds(panel.output()), bounds(hidden ? panel.paint() : panel.frame()),
-                    panel.edge(), true, hidden, edgeHeight);
-            if (x >= bounds.left() && x < bounds.right() && y >= bounds.top() && y < bounds.bottom()) return true;
-        }
-        return false;
+    boolean contains(float x, float y) {
+        var activity = currentActivity();
+        return activity != null && activity.containsInput(x, y);
     }
     private static ShellBounds bounds(Rect r) { return new ShellBounds(r.left, r.top, r.right, r.bottom); }
     void setPresented(boolean presented) {
-        if (mReleased || mPresented == presented) return;
-        mPresented = presented; apply(currentActivity());
+        if (mReleased) return;
+        if (mPresented != presented) { mPresented = presented; mPresentationPending = true; }
+        flush();
     }
     /**
-     * Conceals the panels to their reveal edges. Status bands stay unless {@code bands} conceals
-     * them too: auto-hide cannot give windows the status bar strip they cover, whereas fullscreen
-     * policy gives an application the whole display.
+     * Conceals the panels to their reveal edges, except the pointer's revealed panel. Status bands
+     * stay unless {@code bands} conceals them too: auto-hide cannot give windows the status bar
+     * strip they cover, whereas fullscreen policy gives an application the whole display.
      */
-    void setEdgeHidden(boolean hidden, boolean bands, int edgeHeight) {
+    void setReveal(boolean hidden, boolean bands, int edgeHeight, String pointerPanel) {
         if (mReleased) return;
         int height = Math.max(1, edgeHeight);
         boolean bandsHidden = hidden && bands;
-        if (mEdgeHidden == hidden && mBandsHidden == bandsHidden && mEdgeHeight == height) return;
-        mEdgeHidden = hidden; mBandsHidden = bandsHidden; mEdgeHeight = height; apply(currentActivity());
+        if (mEdgeHidden != hidden || mBandsHidden != bandsHidden || mEdgeHeight != height
+                || !java.util.Objects.equals(mPointerPanel, pointerPanel)) {
+            mEdgeHidden = hidden; mBandsHidden = bandsHidden; mEdgeHeight = height; mPointerPanel = pointerPanel;
+            mPresentationPending = true;
+        }
+        flush();
     }
     /** Shows {@code strip}, a status-band surface outside the theme's panels, or hides it when null. */
     void setStatusStrip(Panel strip) {
-        if (mReleased || java.util.Objects.equals(mStrip, strip)) return;
+        if (mReleased) return;
         if (strip != null && !strip.statusBand()) throw new IllegalArgumentException("A status strip covers the status band");
-        mStrip = strip; apply(currentActivity());
+        if (!java.util.Objects.equals(mStrip, strip)) { mStrip = strip; mStripPending = true; }
+        flush();
     }
     void setEdgeInputListener(EdgeInputListener listener) { if (!mReleased) mEdgeInputListener = listener; }
     void release() {
@@ -100,14 +106,17 @@ final class DesktopTaskbarHost {
         synchronized (REGISTRY_LOCK) {
             if (HOSTS.get(mDisplayId) == this) { HOSTS.remove(mDisplayId); activity = ACTIVITIES.get(mDisplayId); }
         }
-        if (activity != null) activity.detachPanels();
         mPanels = List.of(); mStrip = null; mEdgeInputListener = null;
+        if (activity != null) activity.detachPanels();
     }
     static void registerActivity(int displayId, DesktopChromeActivity activity) {
         if (displayId == Display.INVALID_DISPLAY || activity == null) return;
         final DesktopTaskbarHost host;
-        synchronized (REGISTRY_LOCK) { ACTIVITIES.put(displayId, activity); host = HOSTS.get(displayId); }
-        if (host != null) host.apply(activity);
+        final DesktopChromeActivity previous;
+        synchronized (REGISTRY_LOCK) { previous = ACTIVITIES.put(displayId, activity); host = HOSTS.get(displayId); }
+        if (previous != null && previous != activity) {
+            ResourceCleanup.run(previous::retireChromeHost, () -> { if (host != null) host.apply(activity); });
+        } else if (host != null) host.apply(activity);
     }
     static void unregisterActivity(int displayId, DesktopChromeActivity activity) {
         synchronized (REGISTRY_LOCK) { if (ACTIVITIES.get(displayId) == activity) ACTIVITIES.remove(displayId); }
@@ -125,18 +134,49 @@ final class DesktopTaskbarHost {
     static boolean systemShadeShown(int displayId) {
         synchronized (REGISTRY_LOCK) { return SHADE_DISPLAYS.contains(displayId); }
     }
-    static void dispatchEdgeInput(int displayId, MotionEvent event) {
+    static void dispatchEdgeInput(int displayId, Panel panel, boolean inside, MotionEvent event) {
         final DesktopTaskbarHost host;
         synchronized (REGISTRY_LOCK) { host = HOSTS.get(displayId); }
-        if (host != null && !host.mReleased && host.mEdgeInputListener != null && event != null) host.mEdgeInputListener.onEdgeInput(event);
+        if (host != null && !host.mReleased && host.mEdgeInputListener != null && event != null)
+            host.mEdgeInputListener.onEdgeInput(panel.id(), panel.edge(), inside, event);
     }
     private DesktopChromeActivity currentActivity() {
         synchronized (REGISTRY_LOCK) { return HOSTS.get(mDisplayId) == this ? ACTIVITIES.get(mDisplayId) : null; }
     }
     private void apply(DesktopChromeActivity activity) {
         if (activity == null || activity != currentActivity() || mReleased) return;
-        activity.attachPanels(mPanels);
-        activity.attachStatusStrip(mStrip);
-        activity.setPresentation(mPresented, mEdgeHidden, mBandsHidden, mEdgeHeight);
+        mLayoutPending = true;
+        flush(activity);
+    }
+    private void flush() {
+        if (mLayoutPending || mStripPending || mPresentationPending || mBoundsPending) flush(currentActivity());
+    }
+    private void flush(DesktopChromeActivity activity) {
+        if (activity == null) return;
+        if (mLayoutPending) {
+            mLayoutPending = false;
+            try { activity.attachPanels(mPanels); }
+            catch (RuntimeException | Error error) { mLayoutPending = true; throw error; }
+            mStripPending = true;
+            mPresentationPending = true;
+            if (activity != currentActivity()) return;
+        }
+        if (mStripPending) {
+            mStripPending = false;
+            try { activity.attachStatusStrip(mStrip); }
+            catch (RuntimeException | Error error) { mStripPending = true; throw error; }
+            mPresentationPending = true;
+            if (activity != currentActivity()) return;
+        }
+        if (mPresentationPending) {
+            mPresentationPending = false;
+            try { activity.setPresentation(mPresented, mEdgeHidden, mBandsHidden, mEdgeHeight, mPointerPanel); }
+            catch (RuntimeException | Error error) { mPresentationPending = true; throw error; }
+        }
+        if (mBoundsPending && activity == currentActivity()) {
+            mBoundsPending = false;
+            try { mBoundsListener.onBoundsChanged(boundsList()); }
+            catch (RuntimeException | Error error) { mBoundsPending = true; throw error; }
+        }
     }
 }

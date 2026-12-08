@@ -12,6 +12,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /** Serializes route ownership; physical input never passes through this process. */
 final class DisplayInputSession {
     private final Handler mHandler;
+    private final java.util.concurrent.Executor mReplies;
     private final Runnable mChanged;
     private final java.util.function.Consumer<String> mKeyboardFailure;
     private final DesktopMouseBridge mMouse;
@@ -39,6 +40,7 @@ final class DisplayInputSession {
     DisplayInputSession(final Context context, final Handler handler, final Runnable changed,
             final java.util.function.Consumer<String> keyboardFailure) {
         mHandler = handler;
+        mReplies = context.getMainExecutor();
         mChanged = changed;
         mKeyboardFailure = keyboardFailure;
         mMouse = new DesktopMouseBridge(context, () -> mHandler.post(changed));
@@ -190,7 +192,7 @@ final class DisplayInputSession {
                 applyKeyboardPlacement(generation);
             } finally {
                 mHandler.post(() -> { if (mGeneration == generation) mChanged.run(); });
-                if (completion != null) mHandler.post(completion);
+                if (completion != null) mReplies.execute(completion);
             }
         });
     }
@@ -258,15 +260,15 @@ final class DisplayInputSession {
                     throw new IOException("keyboard request was superseded");
                 mRouting.requestKeyboard();
                 result = new TaskRepository.ActionResult(true, "keyboard show requested");
-            } catch (IOException error) {
+            } catch (IOException | RuntimeException error) {
                 result = new TaskRepository.ActionResult(false, ShellAccess.usefulMessage(error));
             }
             final TaskRepository.ActionResult completed = result;
-            mHandler.post(() -> completion.onComplete(completed));
+            mReplies.execute(() -> completion.onComplete(completed));
         });
     }
 
-    void stop(final Runnable completion) {
+    void stop(final java.util.function.Consumer<Boolean> completion) {
         mError = "";
         mKeyboardError = "";
         mRequestedDisplay = Display.INVALID_DISPLAY;
@@ -277,19 +279,16 @@ final class DisplayInputSession {
         // Queue behind an in-flight acquisition. Never block the Activity thread,
         // and never remove a display before this ownership boundary has completed.
         mWorker.execute(() -> {
-            try {
-                release();
-            } finally {
-                if (mGeneration == generation) { mTransitioning = false; }
-                mHandler.post(completion);
-                mHandler.post(mChanged);
-            }
+            final boolean released = release();
+            if (mGeneration == generation) { mTransitioning = false; }
+            mReplies.execute(() -> completion.accept(released));
+            mHandler.post(mChanged);
         });
     }
 
     void destroy() {
         if (!mDestroyed) {
-            stop(() -> {});
+            stop(ignored -> {});
             mDestroyed = true;
             mWorker.shutdown();
         }
@@ -322,24 +321,26 @@ final class DisplayInputSession {
         boolean released = true;
         try {
             mMouse.stop();
-        } finally {
-            try {
-                if (mRouting != null) {
-                    mRouting.close();
-                    mRouting = null;
-                } else if (ShellAccess.isReady()) {
-                    ShellAccess.cleanupInputRouting();
-                }
-            } catch (IOException error) {
-                released = false;
-                report("INPUT-ROUTING-003", "Could not restore input routes", error);
+        } catch (RuntimeException error) {
+            released = false;
+            report("INPUT-ROUTING-003", "Could not release desktop pointer", error);
+        }
+        try {
+            if (mRouting != null) {
+                mRouting.close();
+                mRouting = null;
+            } else if (ShellAccess.isReady()) {
+                ShellAccess.cleanupInputRouting();
             }
+        } catch (IOException | RuntimeException error) {
+            released = false;
+            report("INPUT-ROUTING-003", "Could not restore input routes", error);
         }
         mHandler.post(mChanged);
         return released;
     }
 
-    private void report(final String code, final String title, final IOException error) {
+    private void report(final String code, final String title, final Exception error) {
         mError = ShellAccess.usefulMessage(error);
         InputSessionDiagnostics.noteFailure(error);
         CompatibilityDiagnostics.record(code, title, error.getMessage(), error);

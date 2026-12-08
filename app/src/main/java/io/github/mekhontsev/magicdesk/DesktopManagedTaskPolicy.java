@@ -23,4 +23,12 @@ final class DesktopManagedTaskPolicy {
                 || (DesktopSelfTestController.isRunning()
                         && DesktopSelfTestComponents.isFixtureTask(task));
     }
+
+    static boolean acceptsWindowAction(TaskRepository.TaskEntry task, DesktopWindowAction action) {
+        return task != null && task.taskId >= 0
+                && (action.supportsFullscreenTask()
+                        ? task.isDesktopWindow() || task.isFullscreen()
+                        : task.isBoundedDesktopWindow())
+                && isControllableApplicationTask(task);
+    }
 }

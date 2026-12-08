@@ -12,11 +12,20 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 public final class DesktopPanelArchitectureTest {
+    @Test public void startReleasesItsPanelBeforeDispatchAndNeverClosesANewerPanel() throws IOException {
+        String open = RuntimeSourceFixture.methods("StartMenuController", "open");
+        int dismiss = open.indexOf("mActivity.hideAllPanels()");
+        assertTrue(dismiss >= 0 && dismiss < open.indexOf("StartEntryLauncher.open("));
+        assertFalse(open.contains("::hideAllPanels"));
+        String contextLaunch = RuntimeSourceFixture.methods("DesktopContextMenuController", "launchApp", "showAppActionsMenu");
+        assertFalse(contextLaunch.contains("::hideAllPanels"));
+    }
+
     @Test public void shellPresentationStopsItsProducerBeforeRevokingGeometryOwners() throws IOException {
         String release = RuntimeSourceFixture.methods("DesktopShellActivity", "releaseDesktopUiWindows");
-        assertTrue(release.indexOf("mTaskbarRevealController.release()") < release.indexOf("mShellPresentation.close()"));
-        assertTrue(release.indexOf("mShellPresentation.close()") < release.indexOf("mHomeSurfaceHost.close()"));
-        assertTrue(release.indexOf("mShellPresentation.close()") < release.indexOf("mDesktopLayout.release()"));
+        RuntimeSourceFixture.assertOrder(release, "mTaskbarRevealController.release()", "mShellPresentation.close()");
+        RuntimeSourceFixture.assertOrder(release, "mShellPresentation.close()", "mHomeSurfaceHost.close()");
+        RuntimeSourceFixture.assertOrder(release, "mShellPresentation.close()", "mDesktopLayout.release()");
     }
 
     @Test
@@ -29,23 +38,13 @@ public final class DesktopPanelArchitectureTest {
     }
 
     @Test
-    public void chromeHostIsShellProtectedPersistentInfrastructure()
-            throws IOException {
+    public void chromeHostIsShellProtectedPersistentInfrastructure() throws Exception {
+        var activity = TestManifest.component("activity", ".DesktopChromeActivity");
+        TestManifest.assertAttribute(activity, "exported", "true");
+        TestManifest.assertAttribute(activity, "permission", "android.permission.MANAGE_ACTIVITY_TASKS");
+        TestManifest.assertAttribute(activity, "excludeFromRecents", "true");
+        TestManifest.assertAttribute(activity, "taskAffinity", "${applicationId}.desktop_chrome");
         final String manifest = read("src/main/AndroidManifest.xml");
-        final int activity = manifest.indexOf(
-                "android:name=\".DesktopChromeActivity\"");
-        assertTrue("DesktopChromeActivity is declared", activity >= 0);
-        final int end = manifest.indexOf("/>", activity);
-        assertTrue("DesktopChromeActivity declaration is complete",
-                end > activity);
-        final String declaration = manifest.substring(activity, end);
-
-        assertTrue(declaration.contains("android:exported=\"true\""));
-        assertTrue(declaration.contains(
-                "android:permission=\"android.permission.MANAGE_ACTIVITY_TASKS\""));
-        assertTrue(declaration.contains("android:excludeFromRecents=\"true\""));
-        assertTrue(declaration.contains(
-                "android:taskAffinity=\"${applicationId}.desktop_chrome\""));
         assertFalse(manifest.contains(".DesktopPanelActivity"));
         assertFalse(manifest.contains(".DesktopTaskbarActivity"));
     }
@@ -134,15 +133,8 @@ public final class DesktopPanelArchitectureTest {
         final String host = read(
                 "src/main/java/io/github/mekhontsev/magicdesk/ShellDesktopChromeHost.java");
         final String focus = RuntimeSourceFixture.methods("ShellDesktopChromeHost", "setFocusable");
-        assertTrue(host.contains("BuildConfig.APPLICATION_ID,\n                    mArea.token());"));
-        // The chrome task stays STANDARD. Only the separate phone HOME
-        // placeholder occupies the area's HOME slot, hidden and non-focusable.
-        final String configure = RuntimeSourceFixture.methods("ShellDesktopChromeHost", "configure");
-        final String placeholder = RuntimeSourceFixture.methods("ShellDesktopChromeHost", "occupyHomeRoot");
-        assertFalse(configure.contains("ACTIVITY_TYPE_HOME"));
-        assertTrue(placeholder.contains("FrameworkTaskSnapshot.ACTIVITY_TYPE_HOME"));
-        assertTrue(placeholder.contains("windowing.setFocusable(transaction, rootToken, false)"));
-        assertTrue(placeholder.contains("windowing.setHidden(transaction, rootToken, true)"));
+        assertTrue(host.contains("DesktopChromeActivity.createIntent(displayId),\n                    mArea.token());"));
+        assertFalse(host.contains("ACTIVITY_TYPE_HOME"));
         assertTrue(focus.contains("HiddenTaskApi.getTaskToken(task), focusable"));
         // Releasing focus re-asserts only the chrome task's own top position
         // inside its area, so Android recomputes the focused application.
@@ -173,7 +165,6 @@ public final class DesktopPanelArchitectureTest {
         assertTrue(controller.contains("mChildRequested && mChildFocusable"));
         assertTrue(controller.contains("|| mDialogFactory != null"));
         assertTrue(controller.contains("if (!updateHostFocus())"));
-        assertTrue(controller.contains("mFocusGate.reset()"));
     }
 
     @Test
@@ -220,6 +211,11 @@ public final class DesktopPanelArchitectureTest {
                     int getActionMasked() { return ACTION_OUTSIDE; }
                     float getRawX() { return 0; }
                     float getRawY() { return 0; }
+                }
+                static class OutsideTouch {
+                    static boolean hasLocation(MotionEvent event) {
+                        return event.getRawX() != 0 || event.getRawY() != 0;
+                    }
                 }
                 static class View {
                     static final int VISIBLE = 0;
@@ -276,6 +272,7 @@ public final class DesktopPanelArchitectureTest {
                 boolean ensureHostAndAttach() { added++; mVisibleAdded = true; return true; }
                 void clearVisibleRequest(boolean notifyHidden) { throw new AssertionError("attach failed"); }
                 void notifyPanelVisibilityChanged(View panel, boolean visible) { }
+                boolean isRequested(View panel) { return panel != null && panel == mVisiblePanel && mVisibleRequested; }
                 boolean interactionOwnerContains(int x, int y) { return false; }
                 void updateWindow(View view, WindowManager.LayoutParams params) {
                     check(view == mVisiblePanel && params == mVisibleParams, "another window was updated");

@@ -1,5 +1,16 @@
 # Third-Party Notices
 
+## Shroot system Vulkan
+
+The optional Venus session uses Mesa 26.2.5's ARM64 glibc Vulkan ICD,
+virglrenderer 1.3.0 and libepoxy 1.5.10 from the
+[DroidDeck component release](https://github.com/Droid-Deck/DroidDeck-Components/releases/tag/venus-dualsrc-463ba9ef).
+Its [source and Android patches](https://github.com/Droid-Deck/DroidDeck/tree/463ba9ef79b2934a9a620e3d8d96b484d341ad75/tools/venus)
+identify these binaries. MagicDesk builds the vtest listener from virglrenderer
+sources with a session-owned Android socket. The component's optional Mali
+layer and original test executable are not packaged. See the
+[license notices](LICENSES/venus), also included in the APK.
+
 ## On-device wireless debugging
 
 The optional ADB Shell startup client uses
@@ -15,7 +26,7 @@ and BoringSSL notices), and
 
 MagicDesk controls use Lucide's `sliders-horizontal`, `settings`, `volume-2`,
 `volume-x`, `plus`, `minus`, `cast`, `log-out`, `list`, `check`,
-`hard-drive-download`, `wifi`, `wifi-high`, `wifi-low`, `wifi-zero`, `wifi-off`, `signal`, `ethernet-port`, `bluetooth`,
+`wifi`, `wifi-high`, `wifi-low`, `wifi-zero`, `wifi-off`, `signal`, `ethernet-port`, `bluetooth`,
 `chevron-left`, `chevron-right`, `grip`, `gallery-horizontal-end`, `plane`, `moon`, `flashlight`, `rotate-cw`,
 `contrast`, `leaf`, `sun`, `battery`, `monitor`, `square` and `power` icons, converted
 to Android VectorDrawables.
@@ -103,11 +114,13 @@ into ART or the freestanding syscall bootstrap.
 
 The native guest image utility links libarchive 3.8.9 (BSD-style licenses),
 zlib 1.3.2 (zlib license), Zstandard 1.5.7 (BSD license), liblzma 5.8.4
-(0BSD, XZ decoding only), and the SHA-256 component
-of Mbed TLS 3.6.7 (Apache-2.0). Hash-verified upstream source archives are pinned in
-[`native/shroot/image-dependencies.cmake`](https://github.com/mekhontsev/shroot/blob/develop/image-dependencies.cmake).
-Their license texts are packaged under `assets/licenses/guest-images`. Archive,
-compression and digest code is not linked into the guest syscall adapter.
+(0BSD, XZ decoding only), and Mbed TLS 3.6.7 (Apache-2.0) for SHA-256.
+HTTPS installation uses libcurl 8.23.0 with Mbed TLS. User and Shell consoles
+also include the curl HTTP(S) command built from the same sources.
+See Shroot's [archive dependencies](https://github.com/mekhontsev/shroot/blob/develop/image-dependencies.cmake)
+and [HTTP/TLS dependencies](https://github.com/mekhontsev/shroot/blob/develop/cmake/ImageHttp.cmake)
+for the pinned sources. Their notices are packaged under `assets/licenses/guest-images`,
+including `curl.txt` and `mbedtls.txt`. These libraries are not linked into the guest syscall adapter.
 
 ## Embedded Wayland
 
@@ -136,15 +149,15 @@ JetBrains Mono NL Nerd Font Mono, from Nerd Fonts `v3.5.1` (JetBrains Mono `2.30
 The font is included in the APK; it does not require downloading fonts or installing Termux.
 
 - Upstream: https://github.com/ryanoasis/nerd-fonts/releases/tag/v3.5.1
-- Font license: SIL Open Font License 1.1. The upstream font license, Nerd Fonts
-  license and included icon-set attribution are packaged under
-  [`third_party/jetbrains-mono-nerd-font`](third_party/jetbrains-mono-nerd-font).
+- Font license: SIL Open Font License 1.1. The [upstream notices and icon-set attribution](third_party/jetbrains-mono-nerd-font)
+  are packaged under `assets/jetbrains-mono-nerd-font/`.
 
 ## Unicode Character Data
 
 The terminal's box-drawing topology follows the character names in Unicode 17.0
 `UnicodeData.txt`. The applicable Unicode License v3 is included in the APK:
 [`third_party/unicode/LICENSE.txt`](third_party/unicode/LICENSE.txt).
+
 ## Keyboard Layout Data
 
 MagicDesk includes the installed data from [xkeyboard-config](https://gitlab.freedesktop.org/xkeyboard-config/xkeyboard-config)

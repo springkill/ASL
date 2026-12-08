@@ -2,6 +2,7 @@
 #include "../magicdesk_guest_files.c"
 #undef main
 #include <assert.h>
+#include <poll.h>
 #include <sys/wait.h>
 
 static void send_request(int socket, unsigned char operation, const char *path) {
@@ -31,7 +32,11 @@ static void read_path(int socket, char path[4097]) {
     assert(!transfer(socket, path, size, 0)); path[size] = 0;
 }
 
-static void terminal_files(void) {
+static void terminal_files(const char *missing) {
+    int regular = open("/dev/null", O_RDONLY | O_CLOEXEC);
+    assert(regular >= 0);
+    assert(take_directory(regular) == NULL && errno == ENOTDIR);
+    assert(fcntl(regular, F_GETFD) < 0 && errno == EBADF);
     struct imports live = {.terminal = 1}, second = {.terminal = 1};
     assert(!ensure_directory(&live));
     char original[PATH_MAX]; strcpy(original, live.directory);
@@ -53,10 +58,26 @@ static void terminal_files(void) {
 
     int sockets[2]; assert(!socketpair(AF_UNIX, SOCK_STREAM, 0, sockets));
     pid_t child = fork(); assert(child >= 0);
-    if (!child) { close(sockets[0]); _exit(run_worker_mode(sockets[1], getppid(), 1)); }
+    if (!child) {
+        close(sockets[0]); assert(!setenv("TMPDIR", missing, 1));
+        _exit(run_worker_mode(sockets[1], getppid(), 1));
+    }
     close(sockets[1]);
     send_request(sockets[0], 6, ".");
+    unsigned char unavailable;
+    assert(!transfer(sockets[0], &unavailable, 1, 0) && unavailable);
+    assert(!mkdir(missing, 0700));
+    send_request(sockets[0], 6, ".");
     char root[4097]; read_path(sockets[0], root);
+    for (unsigned char op = 3; op <= 5; ++op) {
+        send_request(sockets[0], op, "missing/child");
+        if (op == 4) {
+            unsigned char size[] = {0,0,0,0,0,0,0,1};
+            assert(!transfer(sockets[0], size, sizeof(size), 1));
+        }
+        unsigned char rejected;
+        assert(!transfer(sockets[0], &rejected, 1, 0) && rejected);
+    }
     mutation(sockets[0], 3, "one");
     mutation(sockets[0], 3, "one/folder");
     mutation(sockets[0], 4, "one/folder/a ' file");
@@ -78,6 +99,7 @@ static void terminal_files(void) {
     close(sockets[0]);
     int status; assert(waitpid(child, &status, 0) == child && WIFEXITED(status));
     assert(access(root, F_OK) && errno == ENOENT);
+    assert(!rmdir(missing));
 }
 
 static void loopback_files(void) {
@@ -155,12 +177,18 @@ int main(void) {
     fd = open(large, O_WRONLY | O_CREAT | O_EXCL, 0600);
     assert(fd >= 0 && !ftruncate(fd, 128LL * 1024 * 1024 + 1)); close(fd);
     int sockets[2]; assert(!socketpair(AF_UNIX, SOCK_STREAM, 0, sockets));
+    int command_pipe[2]; assert(!pipe(command_pipe));
     pid_t worker = fork(); assert(worker >= 0);
     if (!worker) {
+        sigset_t mask; sigemptyset(&mask); sigaddset(&mask, SIGTERM);
+        assert(!sigprocmask(SIG_BLOCK, &mask, NULL));
         close(sockets[0]); _exit(run_worker(sockets[1], getppid()));
     }
-    close(sockets[1]);
+    close(sockets[1]); close(command_pipe[1]);
     fd = request(sockets[0], link, 0);
+    struct pollfd writer_gone = {.fd = command_pipe[0], .events = POLLIN};
+    assert(poll(&writer_gone, 1, 1000) == 1 && (writer_gone.revents & POLLHUP));
+    close(command_pipe[0]);
     assert(!unlink(file));
     char bytes[4]; assert(read(fd, bytes, sizeof(bytes)) == 4 && !memcmp(bytes, "data", 4)); close(fd);
     request(sockets[0], file, ENOENT);
@@ -184,12 +212,14 @@ int main(void) {
     fd = request(sockets[0], imported, 0);
     assert(read(fd, bytes, 4) == 4 && !memcmp(bytes, "body", 4)); close(fd);
     assert(!kill(worker, SIGTERM));
+    struct timeval stop_timeout = {.tv_sec = 2};
+    assert(!setsockopt(sockets[0], SOL_SOCKET, SO_RCVTIMEO, &stop_timeout, sizeof(stop_timeout)));
     assert(read(sockets[0], bytes, sizeof(bytes)) == 0);
     close(sockets[0]);
     int status; assert(waitpid(worker, &status, 0) == worker && WIFEXITED(status) && !WEXITSTATUS(status));
     assert(access(imported, F_OK) < 0 && errno == ENOENT);
     unlink(fifo); unlink(link); unlink(large); rmdir(directory);
-    terminal_files();
+    terminal_files(directory);
     loopback_files();
     puts("Guest file descriptors: literal paths, symlinks, unlink, nonregular/large rejection and owner loss verified");
 }

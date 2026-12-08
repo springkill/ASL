@@ -41,7 +41,7 @@ final class HostedKeyboardData {
             if (!selection.guestStore().isEmpty()) {
                 commands = execution.session("");
                 exported = Path.of(execution.temporaryDirectory()).resolve("xkb-" + java.util.UUID.randomUUID()).toString();
-                String command = GuestEnvironmentCatalog.command("image", "export-tree", selection.guestStore(),
+                String command = GuestEnvironmentCatalog.command("export-tree", selection.guestStore(),
                         selection.directory(), exported);
                 var result = commands.execute(command);
                 if (result.exitCode() != 0) throw new IOException("Cannot export guest XKB data: " + result.output());
@@ -88,7 +88,7 @@ final class HostedKeyboardData {
                 } else {
                     if (!file.isRegularFile() || file.size < 0 || file.size > remaining)
                         throw new IOException("Invalid or oversized XKB file");
-                    try (var input = new ParcelFileDescriptor.AutoCloseInputStream(local == null ? ShellAccess.openVerifiedShellFile(file, "r") : local.openVerified(file.absolutePath, "r", file.deviceId, file.inode));
+                    try (var input = new ParcelFileDescriptor.AutoCloseInputStream(local == null ? ShellAccess.openVerifiedShellFile(file, "r") : local.openVerified(file.absolutePath, "r", file.deviceId, file.inode, false));
                          var output = Files.newOutputStream(child)) {
                         byte[] bytes = new byte[8192];
                         long count = 0;

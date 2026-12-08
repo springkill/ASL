@@ -17,6 +17,7 @@ import android.os.RemoteException;
 import android.system.Os;
 import android.system.OsConstants;
 import android.util.LongSparseArray;
+import android.view.Choreographer;
 import android.view.Display;
 import io.github.mekhontsev.magicdesk.hosted.HostedProcessContext;
 import io.github.mekhontsev.magicdesk.hosted.HostedServerLifecycle;
@@ -41,9 +42,9 @@ public final class WaylandServer extends IWaylandServer.Stub {
     private final Runnable deadline = this::expireAdmission;
     private IWaylandEvents owner;
     private long handle, lastOutput, lastClient, shellRevision;
-    private boolean frameClockAvailable;
+    private Choreographer choreographer;
     private DisplayManager displays;
-    private boolean displayClock;
+    private boolean frameRequested, displayClock;
     private final DisplayManager.DisplayListener displayListener = new DisplayManager.DisplayListener() {
         @Override public void onDisplayAdded(int id) { updateFrameClock(); }
         @Override public void onDisplayRemoved(int id) { updateFrameClock(); }
@@ -51,10 +52,9 @@ public final class WaylandServer extends IWaylandServer.Stub {
     };
     private final boolean measureFrames = "1".equals(System.getenv("MAGICDESK_WAYLAND_MEASURE_FRAMES"));
     private long measuredFrames, dispatchNanos, renderNanos, maxDispatchNanos, maxRenderNanos;
-    /** Native display-clock tick; see wayland_jni.c for why it bypasses the Java Choreographer. */
-    @SuppressWarnings("unused") // Called from JNI.
-    private void onClockFrame(long time) {
-        if (handle == 0 || !displayClock) return;
+    private final Choreographer.FrameCallback frameCallback = time -> {
+        frameRequested = false;
+        if (handle == 0) return;
         long started = measureFrames ? System.nanoTime() : 0;
         nativeFrame(handle, time);
         if (measureFrames) {
@@ -65,8 +65,8 @@ public final class WaylandServer extends IWaylandServer.Stub {
             maxDispatchNanos = Math.max(maxDispatchNanos, dispatch);
             maxRenderNanos = Math.max(maxRenderNanos, render);
         }
-        if (nativeDispatch(handle) < 0) onError("Wayland frame dispatch failed");
-    }
+        dispatch("Wayland frame dispatch failed");
+    };
     private ParcelFileDescriptor eventDescriptor;
     private final HostedFileExchange contentFiles;
     private final io.github.mekhontsev.magicdesk.hosted.HostedAppearanceBridge appearance =
@@ -125,35 +125,35 @@ public final class WaylandServer extends IWaylandServer.Stub {
     private void start() {
         if (!lifecycle.beginStart()) return;
         try {
-            var renderer = io.github.mekhontsev.magicdesk.hosted.HostedRenderer.fromId(
-                    required(io.github.mekhontsev.magicdesk.hosted.HostedRenderer.ENVIRONMENT));
             handle = nativeStart(Integer.parseInt(required("MAGICDESK_WAYLAND_WIDTH")),
                     Integer.parseInt(required("MAGICDESK_WAYLAND_HEIGHT")),
                     Double.parseDouble(required("MAGICDESK_WAYLAND_SCALE")),
-                    renderer.softwareOnly(), renderer.importDriver());
+                    io.github.mekhontsev.magicdesk.hosted.HostedRenderer.fromId(
+                            required(io.github.mekhontsev.magicdesk.hosted.HostedRenderer.ENVIRONMENT)).softwareOnly());
             if (handle == 0) throw new IllegalStateException("Cannot start Wayland compositor");
             try {
                 displays = context.getSystemService(DisplayManager.class);
-                frameClockAvailable = nativeHasFrameClock();
+                choreographer = Choreographer.getInstance();
                 if (displays != null) displays.registerDisplayListener(displayListener, handler);
                 updateFrameClock();
             } catch (RuntimeException error) {
                 if (displays != null) displays.unregisterDisplayListener(displayListener);
-                frameClockAvailable = displayClock = false;
+                if (choreographer != null) choreographer.removeFrameCallback(frameCallback);
+                frameRequested = displayClock = false;
                 nativeUseFrameClock(handle, false);
                 displays = null;
+                choreographer = null;
                 android.util.Log.w("MagicDeskWayland", "Using independent frame clock", error);
             }
             if ("1".equals(System.getenv("MAGICDESK_WAYLAND_GUEST_SOCKET"))) exportGuestSocket();
             eventDescriptor = ParcelFileDescriptor.fromFd(nativeEventFd(handle));
             Looper.myQueue().addOnFileDescriptorEventListener(eventDescriptor.getFileDescriptor(),
                     MessageQueue.OnFileDescriptorEventListener.EVENT_INPUT, (descriptor, events) -> {
-                        if ((events & MessageQueue.OnFileDescriptorEventListener.EVENT_ERROR) != 0
-                                || nativeDispatch(handle) < 0) {
+                        if ((events & MessageQueue.OnFileDescriptorEventListener.EVENT_ERROR) != 0) {
                             onError("Wayland event loop failed");
                             return 0;
                         }
-                        return MessageQueue.OnFileDescriptorEventListener.EVENT_INPUT;
+                        return dispatch("Wayland event loop failed") ? MessageQueue.OnFileDescriptorEventListener.EVENT_INPUT : 0;
                     });
             if (lifecycle.ready()) announce("ready", nativeSocket(handle));
             else shutdown();
@@ -163,13 +163,19 @@ public final class WaylandServer extends IWaylandServer.Stub {
         }
     }
 
+    private void requestFrame() {
+        if (frameRequested) return;
+        frameRequested = true;
+        choreographer.postFrameCallback(frameCallback);
+    }
+
     private void updateFrameClock() {
         if (handle == 0) return;
         Display display = displays == null ? null : displays.getDisplay(Display.DEFAULT_DISPLAY);
-        // Outputs report the display's current rate; the frame clock already follows its vsync.
-        if (display != null) nativeSetRefresh(handle, Math.round(display.getRefreshRate() * 1000));
-        boolean enabled = frameClockAvailable && display != null && display.getState() == Display.STATE_ON;
+        boolean enabled = choreographer != null && display != null && display.getState() == Display.STATE_ON;
         if (displayClock == enabled) return;
+        if (choreographer != null) choreographer.removeFrameCallback(frameCallback);
+        frameRequested = false;
         displayClock = enabled;
         // External/virtual outputs must progress even when the default display stops vsync.
         nativeUseFrameClock(handle, enabled);
@@ -193,12 +199,18 @@ public final class WaylandServer extends IWaylandServer.Stub {
         }
     }
 
+    private boolean dispatch(String failure) {
+        if (nativeDispatch(handle) >= 0) return true;
+        onError(failure);
+        return false;
+    }
+
     private void command(Runnable action) {
         lifecycle.checkReady(Binder.getCallingUid());
         handler.post(() -> {
             if (handle == 0) return;
             action.run();
-            if (nativeDispatch(handle) < 0) onError("Wayland command dispatch failed");
+            dispatch("Wayland command dispatch failed");
         });
     }
 
@@ -244,10 +256,14 @@ public final class WaylandServer extends IWaylandServer.Stub {
             long pointer = parent == null ? nativeOpenOutput(handle, window, width, height)
                     : nativeBorrowDependents(parent.handle);
             if (pointer == 0) { failed(id, "Cannot open Wayland window output"); return; }
+            if (!nativeSetVisible(pointer, false)) {
+                nativeReleaseOutput(pointer);
+                failed(id, "Cannot suspend Wayland output");
+                return;
+            }
             Output output = new Output(id, window, pointer, width, height);
             outputs.put(id, output);
             nativeOutputs.put(pointer, output);
-            if (!nativeSetVisible(pointer, false)) failed(id, "Cannot suspend Wayland output");
         });
     }
 
@@ -468,7 +484,10 @@ public final class WaylandServer extends IWaylandServer.Stub {
             new io.github.mekhontsev.magicdesk.hosted.HostedSocketAdmission(handler,
                     this::acceptingClients, this::acceptClientFd);
     private boolean acceptingClients() { return lifecycle.isReady() && handle != 0; }
-    private void acceptClientFd(int fd) { nativeAcceptClient(handle, fd); nativeDispatch(handle); }
+    private void acceptClientFd(int fd) {
+        nativeAcceptClient(handle, fd);
+        dispatch("Wayland client dispatch failed");
+    }
 
     @Override public void acceptClient(ParcelFileDescriptor socket) {
         try { lifecycle.checkReady(Binder.getCallingUid()); incoming.offer(socket); }
@@ -668,8 +687,8 @@ public final class WaylandServer extends IWaylandServer.Stub {
 
     private void shutdown() {
         if (displays != null) displays.unregisterDisplayListener(displayListener);
-        if (handle != 0) nativeUseFrameClock(handle, false);
-        displayClock = false;
+        if (choreographer != null) choreographer.removeFrameCallback(frameCallback);
+        frameRequested = false;
         contentFiles.close();
         if (eventDescriptor != null) {
             Looper.myQueue().removeOnFileDescriptorEventListener(eventDescriptor.getFileDescriptor());
@@ -708,7 +727,7 @@ public final class WaylandServer extends IWaylandServer.Stub {
         return value;
     }
 
-    private native long nativeStart(int width, int height, double scale, boolean softwareOnly, int importDriver);
+    private native long nativeStart(int width, int height, double scale, boolean softwareOnly);
     private static native String nativeMemoryLabel();
     private static native int nativeEventFd(long server);
     private static native int nativeDispatch(long server);
@@ -719,8 +738,6 @@ public final class WaylandServer extends IWaylandServer.Stub {
     private static native void nativeStop(long server);
     private static native void nativeFrame(long server, long timeNanos);
     private static native void nativeUseFrameClock(long server, boolean enabled);
-    private static native void nativeSetRefresh(long server, int refreshMilliHz);
-    private static native boolean nativeHasFrameClock();
     private static native long nativeOpenOutput(long server, long window, int width, int height);
     private static native boolean nativeResize(long output, int width, int height);
     private static native boolean nativeViewport(long output, int x, int y, int width, int height);

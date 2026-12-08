@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.Supplier;
 
 /** Owns the asynchronous, shell-backed part of Start search. */
 final class StartSearchController implements AutoCloseable {
@@ -24,6 +25,7 @@ final class StartSearchController implements AutoCloseable {
 
     private final Activity mContext;
     private final StartMenuScope mScope;
+    private final Supplier<List<StartMenuEntry>> mEntries;
     private final Listener mListener;
     private final Handler mHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService mWorker;
@@ -42,9 +44,11 @@ final class StartSearchController implements AutoCloseable {
     StartSearchController(
             final Activity context,
             final StartMenuScope scope,
+            final Supplier<List<StartMenuEntry>> entries,
             final Listener listener) {
         mContext = context;
         mScope = scope;
+        mEntries = entries;
         mListener = listener;
         if (scope == StartMenuScope.APPLICATIONS) {
             mWorker = null;
@@ -100,11 +104,11 @@ final class StartSearchController implements AutoCloseable {
                 });
     }
 
-    /** {@code recents} is the launch history of the current Start destination, newest first. */
-    void update(
-            final String query,
-            final List<StartMenuEntry> entries,
-            final List<RecentApplicationStore.Entry> recents) {
+    /**
+     * {@code recents} is the launch history of the current Start destination, newest first. The
+     * caller renders local results on return; only asynchronous file changes notify it.
+     */
+    void update(final String query, final List<RecentApplicationStore.Entry> recents) {
         if (mClosed) {
             return;
         }
@@ -118,18 +122,16 @@ final class StartSearchController implements AutoCloseable {
             mFileSearch.cancel();
         }
         if (mQuery.isEmpty()) {
-            mListener.onResultsChanged();
             return;
         }
         final List<StartSearchRanking.Result> candidates = new ArrayList<>();
-        collectEntries(entries, candidates);
+        collectEntries(mEntries.get(), candidates);
         if (mScope == StartMenuScope.DESKTOP) {
             collectSettings(candidates);
             collectActions(candidates);
         }
         candidates.sort(StartSearchRanking.ORDER);
         for (final StartSearchRanking.Result candidate : candidates) mLocalResults.add(candidate.entry());
-        mListener.onResultsChanged();
         if (mFileSearch != null && mQuery.length() >= 2 && ShellAccess.isReady()) {
             mHandler.postDelayed(
                     mStartFileSearch,
@@ -274,7 +276,7 @@ final class StartSearchController implements AutoCloseable {
         if (!mClosed && mFileSearch != null
                 && mQuery.length() >= 2 && ShellAccess.isReady()) {
             mFileSearch.start(
-                    ShellDesktopDirectory.ABSOLUTE_PATH,
+                    ProfileSharedStorage.app().desktop,
                     mQuery,
                     false,
                     MAX_FILE_RESULTS);

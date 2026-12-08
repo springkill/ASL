@@ -1,42 +1,21 @@
 #include "graphics_internal.h"
-#include "turnip.h"
-#include <errno.h>
+#include "../../../../../native/magicdesk_deadline.h"
 #include <fcntl.h>
 #include <math.h>
 #include <poll.h>
-#include <stdio.h>
 #include <unistd.h>
 #ifdef MDG_ANDROID
 #include <android/hardware_buffer.h>
 #include <android/log.h>
-#include <linux/dma-buf.h>
-#include <sys/ioctl.h>
 #endif
 
 MdgDevice *mdg_device_create(bool software_only) {
-    return mdg_device_create_import(software_only, MDG_IMPORT_AUTOMATIC);
-}
-
-MdgDevice *mdg_device_create_import(bool software_only, MdgImportDriver driver) {
     MdgDevice *device = calloc(1, sizeof(*device));
     if (!device) return NULL;
     strcpy(device->name, "software");
     strcpy(device->description, software_only ? "backend=software, selection=explicit"
         : "backend=software, selection=automatic-fallback");
     if (!software_only) mdg_vk_create(device);
-    if (mdg_vk_ready(device) && (driver == MDG_IMPORT_TURNIP
-            || (driver == MDG_IMPORT_AUTOMATIC && !mdg_vk_linear_dmabuf(device)))) {
-        const char *reason = NULL;
-        device->turnip = mdg_turnip_get(&reason);
-        size_t used = strlen(device->description);
-        if (device->turnip) snprintf(device->description + used, sizeof(device->description) - used, ", dmabuf=turnip");
-        else snprintf(device->description + used, sizeof(device->description) - used,
-            ", dmabuf=unavailable (%s)", reason ? reason : "unknown");
-    } else if (mdg_vk_ready(device)) {
-        size_t used = strlen(device->description);
-        snprintf(device->description + used, sizeof(device->description) - used,
-            mdg_vk_linear_dmabuf(device) ? ", dmabuf=system" : ", dmabuf=unavailable");
-    }
     for (unsigned i = 0; i < MDG_SLOTS; ++i) {
         device->passes[i].device = device;
         device->passes[i].completion = -1;
@@ -45,9 +24,7 @@ MdgDevice *mdg_device_create_import(bool software_only, MdgImportDriver driver) 
 }
 
 bool mdg_device_gpu(const MdgDevice *device) { return device && mdg_vk_ready(device); }
-bool mdg_device_linear_dmabuf(const MdgDevice *device) {
-    return device && (device->turnip ? mdg_vk_ready(device) : mdg_vk_linear_dmabuf(device));
-}
+bool mdg_device_linear_dmabuf(const MdgDevice *device) { return device && mdg_vk_linear_dmabuf(device); }
 const char *mdg_device_name(const MdgDevice *device) { return device ? device->name : "unavailable"; }
 const char *mdg_device_description(const MdgDevice *device) { return device ? device->description : "unavailable"; }
 MdgStats mdg_device_stats(const MdgDevice *device) { return device ? device->stats : (MdgStats){0}; }
@@ -104,7 +81,6 @@ MdgImage *mdg_image_new(MdgDevice *device, unsigned width, unsigned height) {
     image->stride = (size_t)width * 4;
     image->fence = -1;
     image->dmabuf_fd = -1;
-    image->bridge_source = image->bridge_read = -1;
     return image;
 }
 
@@ -127,10 +103,14 @@ MdgImage *mdg_image_create(MdgDevice *device, unsigned width, unsigned height) {
     return image;
 }
 
+static bool valid_stride(unsigned width, unsigned height, size_t stride) {
+    return width && width <= MDG_MAX_DIMENSION && height && height <= MDG_MAX_DIMENSION &&
+        stride >= (size_t)width * 4 && stride <= SIZE_MAX / height;
+}
+
 MdgImage *mdg_image_cpu(MdgDevice *device, unsigned width, unsigned height,
         size_t stride, MdgFormat format, const void *pixels) {
-    if (!pixels || format > MDG_BGRX || stride < (size_t)width * 4 ||
-        stride > SIZE_MAX / (height ? height : 1)) return NULL;
+    if (!pixels || (unsigned)format > MDG_BGRX || !valid_stride(width, height, stride)) return NULL;
     MdgImage *image = mdg_image_new(device, width, height);
     if (!image) return NULL;
     image->stride = stride;
@@ -161,61 +141,6 @@ MdgImage *mdg_image_hardware(MdgDevice *device, AHardwareBuffer *buffer) {
 #endif
 }
 
-/* The Android device samples a hardware buffer that Turnip refreshes from the
- * client's DMA-BUF before each submission that reads it. */
-static bool bridge_import(MdgImage *image, const MdgLinearDmaBuf *buffer, MdgImportError *error) {
-#ifdef MDG_ANDROID
-    image->bridge_source = fcntl(buffer->fd, F_DUPFD_CLOEXEC, 0);
-    if (image->bridge_source < 0) { error->operation = "fcntl"; error->code = errno; return false; }
-    /* Producers publish implicit write fences; the bridge waits for them on the GPU. */
-    struct dma_buf_export_sync_file sync = {.flags = DMA_BUF_SYNC_READ, .fd = -1};
-    if (ioctl(image->bridge_source, DMA_BUF_IOCTL_EXPORT_SYNC_FILE, &sync)) {
-        error->operation = "DMA_BUF_IOCTL_EXPORT_SYNC_FILE"; error->code = errno; return false;
-    }
-    if (sync.fd >= 0) close(sync.fd);
-    AHardwareBuffer *target = mdg_turnip_target(image->device->turnip, image->width, image->height, buffer->format);
-    if (!target) { error->operation = "bridge target allocation"; return false; }
-    AHardwareBuffer_Desc desc;
-    AHardwareBuffer_describe(target, &desc);
-    image->hardware = target;
-    image->stride = (size_t)desc.stride * 4;
-    image->external = true;
-    if (!mdg_vk_image(image)) { error->operation = "texture allocation"; return false; }
-    image->bridge = mdg_turnip_copy_create(image->device->turnip, buffer, target, error);
-    return image->bridge != NULL;
-#else
-    (void)image; (void)buffer;
-    error->operation = "capability";
-    return false;
-#endif
-}
-
-bool mdg_bridge_refresh(MdgImage *image) {
-#ifdef MDG_ANDROID
-    struct dma_buf_export_sync_file producer = {.flags = DMA_BUF_SYNC_READ, .fd = -1};
-    if (ioctl(image->bridge_source, DMA_BUF_IOCTL_EXPORT_SYNC_FILE, &producer)) return false;
-    int consumer = image->bridge_read >= 0 ? fcntl(image->bridge_read, F_DUPFD_CLOEXEC, 0) : -1;
-    if (image->bridge_read >= 0 && consumer < 0) { if (producer.fd >= 0) close(producer.fd); return false; }
-    int done = -1;
-    if (!mdg_turnip_copy_submit(image->bridge, producer.fd, consumer, &done)) return false;
-    /* The producer must not overwrite the source until the copy has read it. */
-    struct dma_buf_import_sync_file read = {.flags = DMA_BUF_SYNC_READ, .fd = done};
-    if (ioctl(image->bridge_source, DMA_BUF_IOCTL_IMPORT_SYNC_FILE, &read)) { close(done); return false; }
-    mdg_image_set_fence(image, done);
-    return true;
-#else
-    (void)image;
-    return false;
-#endif
-}
-
-/* The next copy must not overwrite the hardware buffer before this read completes. */
-void mdg_bridge_read(MdgImage *image, int completion_fd) {
-    int owned = completion_fd >= 0 ? fcntl(completion_fd, F_DUPFD_CLOEXEC, 0) : -1;
-    if (image->bridge_read >= 0) close(image->bridge_read);
-    image->bridge_read = owned;
-}
-
 MdgImage *mdg_image_linear_dmabuf(MdgDevice *device, const MdgLinearDmaBuf *buffer, MdgImportError *error) {
     MdgImportError ignored;
     if (!error) error = &ignored;
@@ -232,10 +157,7 @@ MdgImage *mdg_image_linear_dmabuf(MdgDevice *device, const MdgLinearDmaBuf *buff
     image->format = buffer->format;
     image->stride = buffer->stride;
     image->dmabuf_offset = buffer->offset;
-    if (device->turnip ? !bridge_import(image, buffer, error) : !mdg_vk_import_dmabuf(image, buffer, error)) {
-        mdg_image_unref(image);
-        return NULL;
-    }
+    if (!mdg_vk_import_dmabuf(image, buffer, error)) { mdg_image_unref(image); return NULL; }
     *error = (MdgImportError){0};
     return image;
 }
@@ -243,9 +165,6 @@ MdgImage *mdg_image_linear_dmabuf(MdgDevice *device, const MdgLinearDmaBuf *buff
 void mdg_image_ref(MdgImage *image) { if (image) ++image->references; }
 void mdg_image_unref(MdgImage *image) {
     if (!image || --image->references) return;
-    mdg_turnip_copy_destroy(image->bridge);
-    if (image->bridge_source >= 0) close(image->bridge_source);
-    if (image->bridge_read >= 0) close(image->bridge_read);
     mdg_vk_image_destroy(image);
 #ifdef MDG_ANDROID
     if (image->hardware) AHardwareBuffer_release(image->hardware);
@@ -271,20 +190,31 @@ void mdg_image_set_fence(MdgImage *image, int owned_fd) {
     image->fence = owned_fd;
 }
 
-bool mdg_wait_fence(int fd) {
-    if (fd < 0) return true;
+int mdg_fence_status(int fd, int timeout_ms) {
+    if (fd < 0) return 1;
     struct pollfd event = {.fd = fd, .events = POLLIN};
-    int result;
-    // EVENT_WAIT: sync_file completion; a GPU timeout rejects access, never permits buffer reuse.
-    do { result = poll(&event, 1, 5000); } while (result < 0 && errno == EINTR);
-    return result == 1 && (event.revents & POLLIN) && !(event.revents & (POLLERR | POLLNVAL));
+    // EVENT_WAIT: producer completion within one monotonic deadline. A readiness probe never waits.
+    int result = timeout_ms ? md_poll_until(&event, md_deadline_after(timeout_ms)) : poll(&event, 1, 0);
+    if (!timeout_ms && result < 0 && errno == EINTR) return 0;
+    if (result <= 0) return result;
+    return (event.revents & POLLIN) && !(event.revents & (POLLHUP | POLLERR | POLLNVAL)) ? 1 : -1;
+}
+
+bool mdg_wait_fence(int fd) { return mdg_fence_status(fd, 5000) > 0; }
+
+MdgSubmitResult mdg_image_ready(MdgImage *image, int *wait_fd) {
+    *wait_fd = -1;
+    if (image->dmabuf_fd >= 0) return mdg_dmabuf_ready(image, wait_fd);
+    int result = mdg_fence_status(image->fence, 0);
+    if (result < 0) return MDG_SUBMIT_FAILED;
+    if (result > 0) return MDG_SUBMIT_OK;
+    return mdg_image_fence(image, wait_fd) ? MDG_SUBMIT_DEFERRED : MDG_SUBMIT_FAILED;
 }
 
 bool mdg_map(MdgImage *image, bool write, void **pixels, size_t *stride) {
-    if (!image) return false;
+    if (!image || !mdg_wait_fence(image->fence)) return false;
     if (image->hardware) {
 #ifdef MDG_ANDROID
-        if (!mdg_wait_fence(image->fence)) return false;
         uint64_t usage = write ? AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN | AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN
             : AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN;
         if (AHardwareBuffer_lock(image->hardware, usage, -1, NULL, pixels) != 0) return false;
@@ -314,12 +244,16 @@ void mdg_unmap(MdgImage *image) {
 }
 
 bool mdg_image_read(MdgImage *image, void *rgba, size_t stride) {
-    if (!image || !rgba || stride < (size_t)image->width * 4) return false;
+    if (!image || !rgba || !valid_stride(image->width, image->height, stride)) return false;
     void *pixels; size_t source_stride;
     if (!mdg_map(image, false, &pixels, &source_stride)) return false;
     for (unsigned y = 0; y < image->height; ++y) {
         const uint8_t *source = (uint8_t *)pixels + y * source_stride;
         uint8_t *target = (uint8_t *)rgba + y * stride;
+        if (image->format == MDG_RGBA) {
+            memmove(target, source, (size_t)image->width * 4);
+            continue;
+        }
         for (unsigned x = 0; x < image->width; ++x, source += 4, target += 4) {
             bool bgra = image->format == MDG_BGRA || image->format == MDG_BGRX;
             target[0] = source[bgra ? 2 : 0]; target[1] = source[1]; target[2] = source[bgra ? 0 : 2];
@@ -387,14 +321,30 @@ static bool valid_box(MdgBox b) {
         fabsf(b.y) + b.height <= 1073741824.f;
 }
 
+/* Record only work that can touch the target, before taking any source lease. */
+static bool visible_clip(const MdgImage *target, MdgBox box, MdgClip *clip) {
+    int left = clip->x > 0 ? clip->x : 0, top = clip->y > 0 ? clip->y : 0;
+    int64_t right = (int64_t)clip->x + clip->width, bottom = (int64_t)clip->y + clip->height;
+    if (right > target->width) right = target->width;
+    if (bottom > target->height) bottom = target->height;
+    if (right <= left || bottom <= top || box.x >= right || box.y >= bottom ||
+        (double)box.x + box.width <= left || (double)box.y + box.height <= top) return false;
+    *clip = (MdgClip){left, top, (int)right - left, (int)bottom - top};
+    return true;
+}
+
 bool mdg_pass_draw(MdgPass *pass, const MdgDraw *draw) {
     if (!pass || !pass->recording || !draw || !draw->image || draw->image == pass->target ||
-        draw->image->device != pass->device || pass->count == MDG_MAX_DRAWS ||
+        draw->image->device != pass->device ||
         !valid_box(draw->source) || !valid_box(draw->destination) || draw->transform > 7 ||
         !isfinite(draw->opacity) || draw->opacity < 0 || draw->opacity > 1 ||
         draw->clip.width < 0 || draw->clip.height < 0) return false;
+    MdgClip clip = draw->clip;
+    if (!visible_clip(pass->target, draw->destination, &clip)) return true;
+    if (pass->count == MDG_MAX_DRAWS) return false;
     MdgCommand *command = &pass->commands[pass->count++];
     *command = (MdgCommand){.draw = *draw};
+    command->draw.clip = clip;
     command->color[0] = command->color[1] = command->color[2] = 1;
     command->color[3] = draw->opacity;
     mdg_image_ref(draw->image);
@@ -406,20 +356,39 @@ bool mdg_pass_draw(MdgPass *pass, const MdgDraw *draw) {
 }
 
 bool mdg_pass_rect(MdgPass *pass, MdgBox box, MdgClip clip, const float color[4], bool blend) {
-    if (!pass || !pass->recording || !color || !valid_box(box) || pass->count == MDG_MAX_DRAWS ||
+    if (!pass || !pass->recording || !color || !valid_box(box) ||
         clip.width < 0 || clip.height < 0) return false;
     for (unsigned i = 0; i < 4; ++i) if (!isfinite(color[i]) || color[i] < 0 || color[i] > 1) return false;
+    if (!visible_clip(pass->target, box, &clip)) return true;
+    if (pass->count == MDG_MAX_DRAWS) return false;
     MdgCommand *command = &pass->commands[pass->count++];
     *command = (MdgCommand){.solid = true, .draw = {.destination = box, .clip = clip, .opacity = 1, .blend = blend}};
     memcpy(command->color, color, sizeof(command->color));
     return true;
 }
 
+static MdgSubmitResult prepare_reads(MdgPass *pass, int *wait_fd) {
+    for (unsigned i = 0; i < pass->count; ++i) {
+        MdgImage *image = pass->commands[i].draw.image;
+        if (!image) continue;
+        if (image->dmabuf_fd >= 0) {
+            MdgSubmitResult ready = mdg_prepare_dmabuf(image, wait_fd);
+            if (ready != MDG_SUBMIT_OK) return ready;
+        } else if (image->pixels && image->fence >= 0) {
+            /* CPU composition and Vulkan staging both read host memory before GPU submission. */
+            MdgSubmitResult ready = mdg_image_ready(image, wait_fd);
+            if (ready != MDG_SUBMIT_OK) return ready;
+            mdg_image_set_fence(image, -1);
+        }
+    }
+    return MDG_SUBMIT_OK;
+}
+
 MdgSubmitResult mdg_pass_submit(MdgPass *pass, int *wait_fd) {
     if (!wait_fd) return MDG_SUBMIT_FAILED;
     *wait_fd = -1;
     if (!pass || !pass->recording) return MDG_SUBMIT_FAILED;
-    MdgSubmitResult prepared = mdg_vk_prepare(pass, wait_fd);
+    MdgSubmitResult prepared = prepare_reads(pass, wait_fd);
     if (prepared == MDG_SUBMIT_DEFERRED) return prepared;
     if (prepared == MDG_SUBMIT_FAILED) {
         ++pass->device->stats.failed_frames;
@@ -451,20 +420,24 @@ MdgSubmitResult mdg_pass_submit(MdgPass *pass, int *wait_fd) {
 
 void mdg_pass_cancel(MdgPass *pass) { if (pass && pass->recording) mdg_pass_release(pass); }
 
-bool mdg_pass_submit_and_wait(MdgPass *pass) {
-    if (!pass || !pass->recording) return false;
-    MdgImage *target = pass->target;
-    MdgDevice *device = pass->device;
-    mdg_image_ref(target);
+bool mdg_pass_submit_when_ready(MdgPass *pass) {
     int wait_fd;
     MdgSubmitResult result;
     while ((result = mdg_pass_submit(pass, &wait_fd)) == MDG_SUBMIT_DEFERRED) {
         // EVENT_WAIT: producer write fence; expiry cancels this unsent recording.
         bool ready = mdg_wait_fence(wait_fd);
         close(wait_fd);
-        if (!ready) { mdg_pass_cancel(pass); break; }
+        if (!ready) { mdg_pass_cancel(pass); return false; }
     }
-    bool ok = result == MDG_SUBMIT_OK && mdg_wait_fence(target->fence);
+    return result == MDG_SUBMIT_OK;
+}
+
+bool mdg_pass_submit_and_wait(MdgPass *pass) {
+    if (!pass || !pass->recording) return false;
+    MdgImage *target = pass->target;
+    MdgDevice *device = pass->device;
+    mdg_image_ref(target);
+    bool ok = mdg_pass_submit_when_ready(pass) && mdg_wait_fence(target->fence);
     mdg_device_collect(device);
     mdg_image_unref(target);
     return ok;

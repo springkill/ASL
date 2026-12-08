@@ -13,10 +13,11 @@ import java.util.List;
 /** Dialog-scoped entry selection from the selected executor's environment catalog. */
 final class LinuxEnvironmentPicker extends LinearLayout {
     private final Spinner method;
-    private final LinearLayout prootFields;
+    private final LinearLayout catalogFields;
+    private final CheckBox manualPath;
+    private final EditText instancePath;
     private final LinearLayout scriptFields;
     private final EditText script;
-    private final TextView scriptTitle;
     private final EditText keyboard;
     private final LinearLayout keyboardFields;
     private final Spinner choices;
@@ -25,7 +26,9 @@ final class LinuxEnvironmentPicker extends LinearLayout {
     private TermuxIntegration.Endpoint endpoint;
     private TermuxCommandResultReceiver.Registration request;
     private java.io.Closeable guestRequest;
-    private List<GuestEnvironmentCatalog.Entry> guests = List.of();
+    private DesktopExecBackend loadedBackend;
+    private LinuxLaunchRecipe.Kind loadedKind;
+    private final java.util.function.Consumer<Boolean> graphicalAvailable;
     private GuestEnvironmentCatalog.Entry preferred;
     private boolean graphical;
     private final TextView title;
@@ -34,8 +37,10 @@ final class LinuxEnvironmentPicker extends LinearLayout {
     private DesktopExecBackend backend = DesktopExecBackend.TERMUX;
     private List<LinuxLaunchRecipe.Kind> kinds = methods(backend, false);
 
-    LinuxEnvironmentPicker(Context context) {
+    LinuxEnvironmentPicker(Context context, java.util.function.Consumer<Boolean> graphicalAvailable) {
         super(context);
+        this.graphicalAvailable = graphicalAvailable;
+        setVisibility(View.GONE);
         setOrientation(VERTICAL);
         TextView methodTitle = new TextView(context);
         methodTitle.setText(R.string.command_app_linux_method);
@@ -44,21 +49,32 @@ final class LinuxEnvironmentPicker extends LinearLayout {
         method = new Spinner(context);
         updateMethods();
         addView(method, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-        prootFields = new LinearLayout(context);
-        prootFields.setOrientation(VERTICAL);
-        addView(prootFields);
+        catalogFields = new LinearLayout(context);
+        catalogFields.setOrientation(VERTICAL);
+        addView(catalogFields);
         title = new TextView(context);
         title.setText(R.string.command_app_proot_environment);
         title.setTextSize(12);
-        prootFields.addView(title);
+        catalogFields.addView(title);
         choices = new Spinner(context);
         choices.setContentDescription(context.getString(R.string.command_app_proot_environment));
-        prootFields.addView(choices, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        catalogFields.addView(choices, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
         status = new TextView(context);
-        prootFields.addView(status);
+        catalogFields.addView(status);
+        manualPath = new CheckBox(context);
+        manualPath.setText(R.string.command_app_enter_environment_path);
+        manualPath.setVisibility(View.GONE);
+        addView(manualPath);
+        instancePath = new EditText(context);
+        instancePath.setSingleLine(true);
+        instancePath.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        instancePath.setHint(R.string.file_manager_path_hint);
+        instancePath.setVisibility(View.GONE);
+        addView(instancePath);
+        manualPath.setOnCheckedChangeListener((button, checked) -> showSource(selectedKind()));
         scriptFields = new LinearLayout(context);
         scriptFields.setOrientation(VERTICAL);
-        scriptTitle = new TextView(context);
+        TextView scriptTitle = new TextView(context);
         scriptTitle.setText(R.string.command_app_linux_script);
         scriptTitle.setTextSize(12);
         scriptFields.addView(scriptTitle);
@@ -84,34 +100,37 @@ final class LinuxEnvironmentPicker extends LinearLayout {
         addView(magicDesk);
         method.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                if (active) load();
+                refresh();
             }
             @Override public void onNothingSelected(AdapterView<?> parent) { }
         });
     }
 
-    void setActive(boolean value) {
-        if (active == value) return;
-        active = value;
-        setVisibility(value ? View.VISIBLE : View.GONE);
-        if (value) load(); else cancel();
-    }
-
     void preselect(GuestEnvironmentCatalog.Entry entry) {
-        preferred=entry;
-        setBackend(entry.backend());
+        preferred = entry;
+        manualPath.setChecked(false);
+        configure(entry.backend(), false, false);
         method.setSelection(kinds.indexOf(LinuxLaunchRecipe.Kind.MANAGED_GUEST));
     }
 
-    void setBackend(DesktopExecBackend value) {
-        if (backend == value) return;
-        backend = value;
-        refreshMethods();
+    void configure(DesktopExecBackend value, boolean graphical, boolean active) {
+        if (backend != value) {
+            manualPath.setChecked(false);
+            instancePath.setText("");
+        }
+        if (backend != value || this.graphical != graphical) {
+            backend = value;
+            this.graphical = graphical;
+            refreshMethods();
+        }
+        this.active = active;
+        setVisibility(active ? View.VISIBLE : View.GONE);
+        refresh();
     }
 
     static List<LinuxLaunchRecipe.Kind> methods(DesktopExecBackend backend, boolean graphical) {
         if (backend != DesktopExecBackend.TERMUX)
-            return List.of(LinuxLaunchRecipe.Kind.MANAGED_GUEST, LinuxLaunchRecipe.Kind.SCRIPT, LinuxLaunchRecipe.Kind.GUEST);
+            return List.of(LinuxLaunchRecipe.Kind.MANAGED_GUEST, LinuxLaunchRecipe.Kind.SCRIPT);
         return graphical ? List.of(LinuxLaunchRecipe.Kind.PROOT, LinuxLaunchRecipe.Kind.SCRIPT)
                 : List.of(LinuxLaunchRecipe.Kind.PROOT, LinuxLaunchRecipe.Kind.MANAGED_GUEST, LinuxLaunchRecipe.Kind.SCRIPT);
     }
@@ -124,69 +143,80 @@ final class LinuxEnvironmentPicker extends LinearLayout {
             updateMethods();
             method.setSelection(Math.max(0, kinds.indexOf(previous)));
         }
-        if (active) load();
     }
 
     private void updateMethods() {
-        String[] labels = getResources().getStringArray(R.array.command_app_linux_methods);
-        UiChoiceAdapter.bind(method,
-                kinds.stream().map(kind -> kind == LinuxLaunchRecipe.Kind.MANAGED_GUEST
-                        ? getContext().getString(R.string.guest_environments) : labels[kind.ordinal()]).toList());
+        UiChoiceAdapter.bind(method, kinds.stream().map(kind -> getContext().getString(switch (kind) {
+            case PROOT -> R.string.command_app_proot_method;
+            case SCRIPT -> R.string.command_app_script_method;
+            case MANAGED_GUEST -> R.string.command_app_shroot_method;
+        })).toList());
     }
 
-    void setGraphical(boolean graphical) {
-        if (this.graphical == graphical) return;
-        this.graphical = graphical;
-        if (backend == DesktopExecBackend.TERMUX) refreshMethods();
-        updateKeyboard();
+    private LinuxLaunchRecipe.Kind selectedKind() {
+        return kinds.get(Math.max(0, method.getSelectedItemPosition()));
     }
 
-    private void updateKeyboard() {
+    private void refresh() {
+        if (!active || !isAttachedToWindow()) {
+            if (loadedKind != null) cancel();
+            return;
+        }
+        var kind = selectedKind();
+        graphicalAvailable.accept(backend != DesktopExecBackend.TERMUX || kind != LinuxLaunchRecipe.Kind.MANAGED_GUEST);
         keyboardFields.setVisibility(graphical && backend != DesktopExecBackend.TERMUX
-                && kinds.get(Math.max(0, method.getSelectedItemPosition())) != LinuxLaunchRecipe.Kind.MANAGED_GUEST ? View.VISIBLE : View.GONE);
+                && kind != LinuxLaunchRecipe.Kind.MANAGED_GUEST ? View.VISIBLE : View.GONE);
+        if (loadedBackend == backend && loadedKind == kind) return;
+        cancel();
+        loadedBackend = backend;
+        loadedKind = kind;
+        load(kind);
     }
 
-    private void load() {
-        cancel();
-        var kind = kinds.get(Math.max(0, method.getSelectedItemPosition()));
+    private void showSource(LinuxLaunchRecipe.Kind kind) {
+        boolean managed = kind == LinuxLaunchRecipe.Kind.MANAGED_GUEST;
+        boolean manual = managed && manualPath.isChecked();
+        catalogFields.setVisibility(kind == LinuxLaunchRecipe.Kind.PROOT || managed && !manual ? View.VISIBLE : View.GONE);
+        manualPath.setVisibility(managed ? View.VISIBLE : View.GONE);
+        instancePath.setVisibility(manual ? View.VISIBLE : View.GONE);
+        scriptFields.setVisibility(kind == LinuxLaunchRecipe.Kind.SCRIPT ? View.VISIBLE : View.GONE);
+    }
+
+    private void load(LinuxLaunchRecipe.Kind kind) {
         boolean proot = kind == LinuxLaunchRecipe.Kind.PROOT;
         boolean managed = kind == LinuxLaunchRecipe.Kind.MANAGED_GUEST;
         magicDesk.setVisibility(kind != LinuxLaunchRecipe.Kind.SCRIPT && !(managed && backend == DesktopExecBackend.TERMUX)
                 ? View.VISIBLE : View.GONE);
-        prootFields.setVisibility(proot || managed ? View.VISIBLE : View.GONE);
-        scriptFields.setVisibility(proot || managed ? View.GONE : View.VISIBLE);
+        showSource(kind);
         title.setText(managed ? R.string.guest_environments : R.string.command_app_proot_environment);
         choices.setContentDescription(title.getText());
-        updateKeyboard();
-        scriptTitle.setText(kind == LinuxLaunchRecipe.Kind.GUEST ? R.string.command_app_guest_store : R.string.command_app_linux_script);
-        endpoint = backend == DesktopExecBackend.TERMUX ? TermuxIntegration.inspect(getContext()) : null;
-        if (!proot && !managed) return;
         final int expected = generation;
         choices.setAdapter(null);
+        if (!proot && !managed) return;
         status.setVisibility(View.VISIBLE);
         status.setText(managed ? R.string.guest_loading : R.string.command_app_proot_loading);
         try {
             if (managed) {
-                guestRequest = GuestEnvironmentCatalog.load(getContext(), backend, (entries, error) -> post(() -> {
+                guestRequest = GuestEnvironmentCatalog.load(getContext(), backend,
+                        backend == DesktopExecBackend.TERMUX ? endpoint() : null, (entries, error) -> post(() -> {
                     if (expected != generation) return;
-                    guests = entries;
                     var desired=preferred!=null && preferred.backend()==backend ? preferred : null;
                     if (desired!=null && entries.stream().noneMatch(item -> item.id().equals(desired.id()) && item.store().equals(desired.store()))) {
-                        guests=List.of();
                         status.setText(error!=null ? ShellAccess.usefulMessage(error) : getContext().getString(R.string.guest_select));
                         return; // Never substitute the first installed distribution for a removed environment.
                     }
-                    UiChoiceAdapter.bindAdapter(choices,new GuestEnvironmentLabel.Adapter(getContext(),guests,false));
-                    if (desired!=null) for (int i=0;i<guests.size();i++) {
-                        if (guests.get(i).id().equals(desired.id()) && guests.get(i).store().equals(desired.store())) {
+                    UiChoiceAdapter.bindAdapter(choices,new GuestEnvironmentLabel.Adapter(getContext(),entries,false));
+                    if (desired!=null) for (int i=0;i<entries.size();i++) {
+                        if (entries.get(i).id().equals(desired.id()) && entries.get(i).store().equals(desired.store())) {
                             choices.setSelection(i); break;
                         }
                     }
                     status.setText(error == null ? getContext().getString(R.string.guest_empty) : ShellAccess.usefulMessage(error));
-                    status.setVisibility(error != null || guests.isEmpty() ? View.VISIBLE : View.GONE);
+                    status.setVisibility(error != null || entries.isEmpty() ? View.VISIBLE : View.GONE);
                 }));
                 return;
             }
+            var endpoint = endpoint();
             request = TermuxIntegration.runBackgroundShellCommandForResult(getContext(), endpoint,
                     "proot-distro list --quiet", "MagicDesk PRoot environments", endpoint.homeDirectory,
                     15_000, (result, failure) -> {
@@ -206,24 +236,31 @@ final class LinuxEnvironmentPicker extends LinearLayout {
     }
 
     LinuxLaunchRecipe.Environment selected() {
-        var kind = kinds.get(Math.max(0, method.getSelectedItemPosition()));
+        refresh();
+        var kind = selectedKind();
+        if (loadedKind != kind || loadedBackend != backend) throw new IllegalArgumentException(getContext().getString(R.string.guest_select));
         if (kind == LinuxLaunchRecipe.Kind.MANAGED_GUEST) {
-            Object selection = choices.getSelectedItem();
-            if (!(selection instanceof GuestEnvironmentCatalog.Entry item)) throw new IllegalArgumentException(getContext().getString(R.string.guest_select));
-            return new LinuxLaunchRecipe.Environment(kind, item.store(), backend, "",
+            String store;
+            if (manualPath.isChecked()) store = instancePath.getText().toString();
+            else if (choices.getSelectedItem() instanceof GuestEnvironmentCatalog.Entry item) store = item.store();
+            else throw new IllegalArgumentException(getContext().getString(R.string.guest_select));
+            return new LinuxLaunchRecipe.Environment(kind, store, backend, "",
                     backend != DesktopExecBackend.TERMUX && magicDesk.isChecked());
         }
         if (kind != LinuxLaunchRecipe.Kind.PROOT)
             return new LinuxLaunchRecipe.Environment(kind, script.getText().toString(),
-                    backend, keyboardFields.getVisibility() == View.VISIBLE ? keyboard.getText().toString() : "",
-                    kind == LinuxLaunchRecipe.Kind.GUEST && magicDesk.isChecked());
+                    backend, keyboardFields.getVisibility() == View.VISIBLE ? keyboard.getText().toString() : "");
         Object selected = choices.getSelectedItem();
         if (selected == null) throw new IllegalArgumentException(
                 getContext().getString(R.string.command_app_proot_select));
         return new LinuxLaunchRecipe.Environment(LinuxLaunchRecipe.Kind.PROOT, selected.toString(), backend, "", magicDesk.isChecked());
     }
 
-    TermuxIntegration.Endpoint endpoint() { return endpoint; }
+    TermuxIntegration.Endpoint endpoint() {
+        if (backend != DesktopExecBackend.TERMUX) throw new IllegalStateException("Not a Termux environment");
+        if (endpoint == null) endpoint = TermuxIntegration.inspect(getContext());
+        return endpoint;
+    }
 
     private void cancel() {
         generation++;
@@ -233,7 +270,14 @@ final class LinuxEnvironmentPicker extends LinearLayout {
             try { guestRequest.close(); } catch (java.io.IOException ignored) { }
             guestRequest = null;
         }
-        guests = List.of();
+        endpoint = null;
+        loadedBackend = null;
+        loadedKind = null;
+    }
+
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        refresh();
     }
 
     @Override protected void onDetachedFromWindow() {

@@ -116,16 +116,12 @@ void mdw_content_drag(MdwServer *server, MdwOutput *output, MdwDragAction action
     uint64_t offer, double x, double y, bool accepted);
 
 MdwServer *mdw_server_create(bool software_only);
-/* import_driver selects the DMA-BUF importer (MdgImportDriver). */
-MdwServer *mdw_server_create_import(bool software_only, int import_driver);
 // Initial geometry of the session's persistent primary monitor. Application and
 // workspace hosts borrow it; creating it acquires no rendering or input owner.
 bool mdw_server_initial_output(MdwServer *server, int width, int height, double scale);
 void mdw_server_set_events(MdwServer *server, const MdwEvents *events);
 /* Optional one-shot host clock; null retains the native event-loop timer. */
 void mdw_server_set_frame_clock(MdwServer *server, void (*request)(void *), void *context);
-/* Host display refresh in mHz; every output mode reports it. */
-void mdw_server_set_refresh(MdwServer *server, int refresh_mhz);
 void mdw_server_frame(MdwServer *server, int64_t time_ns);
 const char *mdw_server_socket(const MdwServer *server);
 /* Immutable startup metadata; no driver queries. */

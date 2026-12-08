@@ -2,7 +2,9 @@
 
 Use these checks for the installer, catalog, graphics or Android file exchange.
 Run the commands from the MagicDesk checkout, with the [integration adapter](README.md)
-and the Shroot build matching the APK. Set these paths before the examples:
+and the Shroot build matching the APK. Drivers use the ShrootKit revision pinned
+in `vendor/shrootkit`; they do not fetch the latest installer at run time.
+Set these paths before the examples:
 
 ```sh
 export APP_TESTS="$PWD/tests/shroot"
@@ -23,7 +25,7 @@ a release, also exercise the ordinary user path with the packaged APK:
 1. Open [MagicDesk Console](../../docs/getting-started.md#open-the-android-shell-console)
    and download the maintained installer.
 2. Use the default environment library, without a test-only
-   `MAGICDESK_GUEST_HOME` override or staged helper bundle.
+   `SHROOT_LIBRARY` override or staged helper bundle.
 3. Exercise interactive configuration, DNS repair/cancellation before image
    work, and package-setup retry in the same environment after a resolver
    failure. Use a new independent environment name and retain an incompatible
@@ -39,13 +41,87 @@ automatically registered in the Android default-library catalog. Test
 `--gui apps` and a whole-desktop profile separately; installing application
 packages does not verify a desktop-session launcher.
 
+For the official SteamOS image, `test_steamos_install.py --executor app` (or
+`shell`) runs the installer and checks Steam and the game launcher as the
+recipe's default user. Use `--resume` for an existing test installation.
+The named environment and download cache are retained; successful one-shot
+device tests remove their own staging directory, not the installed store.
+
 `test_installer.py --executor app|shell` runs the public recipe in a console
 of the selected Android identity. Use `--library` for a disposable catalog and
 `--output` for separate receipts. The test checks that a normal guest user's
-file survives `--resume`. It records its explicit `--locale` and `--timezone` selections
+file survives `--resume`. The probe and installer scratch are private to the run;
+the named distribution is retained. The receipt points to the full installer log
+beside it, or to the retained scratch if command completion or log collection
+could not be confirmed. The test records its explicit `--locale` and `--timezone` selections
 (defaults: `en_US.UTF-8` and `UTC`). These controlled fixture defaults are not
 the installer's Android-locale default. Test that default separately through
 interactive setup, including the keep-on-resume behavior.
+
+Qualify a recipe update separately from developing it. Run the offline installer
+tests first. Then use the same installer revision for each changed base image,
+one device run at a time. For example, with a **new** fixture name:
+
+```sh
+python tests/shroot/test_installer.py --executor shell --distro alpine \
+  --name qa-alpine-fresh --gui none --gpu keep --output build/recipe-qa/alpine.json
+```
+
+The receipt includes the uploaded installer digest, APK identity and separate
+`freshInstall`, `resume` and `userDataAfterResume` phases. Only a passed
+receipt covers the whole case. Starting with `--resume` records
+`resumeExisting`, never a fresh installation. An isolated `--downloads DIR`
+can reuse checksum-verified archives without reusing an installed environment.
+Keep the executor and profile with the result: a minimal install does not
+qualify a graphical session, and a graphical run on an existing store does not
+qualify installation.
+
+### Current Recipe Matrix
+
+The targets below are the public ARM64 recipes from `shrootkit --list`.
+The install column covers **Shell, no GUI, GPU unchanged**: a new writable
+instance, ordinary-user login, a bare resume, and retention of the user's file.
+It does not qualify User execution, a graphical backend, or a system workload.
+Keep those results separate in the [distribution workload matrix](https://github.com/mekhontsev/shroot/blob/develop/tests/validation-matrix.md);
+results from an older base do not transfer to its replacement.
+
+| Recipe | Current target | Install qualification |
+| --- | --- | --- |
+| Debian | 13 (trixie, pinned slim rootfs) | Passed |
+| Ubuntu | 26.04.1 LTS | Passed |
+| Alpine | 3.25.0 | Passed |
+| Fedora | 45 | Passed |
+| Arch | Arch Linux ARM rolling, pinned rootfs digest | Not requalified |
+| openSUSE | Tumbleweed, checksum of the downloaded snapshot | Not requalified |
+| openKylin | 3.0 | Passed |
+| Deepin | 25, crimson-arm64 | Not requalified |
+| Manjaro | ARM rolling, 20261102 rootfs | Passed |
+| Void | ARM64 glibc rolling, 20250202 rootfs | Not requalified |
+| Armtix | ARM64 runit rolling, 20260921 rootfs | Not requalified |
+| NixOS | 26.11, c8885d2a398f LXC image | Passed |
+| SteamOS | Steam Frame 0.3.0, recovery 20260922.5153644 | Plasma-only; use the SteamOS installer driver |
+
+Phone receipts: `build/recipe-accept-ca51d5e9-ZBWwdao4/`:
+`debian-fresh.json`, `ubuntu-fresh.json`, `alpine-fresh-fixed.json`,
+`fedora-fresh-retry.json`, `openkylin-fresh-retry.json`, `manjaro-fresh.json`
+and `nixos-fresh-fixed.json`.
+For OCI tags and moving archive URLs, use the receipt's image identity rather
+than the tag or filename when comparing two runs.
+
+Ubuntu 26.04.1 also has a **Shell / Plasma Wayland** workload run on a separate
+installation. Both Snap browsers (Chromium and Firefox) passed fresh and repeat
+launches, input, WebGL and file selection; the document portal passed grant and
+revocation for each browser. Chromium and VS Code reported a sandboxed,
+accelerated GPU process with the recipe's Mesa. VS Code also passed its debugger
+and reload checks. System workloads passed for rootless and rootful Docker and
+Podman, BuildKit, LXC, nspawn, machinectl, the selected LTP cases, QEMU TCG,
+libvirt with a networked VM, and standalone and systemd-managed k3s. See
+`ubuntu-2604-wayland/matrix.md` under the phone receipts for individual logs
+and the separate strict systemd shutdown results. The first shutdown with the
+`cups` Snap revision 1274 is **U**: its stop script calls a missing package
+path, leaving a lock that makes subsequent stops return success without doing
+the work. The package archive and failed journal are in the same receipts.
+These are not User-mode results.
 
 Alpine fresh `--gui apps --gpu keep` installation and resume were exercised
 in independent empty catalogs on Android 16. Receipts under
@@ -60,7 +136,7 @@ The graphical checks used the installed Turnip stores, not these minimal install
 ### Recipe Setup And Graphics
 
 `test_installer_setup.py BUILD STORE [--dns ADDRESS]` runs the actual guest
-payload emitted by `install_linux.sh --print-system-setup` in a disposable store.
+payload emitted by `shrootkit --print-system-setup` in a disposable store.
 It records the payload hash, uses the production offline resolver owner when DNS
 is explicitly selected, and retains the recipe's package/keyring cleanup.
 It defaults to `--gui none`; `--gui xfce|weston|apps` and `--fonts basic`
@@ -76,15 +152,15 @@ display. Use `--entry` to select a case and `--lease` to retain an existing phon
 wake lease. Plasma entries are `plasma-x11` and `plasma-wayland`; use
 `--user steamos --home /home/steamos` for the SteamOS recipe. The store must be idle and disposable; the fixture stops its own
 launches and removes its display. This does not verify named-catalog registration,
-audio output or Turnip. Keep at most one long foreground package-setup request
-running beside GUI observation so MCP's request workers remain available.
-`test_arch_runtime.py BUILD STORE --install-package` separately checks pacman's
+audio output or Turnip. Finish package setup before running GUI qualification
+on the same phone; do not overlap workloads that compete for CPU or I/O.
+`python "$SHROOT_SOURCE/tests/test_arch_runtime.py" BUILD STORE --install-package` separately checks pacman's
 unmodified sandbox, Landlock denials, synchronization, package installation,
 reinstallation, file verification and removal of a fixture-installed package.
 
 ### Retained Sessions And Booted Workloads
 
-Retained recipe-installed sessions can run `test_booted_containers.py --session
+Retained recipe-installed sessions can run `python "$SHROOT_SOURCE/tests/test_booted_containers.py" --session
 build/installed-NAME/session.json --engine podman --internet` (or `--engine
 docker`). Start a non-graphical session with `installed_desktop.py start --name
 NAME --headless --build BUILD --network-profile routed`; add `--init openrc`
@@ -99,6 +175,15 @@ explicit diagnostic cases. Docker's `--image-archive /guest/path/image.tar`
 loads a prepared image when it is absent, instead of pulling from a registry;
 the requested image must be present after loading. This separates local container
 acceptance from download availability without weakening the network checks.
+When preparing a minimal Ubuntu 26.04 test store without APT recommendations,
+include `passt` for rootless Podman, `aardvark-dns` for named peers on a
+Podman bridge, `containernetworking-plugins` for BuildKit's CNI worker,
+`nftables` for the nspawn port-cleanup check and `ipxe-qemu` for QEMU's
+virtio NIC option ROM in the libvirt VM network test. The Snap document-grant test
+uses the `flatpak` CLI to export and revoke files through the document portal;
+installing or running the Snap browsers themselves does not require Flatpak.
+These are dependencies of the corresponding tests, not prerequisites for
+installing Ubuntu or launching Plasma.
 `--trace-runtime` traces the fixture-owned rootless Docker runtime for diagnosis;
 `--trace-network` attaches to its daemon after set-ID startup and image
 preparation, and observes network, namespace and capability calls. Neither
@@ -177,11 +262,13 @@ CLI/MCP stop without cancelling a peer. Test-only desktop entries are added to
 the selected guests and removed after successful checks. The owned virtual
 display and graphical sessions are released on exit.
 
-`test_environment_recovery.py --help` documents an opt-in process-death check.
-Its `--kill-app` mode terminates MagicDesk during a native restore and reopens
-the exported launcher, interrupting any other work in that app process. Run it
-only on an idle device. It uses a private library, preserves the default catalog,
-verifies helper termination, then recovers staging and retries the restore.
+`test_environment_recovery.py --archive /absolute/path/to/backup --cancel`
+interrupts one Shell restore in a private library without stopping MagicDesk.
+Supply an existing Shroot backup containing `/bin/sh` and `/etc/os-release`,
+large enough to observe import before publication. The archive is read-only.
+Use `--kill-app` instead of `--cancel` only on an idle device to test actual
+app-process death and launcher recovery. Both paths check helper termination,
+an unchanged default catalog, pruning and a successful retry.
 Neither fixture reboots the device or requires a Desktop session. Reports are
 `build/environment-catalog.json` and `build/environment-recovery.json`.
 
@@ -200,7 +287,12 @@ embedded in the guest must not depend on the host's libc. `--graphics` additiona
 compiles available native graphical probes; it needs a host `wayland-scanner`.
 The application integration builds its own launch recipe. Installed guest
 launches require none of these tools.
-Exact inputs remain in the build's `manifest.json`.
+Exact package inputs remain in the build's `manifest.json`. The graphical
+drivers require the matching passing Shell receipt in
+`results-shell/device-results.json`, not its temporary directory. Each stages
+the bundle into its own Shell workspace and imports a private store when
+needed; it does not open an installed distribution. The report records cleanup
+and the path retained if guest completion could not be confirmed.
 
 ```sh
 node "$SHROOT_SOURCE/tests/prepare.mjs" build/guest-fixtures --gtk
@@ -253,7 +345,6 @@ Routed checks use the production guest connection/session wrappers and keep one
 protocol session across successive clients. The X11 case also verifies rejection
 of an incorrect MIT cookie. Receipts retain protocol and connection mode; pixel
 capture, input, process exit and cleanup remain separate assertions.
-They use its runtime and the production Java graphical-session wrapper.
 The fixture-only `md-prepare-applications` configures real shell NSS identity,
 toolkit caches, CA certificates and an explicit public DNS resolver in the owned
 test store. `--network` opts into DNS and certificate-verified HTTPS checks.
@@ -276,8 +367,8 @@ not synchronization barriers. Input requires the selected native window's
 Android host and focus acknowledgement. Opening a file awaits the exact client
 title and verifies the document contents independently through the clipboard.
 The test restores an existing plain-text clipboard
-and refuses to replace non-text contents. Launchers and their receipts remain in
-the prepared test directory for inspection; their launches participate in Recent.
+and refuses to replace non-text contents. The generated entries use the normal
+launch history. Inspect the downloaded logs and result JSON in the local build directory.
 
 The default calculator workflow checks `7+8=15`. An additional
 `--repeat-digit` check sends `2+2` without a pacing delay and requires `4`.
@@ -292,11 +383,16 @@ ignores it. The Debian binary has the same logic. Mousepad's repeated-digit
 control passes; production input is unchanged. Calculator configurations are
 unique to each run, so another run's saved notation cannot affect the result.
 
-Device checks use the configured MagicDesk MCP connection and require selected
-shell UID 2000. They do not change identity, install an APK or start Desktop.
-Graphical checks use a private virtual display and clean up their own sessions.
+The prepared graphical drivers above (`test_graphics.py`, `test_qt.py` and
+`test_shortcuts.py`) require Shell UID 2000 and an awake, unlocked phone.
+That requirement does not apply to `test_device.py --executor app`. These
+checks use the configured MCP connection without switching identity,
+installing an APK or starting Desktop. The graphical drivers use a private
+virtual display and clean up their own sessions.
 Results retain exact device/build identities, commands, failures and known limits.
-Prepared shell-owned test stores remain at the recorded path for inspection.
+A successful run removes its temporary Shell workspace, including the imported
+test store. If completion or cleanup is uncertain, consult the result's
+`workspaceRetained` and `directory` fields before touching it.
 
 `test_graphical_session.py --helper APK_BUILD/libmagicdesk_guest_files.so --store STORE`
 checks the packaged session launcher without a viewer or Desktop. Repeat `--store`

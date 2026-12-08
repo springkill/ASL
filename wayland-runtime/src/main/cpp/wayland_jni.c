@@ -3,6 +3,7 @@
 #include "frame_fd.h"
 #include <android/hardware_buffer_jni.h>
 #include "android_keycodes.h"
+#include "hosted_jni_methods.h"
 #include "anonymous_buffer.h"
 #include <jni.h>
 #include <stdint.h>
@@ -31,27 +32,8 @@ struct Bridge {
     jobject owner;
     jmethodID window, window_gesture, shell, geometry, toplevel_action, frame, wanted, can_render, error, text_input, cursor, pointer_capture;
     jmethodID content_offer, content_request, content_reply, drag_event;
-    jmethodID clock_frame;
-    bool frame_posted;
+    jmethodID request_frame;
 };
-
-#ifdef __ANDROID__
-#include <android/choreographer.h>
-/* The display clock uses the looper's native Choreographer. Its callbacks do not
- * pass through the framework's Java Choreographer.doFrame, whose vendor hooks may
- * require libraries that only zygote-started processes have loaded. AChoreographer
- * cannot cancel a posted callback, so a callback validates the live bridge. */
-static struct Bridge *clock_bridge;
-
-static void clock_tick(int64_t time_ns, void *data) {
-    struct Bridge *bridge = data;
-    if (bridge != clock_bridge) return;
-    bridge->frame_posted = false;
-    JNIEnv *env = bridge->env;
-    if (!(*env)->ExceptionCheck(env))
-        (*env)->CallVoidMethod(env, bridge->owner, bridge->clock_frame, (jlong)time_ns);
-}
-#endif
 
 static void content_offer(void *context, int channel, uint64_t id, MdwOutput *output, const char *types) {
     struct Bridge *b = context;
@@ -125,12 +107,17 @@ static jbyteArray bytes(JNIEnv *env, const char *value) {
     size_t length = value ? strlen(value) : 0;
     jbyteArray result = (*env)->NewByteArray(env, length);
     if (result && length) (*env)->SetByteArrayRegion(env, result, 0, length, (const jbyte *)value);
+    if (result && (*env)->ExceptionCheck(env)) {
+        (*env)->DeleteLocalRef(env, result);
+        return NULL;
+    }
     return result;
 }
 
 static void window_event(void *context, uint64_t id, const MdwWindow *window) {
     struct Bridge *bridge = context;
     JNIEnv *env = bridge->env;
+    if ((*env)->ExceptionCheck(env)) return;
     jbyteArray title = bytes(env, window ? window->title : NULL);
     if (!title) return;
     jbyteArray app_id = bytes(env, window ? window->app_id : NULL);
@@ -302,26 +289,9 @@ static bool can_render(void *context, MdwOutput *output) {
 }
 
 static void request_frame(void *context) {
-#ifdef __ANDROID__
     struct Bridge *bridge = context;
-    if (bridge->frame_posted) return;
-    AChoreographer *choreographer = AChoreographer_getInstance();
-    if (!choreographer) return;
-    bridge->frame_posted = true;
-    AChoreographer_postFrameCallback64(choreographer, clock_tick, bridge);
-#else
-    (void)context;
-#endif
-}
-
-/* Whether this thread has a display clock; without one the server keeps its independent clock. */
-JNIEXPORT jboolean JNICALL JNI(nativeHasFrameClock)(JNIEnv *env, jclass type) {
-    (void)env; (void)type;
-#ifdef __ANDROID__
-    return AChoreographer_getInstance() != NULL;
-#else
-    return JNI_FALSE;
-#endif
+    if (!(*bridge->env)->ExceptionCheck(bridge->env))
+        (*bridge->env)->CallVoidMethod(bridge->env, bridge->owner, bridge->request_frame);
 }
 
 JNIEXPORT void JNICALL JNI(nativeFrame)(JNIEnv *env, jclass type, jlong handle, jlong time_ns) {
@@ -330,33 +300,33 @@ JNIEXPORT void JNICALL JNI(nativeFrame)(JNIEnv *env, jclass type, jlong handle, 
     mdw_server_frame(bridge->server, time_ns);
 }
 
-JNIEXPORT jlong JNICALL JNI(nativeStart)(JNIEnv *env, jobject owner, jint width, jint height, jdouble scale,
-        jboolean software_only, jint import_driver) {
+JNIEXPORT jlong JNICALL JNI(nativeStart)(JNIEnv *env, jobject owner, jint width, jint height, jdouble scale, jboolean software_only) {
     struct Bridge *bridge = calloc(1, sizeof(*bridge));
     if (!bridge) return 0;
     bridge->env = env;
     bridge->owner = (*env)->NewGlobalRef(env, owner);
     if (!bridge->owner) { free(bridge); return 0; }
-    jclass type = (*env)->GetObjectClass(env, owner);
-    bridge->window = (*env)->GetMethodID(env, type, "onWindow", "(JJ[B[BZIIIIIIJZJZJZZ)V");
-    if (!(*env)->ExceptionCheck(env)) bridge->window_gesture = (*env)->GetMethodID(env, type, "onWindowGesture", "(JI)V");
-    if (!(*env)->ExceptionCheck(env)) bridge->shell = (*env)->GetMethodID(env, type, "onShell", "(J[BZZIIIJJIIIIIZ)V");
-    if (!(*env)->ExceptionCheck(env)) bridge->geometry = (*env)->GetMethodID(env, type, "onGeometry", "(JJZIIIIZ[IZ)V");
-    if (!(*env)->ExceptionCheck(env)) bridge->toplevel_action = (*env)->GetMethodID(env, type, "onToplevelAction", "(JI)V");
-    if (!(*env)->ExceptionCheck(env)) bridge->frame = (*env)->GetMethodID(env, type, "onFrame", "(JLandroid/hardware/HardwareBuffer;IIII)V");
-    if (!(*env)->ExceptionCheck(env)) bridge->wanted = (*env)->GetMethodID(env, type, "frameWanted", "(J)Z");
-    if (!(*env)->ExceptionCheck(env)) bridge->can_render = (*env)->GetMethodID(env, type, "canRender", "(J)Z");
-    if (!(*env)->ExceptionCheck(env)) bridge->clock_frame = (*env)->GetMethodID(env, type, "onClockFrame", "(J)V");
-    if (!(*env)->ExceptionCheck(env)) bridge->error = (*env)->GetMethodID(env, type, "onError", "(Ljava/lang/String;)V");
-    if (!(*env)->ExceptionCheck(env)) bridge->text_input = (*env)->GetMethodID(env, type, "onTextInput", "(JJJ[BIIIIZFFFFZ)V");
-    if (!(*env)->ExceptionCheck(env)) bridge->cursor = (*env)->GetMethodID(env, type, "onCursor", "(J[IIIIIZ)V");
-    if (!(*env)->ExceptionCheck(env)) bridge->pointer_capture = (*env)->GetMethodID(env, type, "onPointerCapture", "(JJ)V");
-    if (!(*env)->ExceptionCheck(env)) bridge->content_offer = (*env)->GetMethodID(env, type, "onContentOffer", "(IJJLjava/lang/String;)V");
-    if (!(*env)->ExceptionCheck(env)) bridge->content_request = (*env)->GetMethodID(env, type, "onContentRequest", "(IJJLjava/lang/String;)V");
-    if (!(*env)->ExceptionCheck(env)) bridge->content_reply = (*env)->GetMethodID(env, type, "onContentReply", "(JI)V");
-    if (!(*env)->ExceptionCheck(env)) bridge->drag_event = (*env)->GetMethodID(env, type, "onDragEvent", "(JJZZ)V");
-    (*env)->DeleteLocalRef(env, type);
-    if (!(*env)->ExceptionCheck(env)) bridge->server = mdw_server_create_import(software_only, import_driver);
+    const HostedJniMethod methods[] = {
+        {"onWindow", "(JJ[B[BZIIIIIIJZJZJZZ)V", &bridge->window},
+        {"onWindowGesture", "(JI)V", &bridge->window_gesture},
+        {"onShell", "(J[BZZIIIJJIIIIIZ)V", &bridge->shell},
+        {"onGeometry", "(JJZIIIIZ[IZ)V", &bridge->geometry},
+        {"onToplevelAction", "(JI)V", &bridge->toplevel_action},
+        {"onFrame", "(JLandroid/hardware/HardwareBuffer;IIII)V", &bridge->frame},
+        {"frameWanted", "(J)Z", &bridge->wanted},
+        {"canRender", "(J)Z", &bridge->can_render},
+        {"requestFrame", "()V", &bridge->request_frame},
+        {"onError", "(Ljava/lang/String;)V", &bridge->error},
+        {"onTextInput", "(JJJ[BIIIIZFFFFZ)V", &bridge->text_input},
+        {"onCursor", "(J[IIIIIZ)V", &bridge->cursor},
+        {"onPointerCapture", "(JJ)V", &bridge->pointer_capture},
+        {"onContentOffer", "(IJJLjava/lang/String;)V", &bridge->content_offer},
+        {"onContentRequest", "(IJJLjava/lang/String;)V", &bridge->content_request},
+        {"onContentReply", "(JI)V", &bridge->content_reply},
+        {"onDragEvent", "(JJZZ)V", &bridge->drag_event},
+    };
+    if (hosted_jni_bind(env, owner, methods, sizeof(methods) / sizeof(methods[0])))
+        bridge->server = mdw_server_create(software_only);
     if (bridge->server && !mdw_server_initial_output(bridge->server, width, height, scale)) {
         mdw_server_destroy(bridge->server);
         bridge->server = NULL;
@@ -376,19 +346,9 @@ JNIEXPORT jlong JNICALL JNI(nativeStart)(JNIEnv *env, jobject owner, jint width,
     return (jlong)(intptr_t)bridge;
 }
 
-JNIEXPORT void JNICALL JNI(nativeSetRefresh)(JNIEnv *env, jclass type, jlong handle, jint refresh_mhz) {
-    (void)env; (void)type;
-    struct Bridge *bridge = (void *)(intptr_t)handle;
-    mdw_server_set_refresh(bridge->server, refresh_mhz);
-}
-
 JNIEXPORT void JNICALL JNI(nativeUseFrameClock)(JNIEnv *env, jclass type, jlong handle, jboolean enabled) {
     (void)env; (void)type;
     struct Bridge *bridge = (void *)(intptr_t)handle;
-#ifdef __ANDROID__
-    clock_bridge = enabled ? bridge : NULL;
-    bridge->frame_posted = false;
-#endif
     mdw_server_set_frame_clock(bridge->server, enabled ? request_frame : NULL, bridge);
 }
 
@@ -501,9 +461,6 @@ JNIEXPORT jstring JNICALL JNI(nativeRendererDescription)(JNIEnv *env, jclass typ
 JNIEXPORT void JNICALL JNI(nativeStop)(JNIEnv *env, jclass type, jlong handle) {
     (void)type;
     struct Bridge *bridge = (void *)(intptr_t)handle;
-#ifdef __ANDROID__
-    if (clock_bridge == bridge) clock_bridge = NULL;
-#endif
     mdw_server_set_events(bridge->server, NULL);
     mdw_server_destroy(bridge->server);
     (*env)->DeleteGlobalRef(env, bridge->owner);

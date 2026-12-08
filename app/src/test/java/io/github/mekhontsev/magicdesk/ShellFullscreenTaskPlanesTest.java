@@ -117,6 +117,21 @@ public final class ShellFullscreenTaskPlanesTest {
                     check(tasks.containsKey(taskId), "task " + taskId + " is gone");
                     return "task" + taskId;
                 }
+                /** One preparation phase's read of the display's tasks. */
+                static class DisplayTasks {
+                    final Object service;
+                    final int displayId;
+                    List<Integer> all;
+                    DisplayTasks(Object service, int displayId) {
+                        this.service = service;
+                        this.displayId = displayId;
+                    }
+                    List<Integer> all() {
+                        if (all == null) all = getTasks(service, displayId);
+                        return all;
+                    }
+                    Object token(int id) { return requireTaskToken(service, displayId, id); }
+                }
             }
             """;
 
@@ -165,7 +180,9 @@ public final class ShellFullscreenTaskPlanesTest {
                     f.mPlaneOrder.addAll(List.of(10, 20));
                     // HOME is task 99, and window 30 is the only window on the desktop.
                     HiddenTaskApi.tasks.put(99, 1);
-                    f.focusDesktopHost(new Object(), 4, 99, new int[] {30, 20, 99});
+                    final Object service = new Object();
+                    f.focusDesktopHost(service, 4, 99, new int[] {30, 20, 99},
+                            new HiddenTaskApi.DisplayTasks(service, 4));
                     check(API.calls.equals(List.of(
                                     "20:false", "top:task20", "bottom:20",
                                     "10:false", "top:task10", "bottom:10",
@@ -177,6 +194,47 @@ public final class ShellFullscreenTaskPlanesTest {
                 """ + RuntimeSourceFixture.methods("ShellFullscreenTaskPlanes",
                         "focusDesktopHost", "withdrawPlaneFocus", "residentTokens",
                         "planeBottomReorderOrder", "toIntArray"));
+    }
+
+    @Test
+    public void teardownRemovesOnlyIdentifiedAnchorsNoLongerNeededByTheirPlane() throws Exception {
+        RuntimeSourceFixture.verify("""
+                static final String TAG = "test";
+                record TaskDisplayAreaHandle(int featureId, boolean isClosed) {}
+                record Task(int id, int feature, boolean anchor) {}
+                static class FrameworkUserApi { static int processUserId() { return 10; } }
+                static class HiddenTaskApi {
+                    static List<Task> running = List.of(), recents = List.of();
+                    static int recentReads;
+                    static List<Task> getAllTasks(Object service) throws ReflectiveOperationException { return running; }
+                    static List<Task> getRecentTasksIncludingExcluded(Object service, int user) {
+                        check(user == 10, "wrong Recents profile"); recentReads++; return recents;
+                    }
+                    static int getTaskUserId(Object task) { return ((Task)task).id == 8 ? 0 : 10; }
+                    static int getTaskId(Object task) { return ((Task)task).id; }
+                    static int getTaskDisplayAreaFeatureId(Object task) { return ((Task)task).feature; }
+                    static boolean getTaskComponent(Object task) { return ((Task)task).anchor; }
+                }
+                static class TaskAreaBackstopActivity { static boolean isBackstopComponent(boolean value) { return value; } }
+                static class Log { static void w(String tag,String text,Exception... error) {} }
+                static class TaskControlCommand {
+                    static List<Integer> removed = new ArrayList<>();
+                    static boolean removeTask(Object service,int id) throws ReflectiveOperationException { return removed.add(id); }
+                }
+                public static void verify() {
+                    Map<TaskDisplayAreaHandle,Integer> owned = new LinkedHashMap<>();
+                    for (int id=1; id<=7; id++) owned.put(new TaskDisplayAreaHandle(100+id,id<=3),id);
+                    owned.put(new TaskDisplayAreaHandle(108,true),8);
+                    HiddenTaskApi.running = List.of(new Task(2,102,false),new Task(4,104,true),
+                            new Task(5,1,true),new Task(7,-1,true));
+                    HiddenTaskApi.recents = List.of(new Task(1,101,true),new Task(2,102,true),
+                            new Task(3,103,false),new Task(4,104,true),new Task(6,106,true),new Task(8,108,true));
+                    removeRetiredAnchors(new Object(),owned);
+                    check(TaskControlCommand.removed.equals(List.of(5,1)), "wrong tasks removed: "+TaskControlCommand.removed);
+                    removeRetiredAnchors(new Object(),Map.of(new TaskDisplayAreaHandle(104,false),4));
+                    check(HiddenTaskApi.recentReads==1,"read Recents unnecessarily");
+                }
+                """ + RuntimeSourceFixture.methods("ShellFullscreenTaskPlanes","removeRetiredAnchors","removeMatchingAnchor"));
     }
 
     @Test

@@ -9,6 +9,7 @@ device checks.
 - [Install](#install)
 - [Open Tools](#open-tools)
 - [Open The Android Shell Console](#open-the-android-shell-console)
+- [User and Shell console commands](#user-and-shell-console-commands)
 - [Open Linux Applications](#open-linux-applications)
 - [Install Linux With Shroot](#install-linux-with-shroot)
 - [Choose Or Create A Display](#choose-or-create-a-display)
@@ -152,17 +153,43 @@ service. If **Shell** is missing, complete the [privileged-service setup](#insta
 Shell remains named **Shell** when its actual access is root; Control Panel shows
 that access separately. You do not need to start MagicDesk Desktop.
 
-Choose **User** or **Shell** for `shroot` commands and the Linux installer, not
-**Termux Console** or **Shroot environments**. Those choices open shells in
-Termux or an installed Linux environment instead. The selected executor is saved
-for new consoles; existing sessions and saved launchers keep their own selection.
+Choose the host that should own the installation. **User** and **Shell** include
+Shroot. **Termux Console** uses Termux's own library and needs Shroot installed
+in Termux. The same installer and native commands work in all three. **Shroot
+environments** opens an already installed guest, not its host console.
+Existing sessions and saved launchers keep their selected executor.
 
 Commands marked as running **inside Linux** belong in a terminal in that
 environment, opened through **Shroot environments** or `shroot login NAME`.
 After `shroot login`, enter `exit` to return to the outer MagicDesk Console
 before running further environment-management commands.
 
+#### User And Shell Console Commands
+
+Both host consoles include the same MagicDesk tools. Choosing **Shell** changes
+the Android identity and what it can access, not which tools the APK supplies.
+
+| Command | What it does |
+| --- | --- |
+| `sh`, `mksh` | Run a shell or shell script with MagicDesk's bundled mksh. |
+| `curl` | Make HTTP and HTTPS requests. Run `curl -V` to see the features in this build. [Examples and certificates](automation.md#http-requests) |
+| `shroot` | Manage Linux environments or enter one with `shroot login NAME`. Run `shroot --help` for its commands. |
+| `magicdesk` | Control the app. Use `magicdesk --help` for app commands and `magicdesk linux --help` for Android-specific Linux integration. [CLI reference](automation.md#application-commands) |
+| `magicdesk-connect` | Run a program with temporary access to the MagicDesk command interface. Used by PRoot launchers; not needed to run `magicdesk` in this console. [Details](automation.md#linux-command-access) |
+
+**Android** supplies tools such as `ls`, `id` and `toybox`. Run `toybox` to
+list its commands on this device, or `command -v NAME` to check what the
+current shell would run.
+
+**ShrootKit** is a separate [download](#install-linux-with-shroot): run
+`sh ~/shrootkit` in the host console. Its `shrootkit-init` command runs
+**inside the installed Linux environment** to [boot system services](shroot.md#systemd-openrc-and-runit).
+Termux sessions and Linux guests use their own tools, including their own `curl` if installed.
+
 ## Open Linux Applications
+
+For a distribution installed with MagicDesk, see [Launch installed Linux](#launch-installed-linux).
+The following setup is for applications installed in Termux.
 
 Enable external commands in Termux's `~/.termux/termux.properties` with
 `allow-external-apps=true`, reload its settings, and grant MagicDesk the requested
@@ -216,35 +243,26 @@ Shroot runs ARM64 Linux distributions and OCI images through MagicDesk's
 User or Shell executor. It needs neither Termux nor Android root; User also
 needs no Shizuku or Shevery. Its kernel
 requirements are checked when launched; unsupported kernels do not disable
-MagicDesk's other tools. Shroot is experimental and not a security sandbox:
-install only trusted images and programs.
+MagicDesk's other tools. Use trusted images: environments under the same Android
+UID do not isolate mutually untrusted programs. To give a distribution its own
+Android UID, install it as a [Linux Capsule](linux-applications.md).
 
-The simplest route is **Install Linux** in the control panel (also under
-**Terminal sessions > New session > Shroot environments**). It walks through the
-executor, distribution, desktop and settings, then runs the installer recipe
-bundled with this APK in the background. Its progress page lists completed
-stages and the full log; closing the window does not stop the installation
-while MagicDesk runs. **Retry** continues a retained environment with
-`--resume`; an existing name offers to continue that environment instead of
-replacing it.
-
-To use the terminal instead, open [MagicDesk Console](#open-the-android-shell-console),
-select **User** or **Shell**, then run:
+Open [MagicDesk Console](#open-the-android-shell-console), select **User** or
+**Shell**, then run:
 
 ```sh
-magicdesk download https://raw.githubusercontent.com/mekhontsev/magicdesk/main/scripts/install_linux.sh ~/install_linux.sh
-sh ~/install_linux.sh
+curl -fL --proto '=https' -o ~/shrootkit https://github.com/mekhontsev/shrootkit/releases/latest/download/shrootkit &&
+    sh ~/shrootkit
 ```
 
-The URL is the maintained installer on `main`. Repeating the download replaces
-the script only after a successful transfer, without changing installed Linux
-environments. User uses MagicDesk's private app data directory as `~`.
+The URL is the latest [ShrootKit release](https://github.com/mekhontsev/shrootkit/releases).
+Downloading the script does not
+change installed Linux environments. User uses MagicDesk's private app data directory as `~`.
 Shell UID 2000 uses `/data/local/tmp/magicdesk/`; Shell with UID 0 uses
 `/data/local/tmp/magicdesk/root`. Linux installations live in `~/linux`.
 Run resume and management commands with the same executor as the installation.
 Download before executing so the script can read your answers from the terminal; do not pipe it into `sh`.
-For unreleased installer changes, use `develop` with the development APK.
-To match a specific APK, use its release tag instead of the branch name.
+For reproducible installs, use an installer from a numbered ShrootKit release.
 
 Choose a distribution, environment name, GUI profile, graphics driver,
 compiler job count, language and optional user. Installation and
@@ -267,7 +285,7 @@ requirements and the `steamos` guest account.
 To refresh the recipe after an APK update or finish an interrupted install,
 download the matching installer again. In the original executor, use
 `shroot list` to find the environment name, then run
-`sh ~/install_linux.sh --name NAME --resume`, replacing `NAME` with that name.
+`sh ~/shrootkit --name NAME --resume`, replacing `NAME` with that name.
 This updates the guest helpers and reruns package setup without importing
 the rootfs again. See [resume options](shroot.md#resume-an-interrupted-installation).
 Avoid replacing the APK while the installer is running: its console PTY will end.
@@ -292,10 +310,9 @@ Choose one of these entries to run an individual application.
 
 For a whole Linux desktop in one viewer, open **Xfce Desktop** with the `xfce`
 profile, **Weston Desktop** with `weston`, or **Plasma Desktop** with `plasma`
-on Debian, NixOS, SteamOS or Ubuntu 26.04, as **Plasma Desktop (x11)** or
-**Plasma Desktop (wayland)**. Fedora's `gnome` profile adds
-**GNOME Shell (development kit)**; it remains experimental and needs a working
-Linux system bus. The `apps` profile does not install a whole desktop, and `none`
+on Debian, Ubuntu 26.04, SteamOS or NixOS. Fedora and Ubuntu 26.04 also offer
+**GNOME Shell (development kit)**. Long-press its entry, open **Launch options**
+and enable **Start system services** for the Linux system bus. The `apps` profile does not install a whole desktop, and `none`
 installs console tools only. See the [profile limits](shroot.md#linux-installer).
 
 For a login shell, choose **Terminal sessions > New session > Shroot environments**,
@@ -312,7 +329,7 @@ distribution name. For an optional account created during installation, append
 `--user USER` to the login command.
 
 To add a desktop to an existing environment, explicitly resume package setup,
-for example `sh ~/install_linux.sh --name debian --resume --gui xfce`, then refresh
+for example `sh ~/shrootkit --name debian --resume --gui xfce`, then refresh
 Start again. Existing environment names are never silently replaced;
 `--resume` without `--gui` preserves the installed GUI configuration.
 
@@ -420,8 +437,10 @@ not restart them.
 Only managed Desktop needs this preparation:
 
 1. On Android 15+, open **Settings > Device setup**.
-2. Complete the required freeform/resizable setup and any applicable platform
-   checks.
+2. Under **Window setup**, choose **Use current settings** to try the desktop
+   without changing Android's window settings, including those on the phone.
+   If the firmware cannot open the windows you need, you can return here and
+   explicitly **Enable Android window overrides**. These affect all displays.
 3. Reboot only if setup requests it; cached framework configuration may require
    that step. MagicDesk never reboots automatically.
 4. Restart Shizuku as needed and reopen MagicDesk.
@@ -450,10 +469,12 @@ the phone Desktop starts. **Close desktop** in the Start power menu still return
 to the Control Panel. If the privileged service is not ready within 10 seconds,
 the Control Panel opens instead; incomplete setup opens Device setup.
 
-MagicDesk temporarily acquires Android's HOME role for the first Desktop and
-retains it until the last one closes. Without a phone Desktop, phone Start
-defaults to independent fullscreen launches. With a phone Desktop, HOME reveals
-its taskbar without replacing the foreground application. Each Start's Recent
+**Settings > Desktop > Try to become the Home app** controls whether Desktop
+requests a temporary HOME role. If MagicDesk acquires it, it retains it until
+the last Desktop closes. On a phone Desktop with that role, HOME reveals the taskbar without
+replacing the foreground application. A Desktop can also run without the role;
+HOME then stays with the phone's launcher. Without a phone Desktop, MagicDesk's
+phone Start defaults to independent fullscreen launches. Each Start's Recent
 history follows its selected destination and launch mode; Running applications
 lists live tasks when access is available.
 Start on each display is independent.
@@ -530,7 +551,9 @@ Desktop does not restart the app or apply those startup choices.
 
 Unexpected display loss runs the same session cleanup. After process loss,
 startup recovery relinquishes stale MagicDesk HOME ownership before waiting
-for the privileged service. MagicDesk is not offered as an inactive HOME choice.
+for the privileged service. Inactive Desktop hosts are not offered as launchers.
+The regular MagicDesk launcher remains eligible if you enabled **Settings >
+Android system > List MagicDesk as a Home app**; Android keeps your selection.
 When there was no explicit HOME holder at session start, Android may show its
 launcher chooser again; MagicDesk does not choose a replacement on the user's behalf.
 

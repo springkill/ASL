@@ -871,28 +871,35 @@ final class ShellWindowFrames implements AutoCloseable {
      */
     private boolean isBehindHome(final int displayId, final int rootTaskId)
             throws ReflectiveOperationException {
-        return behindHome(FrameworkTaskSnapshotSource.readRoots(mService, displayId), rootTaskId);
+        final List<FrameworkTaskSnapshotSource.RootEntry> entries =
+                FrameworkTaskSnapshotSource.readRoots(mService, displayId);
+        final List<RootOrder> roots = new ArrayList<>(entries.size());
+        for (final FrameworkTaskSnapshotSource.RootEntry entry : entries) {
+            roots.add(new RootOrder(entry.taskId(), entry.areaId(),
+                    HiddenTaskApi.getTaskActivityType(entry.task())
+                            == FrameworkTaskSnapshot.ACTIVITY_TYPE_HOME));
+        }
+        return behindHome(roots, rootTaskId);
     }
 
+    /** A root in top-to-bottom order: its task area, and whether it is a HOME root. */
+    record RootOrder(int taskId, int areaId, boolean home) { }
+
     /** {@link #isBehindHome(int, int)} in a root order from top to bottom. */
-    static boolean behindHome(final List<FrameworkTaskSnapshot> roots, final int rootTaskId) {
+    static boolean behindHome(final List<RootOrder> roots, final int rootTaskId) {
         int area = 0;
         boolean found = false;
-        for (final FrameworkTaskSnapshot root : roots) {
-            if (root != null && root.taskId == rootTaskId) {
-                area = root.displayAreaFeatureId;
+        for (final RootOrder root : roots) {
+            if (root.taskId() == rootTaskId) {
+                area = root.areaId();
                 found = true;
                 break;
             }
         }
         if (!found) return false;
-        for (final FrameworkTaskSnapshot root : roots) {
-            if (root == null) continue;
-            if (root.taskId == rootTaskId) return false;
-            if (root.displayAreaFeatureId == area
-                    && root.activityType == FrameworkTaskSnapshot.ACTIVITY_TYPE_HOME) {
-                return true;
-            }
+        for (final RootOrder root : roots) {
+            if (root.taskId() == rootTaskId) return false;
+            if (root.areaId() == area && root.home()) return true;
         }
         return false;
     }

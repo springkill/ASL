@@ -1,5 +1,7 @@
 package io.github.mekhontsev.magicdesk;
 
+import static io.github.mekhontsev.magicdesk.DesktopLayoutStore.fileItemId;
+
 import android.appwidget.AppWidgetHostView;
 import android.content.ClipData;
 import android.content.Intent;
@@ -25,7 +27,6 @@ import java.util.concurrent.Executors;
 
 final class DesktopWorkspaceController {
     private static final String TAG = "MagicDeskWorkspace";
-    private static final String FILE_PREFIX = "file:";
 
     private final DesktopShellActivity mActivity;
     private final DesktopUiFactory mUi;
@@ -117,17 +118,13 @@ final class DesktopWorkspaceController {
     }
 
     void stop() {
-        mFolder.stop();
-        mWidgets.stop();
+        ResourceCleanup.run(mFolder::stop, mWidgets::stop);
     }
 
     void release() {
-        mContentRequests.close();
-        mOpenWith.close();
-        mContentWorker.shutdownNow();
-        mFolder.release();
-        mWidgets.release();
         mGrid = null;
+        ResourceCleanup.run(mContentRequests::close, mOpenWith::close, mContentWorker::shutdownNow,
+                mFolder::release, mWidgets::release);
     }
 
     boolean handleActivityResult(
@@ -138,6 +135,12 @@ final class DesktopWorkspaceController {
                 requestCode, resultCode, data);
     }
 
+    private long mRenderedPlacementRevision;
+
+    void refreshPublishedPlacements(long revision) {
+        if (mRenderedPlacementRevision != revision) render(mApps);
+    }
+
     void render(final List<AppItem> apps) {
         mApps = apps == null ? new ArrayList<>() : new ArrayList<>(apps);
         if (mGrid == null
@@ -145,8 +148,8 @@ final class DesktopWorkspaceController {
                 || mGrid.getRowCount() <= 0) {
             return;
         }
-        final Map<String, GlobalDesktopPlacement> storedPlacements =
-                DesktopLayoutStore.snapshot();
+        mRenderedPlacementRevision = DesktopStateStore.publication().placements();
+        final Map<String, GlobalDesktopPlacement> storedPlacements = DesktopLayoutStore.snapshot();
         final List<Entry> entries = collectEntries(storedPlacements);
         final List<DesktopPlacementEngine.Request> requests =
                 new ArrayList<>();
@@ -266,10 +269,9 @@ final class DesktopWorkspaceController {
             final DesktopApplicationShortcut shortcut =
                     file.applicationShortcut();
             if (shortcut != null
-                    && (shortcut.application == null
-                            || app.identity.equals(shortcut.application))
                     && app.launchTarget.equals(shortcut.launchTarget)
-                    && shortcut.defaultLaunch) {
+                    && shortcut.defaultLaunch
+                    && app.identity.equals(shortcut.androidRecipient(mActivity.appProfile()))) {
                 return file;
             }
         }
@@ -308,7 +310,7 @@ final class DesktopWorkspaceController {
             final String label) {
         final String itemId = fileItemId(file.relativePath);
         mFolder.delete(file, () -> {
-            DesktopLayoutStore.remove(itemId);
+            layoutSaved(DesktopLayoutStore.remove(itemId));
         });
     }
 
@@ -339,20 +341,20 @@ final class DesktopWorkspaceController {
     }
 
     void removeWidget(final int appWidgetId) {
-        if (!mWidgets.owns(appWidgetId)) return;
+        if (!mWidgets.remove(appWidgetId)) return;
         final String itemId = widgetItemId(appWidgetId);
-        DesktopLayoutStore.remove(itemId);
-        mWidgets.remove(appWidgetId);
+        layoutSaved(DesktopLayoutStore.remove(itemId));
     }
 
     void resizeWidget(
             final int appWidgetId,
             final int columnDelta,
             final int rowDelta) {
-        if (!mWidgets.owns(appWidgetId)) return;
         if (mGrid == null) {
             return;
         }
+        final var provider = mWidgets.ownedProvider(appWidgetId);
+        if (provider == null) return;
         final String itemId = widgetItemId(appWidgetId);
         final Map<String, GlobalDesktopPlacement> storedPlacements =
                 DesktopLayoutStore.snapshot();
@@ -367,37 +369,12 @@ final class DesktopWorkspaceController {
         }
         final int columns = mGrid.getColumnCount();
         final int rows = mGrid.getRowCount();
-        int minimumColumns = 1;
-        int minimumRows = 1;
-        int maximumColumns = columns;
-        int maximumRows = rows;
-        for (final DesktopWidgetController.WidgetEntry widget
-                : mWidgets.widgets()) {
-            if (widget.appWidgetId != appWidgetId) {
-                continue;
-            }
-            minimumColumns = Math.min(columns, initialSpan(
-                    widget.info.minResizeWidth,
-                    mGrid.getCellWidth()));
-            minimumRows = Math.min(rows, initialSpan(
-                    widget.info.minResizeHeight,
-                    mGrid.getCellHeight()));
-            if (widget.info.maxResizeWidth > 0) {
-                maximumColumns = Math.min(
-                        columns,
-                        initialSpan(
-                                widget.info.maxResizeWidth,
-                                mGrid.getCellWidth()));
-            }
-            if (widget.info.maxResizeHeight > 0) {
-                maximumRows = Math.min(
-                        rows,
-                        initialSpan(
-                                widget.info.maxResizeHeight,
-                                mGrid.getCellHeight()));
-            }
-            break;
-        }
+        final int minimumColumns = Math.min(columns, initialSpan(provider.minResizeWidth, mGrid.getCellWidth()));
+        final int minimumRows = Math.min(rows, initialSpan(provider.minResizeHeight, mGrid.getCellHeight()));
+        final int maximumColumns = provider.maxResizeWidth <= 0 ? columns
+                : Math.min(columns, initialSpan(provider.maxResizeWidth, mGrid.getCellWidth()));
+        final int maximumRows = provider.maxResizeHeight <= 0 ? rows
+                : Math.min(rows, initialSpan(provider.maxResizeHeight, mGrid.getCellHeight()));
         final DesktopPlacement resized = placement.withSpan(
                 Math.max(minimumColumns, Math.min(
                         maximumColumns,
@@ -407,8 +384,7 @@ final class DesktopWorkspaceController {
                         placement.rowSpan + rowDelta)));
         final GlobalDesktopPlacement global =
                 GlobalDesktopPlacement.from(resized, columns, rows);
-        DesktopLayoutStore.update(
-                placements -> placements.put(itemId, global));
+        if (!savePlacement(itemId, global)) return;
         render(mApps);
     }
 
@@ -737,8 +713,8 @@ final class DesktopWorkspaceController {
 
     private void openDirectory(final String relativePath) {
         final String path = relativePath == null || relativePath.length() == 0
-                ? ShellDesktopDirectory.ABSOLUTE_PATH
-                : ShellDesktopDirectory.ABSOLUTE_PATH + "/" + relativePath;
+                ? ProfileSharedStorage.app().desktop
+                : ProfileSharedStorage.app().desktop + "/" + relativePath;
         openBuiltInWindow(
                 FileManagerActivity.createIntent(mActivity, path),
                 BuiltInDesktopAppCatalog.filesTarget(),
@@ -749,7 +725,8 @@ final class DesktopWorkspaceController {
     private void openFolderShortcut(
             final DesktopFolderShortcut shortcut) {
         if (!shortcut.available) {
-            mActivity.setFailureStatus(mActivity.getString(R.string.desktop_shortcut_unavailable));
+            mActivity.setFailureStatus(R.string.desktop_shortcut_unavailable);
+            return;
         }
         openBuiltInWindow(
                 FileManagerActivity.createIntent(
@@ -809,7 +786,7 @@ final class DesktopWorkspaceController {
         }
         mFolder.rename(file, newName, renamed -> {
             final String newItemId = fileItemId(renamed.relativePath);
-            DesktopLayoutStore.rename(previousItemId, newItemId);
+            layoutSaved(DesktopLayoutStore.rename(previousItemId, newItemId));
         });
     }
 
@@ -820,8 +797,19 @@ final class DesktopWorkspaceController {
             mItemActivation.reset();
         }
         mFolder.delete(file, () -> {
-            DesktopLayoutStore.remove(itemId);
+            layoutSaved(DesktopLayoutStore.remove(itemId));
         });
+    }
+
+    /** A completed file operation reports only a layout that could not be saved. */
+    private void layoutSaved(boolean saved) {
+        if (!saved) mActivity.setFailureStatus(R.string.settings_save_failed);
+    }
+
+    private boolean savePlacement(String id, GlobalDesktopPlacement placement) {
+        if (DesktopLayoutStore.put(id, placement)) return true;
+        mActivity.setFailureStatus(R.string.settings_save_failed);
+        return false;
     }
 
     void resetDisplayProfile() {
@@ -847,16 +835,10 @@ final class DesktopWorkspaceController {
         for (final DesktopFile file : mFiles) {
             final DesktopApplicationShortcut shortcut =
                     file.applicationShortcut();
-            final AppItem app = shortcut == null
-                    || shortcut.launchTarget == null
-                    || (shortcut.application != null && shortcut.application.profileSerialNumber
-                            != mActivity.appProfile().serialNumber)
+            final AppIdentity application = shortcut == null ? null : shortcut.androidRecipient(mActivity.appProfile());
+            final AppItem app = application == null || application.profileSerialNumber != mActivity.appProfile().serialNumber
                     ? null
-                    : mActivity.findOrLoadApp(
-                            mApps, shortcut.application == null
-                                    ? mActivity.appProfile().application(shortcut.launchTarget.packageName)
-                                    : shortcut.application,
-                            shortcut.launchTarget);
+                    : mActivity.findOrLoadApp(mApps, application, shortcut.launchTarget);
             entries.add(app == null
                     ? Entry.file(fileItemId(file.relativePath), file)
                     : Entry.app(
@@ -920,13 +902,9 @@ final class DesktopWorkspaceController {
             mActivity.registerDraggableFileContextTarget(view, entry.file);
             enableDrag(view, entry.itemId, entry.file, true);
         } else {
-            final AppWidgetHostView widgetView =
-                    mWidgets.createView(entry.widget);
-            mWidgets.updateSize(
-                    widgetView,
-                    placement,
-                    mGrid.getCellWidth(),
-                    mGrid.getCellHeight());
+            final AppWidgetHostView widgetView = mWidgets.createView(
+                    entry.widget, placement, mGrid.getCellWidth(), mGrid.getCellHeight());
+            if (widgetView == null) return;
             final FrameLayout frame = new DesktopWidgetContainer(mActivity);
             frame.addView(widgetView, new FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT,
@@ -1060,7 +1038,7 @@ final class DesktopWorkspaceController {
                     final DragAndDropPermissions permissions =
                             mActivity.requestDragAndDropPermissions(event);
                     deliverDroppedContent(
-                            shortcut.launchTarget, content, permissions);
+                            shortcut.androidRecipient(mActivity.appProfile()), content, permissions);
                     return true;
                 default:
                     return true;
@@ -1069,7 +1047,7 @@ final class DesktopWorkspaceController {
     }
 
     private void deliverDroppedContent(
-            final AppLaunchTarget target,
+            final AppIdentity target,
             final AndroidContentPayload content,
             final DragAndDropPermissions permissions) {
         final int displayId = mActivity.getCurrentDisplayId();
@@ -1193,7 +1171,7 @@ final class DesktopWorkspaceController {
 
     private boolean importDroppedFiles(final DragEvent event) {
         return importDroppedFiles(
-                event, ShellDesktopDirectory.ABSOLUTE_PATH, null);
+                event, ProfileSharedStorage.app().desktop, null);
     }
 
     private boolean importDroppedFiles(
@@ -1235,7 +1213,7 @@ final class DesktopWorkspaceController {
     }
 
     private static String desktopAbsolutePath(final DesktopFile file) {
-        return ShellDesktopDirectory.ABSOLUTE_PATH
+        return ProfileSharedStorage.app().desktop
                 + "/" + file.relativePath;
     }
 
@@ -1243,12 +1221,10 @@ final class DesktopWorkspaceController {
             final String itemId,
             final int column,
             final int row) {
-        final Map<String, GlobalDesktopPlacement> storedPlacements =
-                DesktopLayoutStore.snapshot();
         DesktopPlacement current = mRenderedPlacements.get(itemId);
         if (current == null) {
             final GlobalDesktopPlacement stored =
-                    storedPlacements.get(itemId);
+                    DesktopLayoutStore.snapshot().get(itemId);
             current = stored == null ? null : stored.resolve(
                     mGrid.getColumnCount(), mGrid.getRowCount());
         }
@@ -1278,8 +1254,7 @@ final class DesktopWorkspaceController {
                 placement,
                 mGrid.getColumnCount(),
                 mGrid.getRowCount());
-        DesktopLayoutStore.update(
-                placements -> placements.put(itemId, global));
+        if (!savePlacement(itemId, global)) return;
         mEditingWidgetId = -1;
         render(mApps);
     }
@@ -1288,77 +1263,34 @@ final class DesktopWorkspaceController {
             final Map<String, GlobalDesktopPlacement> storedPlacements,
             final List<Entry> entries,
             final Map<String, DesktopPlacement> arranged) {
-        boolean hasNewPlacement = false;
+        Map<String, GlobalDesktopPlacement> defaults = null;
         for (final Entry entry : entries) {
-            if (!storedPlacements.containsKey(entry.itemId)
-                    && arranged.containsKey(entry.itemId)) {
-                hasNewPlacement = true;
-                break;
-            }
+            if (storedPlacements.containsKey(entry.itemId)) continue;
+            var global = GlobalDesktopPlacement.from(arranged.get(entry.itemId),
+                    mGrid.getColumnCount(), mGrid.getRowCount());
+            if (global == null) continue;
+            if (defaults == null) defaults = new LinkedHashMap<>();
+            defaults.put(entry.itemId, global);
         }
-        if (!hasNewPlacement) {
-            return;
-        }
-        DesktopLayoutStore.update(placements -> {
-            for (final Entry entry : entries) {
-                if (storedPlacements.containsKey(entry.itemId)) {
-                    continue;
-                }
-                final DesktopPlacement placement =
-                        arranged.get(entry.itemId);
-                final GlobalDesktopPlacement global =
-                        GlobalDesktopPlacement.from(
-                                placement,
-                                mGrid.getColumnCount(),
-                                mGrid.getRowCount());
-                if (global != null) {
-                    placements.put(entry.itemId, global);
-                }
-            }
-        });
+        if (defaults != null) DesktopLayoutStore.rememberDefaults(defaults);
     }
 
     private void onFilesChanged(
             final List<DesktopFile> files,
-            final boolean successfulRead) {
+            final Map<String, GlobalDesktopPlacement> observedPlacements) {
         mFiles = new ArrayList<>(files);
-        if (successfulRead) {
-            final Set<String> liveFiles = new HashSet<>();
-            for (final DesktopFile file : files) {
-                liveFiles.add(fileItemId(file.relativePath));
-            }
-            if (mSelectedFileItemId != null
-                    && !liveFiles.contains(mSelectedFileItemId)) {
-                mSelectedFileItemId = null;
-                mItemActivation.reset();
-            }
-            final Map<String, GlobalDesktopPlacement> storedPlacements =
-                    DesktopLayoutStore.snapshot();
-            boolean hasStaleFiles = false;
-            for (final String itemId : storedPlacements.keySet()) {
-                if (itemId.startsWith(FILE_PREFIX)
-                        && !liveFiles.contains(itemId)) {
-                    hasStaleFiles = true;
-                    break;
-                }
-            }
-            if (hasStaleFiles) {
-                DesktopLayoutStore.update(placements ->
-                        placements.entrySet().removeIf(entry ->
-                                entry.getKey().startsWith(FILE_PREFIX)
-                                        && !liveFiles.contains(
-                                                entry.getKey())));
-            }
+        final Set<String> liveFiles = new HashSet<>();
+        for (final DesktopFile file : files) liveFiles.add(fileItemId(file.relativePath));
+        if (mSelectedFileItemId != null && !liveFiles.contains(mSelectedFileItemId)) {
+            mSelectedFileItemId = null;
+            mItemActivation.reset();
         }
+        DesktopLayoutStore.pruneMissingFiles(observedPlacements, liveFiles);
         render(mApps);
     }
 
     private void onWidgetsChanged() {
         render(mApps);
-    }
-
-    private static String fileItemId(final String relativePath) {
-        return FILE_PREFIX + relativePath;
     }
 
     private static String widgetItemId(final int appWidgetId) {

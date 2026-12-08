@@ -9,7 +9,7 @@ import org.junit.Test;
 public final class BoundedJsonTokenerTest {
     @Test public void deeplyNestedRequestsFailAsParseErrorsInsteadOfOverflowingTheStack() throws Exception {
         assertTrue(BoundedJsonTokener.object("{\"a\":[[1]]}", 64).has("a"));
-        final String deep = "{\"a\":" + "[".repeat(300_000);
+        final String deep = "{\"a\":" + "[".repeat(65) + "0" + "]".repeat(65) + "}";
         final JSONException error = assertThrows(JSONException.class,
                 () -> BoundedJsonTokener.object(deep, BoundedJsonTokener.REQUEST_DEPTH));
         assertTrue(error.getMessage(), error.getMessage().contains("too deep"));

@@ -5,10 +5,40 @@ import java.util.Set;
 import static org.junit.Assert.assertEquals;
 
 public final class RuntimeDisplayInputCoordinatorTest {
+    @Test public void teardownAttemptsEveryOwnerEvenWhenSelectionObserverFails() throws Exception {
+        RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk","""
+                final List<String> calls=new ArrayList<>();
+                boolean mDestroyed;
+                final IllegalStateException observerFailure=new IllegalStateException("observer failed");
+                class Owner {
+                    void invalidate(){calls.add("requests");}
+                    void stop(){calls.add("inventory");throw new IllegalArgumentException("inventory failed");}
+                    void destroy(){calls.add("session");}
+                }
+                final Owner mRequests=new Owner(), mInputDevices=new Owner(), mInputSession=new Owner();
+                class EdgeCrossing {void stop(){calls.add("edge");}}
+                final EdgeCrossing mEdgeCrossing=new EdgeCrossing();
+                void completeSelection(boolean success,String reason){
+                    check(mDestroyed,"callback before revocation");calls.add("observer");throw observerFailure;
+                }
+                void restoreShowImeOverride(){calls.add("ime");}
+                public static void verify(){
+                    var f=new Fixture();
+                    try{f.destroy();throw new AssertionError("ignored failure");}
+                    catch(IllegalStateException e){check(e==f.observerFailure,"lost observer failure");}
+                    check(f.calls.equals(List.of("requests","observer","edge","inventory","session","ime")),"teardown stopped: "+f.calls);
+                    check(f.observerFailure.getSuppressed().length==1,"lost independent cleanup failure");
+                    f.destroy(); check(f.calls.size()==6,"duplicate release");
+                }
+                """ + RuntimeSourceFixture.methods("RuntimeDisplayInputCoordinator", "destroy"), "ResourceCleanup");
+    }
+
     @Test public void selectionWaitsForRoutingAndReportsSupersession() throws Exception {
         RuntimeSourceFixture.verify("""
                 boolean mDestroyed;
                 TaskRepository.ActionCallback mSelectionCompletion;
+                static final String TAG="input";
+                static class Log {static void w(String tag,String message,Throwable cause){}}
                 final Target mTarget = new Target();
                 final Session mInputSession = new Session();
                 static class TaskRepository {
@@ -63,9 +93,26 @@ public final class RuntimeDisplayInputCoordinatorTest {
                     f.mInputSession.failure = "routing failed";
                     f.finishSelectionIfSettled();
                     check(b.size() == 2 && !b.get(1).success(), "routing failure became success");
+                    f.mInputSession.failure = "";
+                    var order = new ArrayList<String>();
+                    f.selectDisplay(7, old -> {
+                        order.add("old:" + old.success());
+                        f.selectDisplay(9, latest -> order.add("latest:" + latest.success()));
+                    });
+                    f.selectDisplay(8, middle -> order.add("middle:" + middle.success()));
+                    f.mInputSession.pending = false; f.mInputSession.ready = 9;
+                    f.finishSelectionIfSettled();
+                    check(order.equals(List.of("old:false", "middle:false", "latest:true")),
+                            "reentrant selection lost its owner: " + order);
+                    order.clear();
+                    f.selectDisplay(7, old -> { order.add("old"); throw new IllegalStateException("closed observer"); });
+                    f.selectDisplay(8, current -> { order.add("current:"+current.success()); throw new IllegalStateException("current observer"); });
+                    f.mInputSession.pending = false; f.mInputSession.ready = 8;
+                    f.finishSelectionIfSettled(); f.finishSelectionIfSettled();
+                    check(order.equals(List.of("old","current:true")), "observer failure altered delivery: "+order);
                 }
                 """ + RuntimeSourceFixture.methods("RuntimeDisplayInputCoordinator",
-                        "selectDisplay", "finishSelectionIfSettled", "completeSelection"));
+                        "selectDisplay", "finishSelectionIfSettled", "completeSelection", "notifySelection"));
     }
 
     @Test public void compositeKeyboardAndMouseShareOneRoute() throws Exception {

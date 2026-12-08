@@ -29,12 +29,12 @@ public final class PtyControlProtocol {
         if (data == null || data.length == 0) {
             return;
         }
-        // Large input (a big paste) becomes consecutive frames; the PTY sees one ordered byte stream.
-        for (int offset = 0; offset < data.length; offset += MAX_DATA_BYTES) {
-            final int length = Math.min(MAX_DATA_BYTES, data.length - offset);
+        for (int offset = 0; offset < data.length;) {
+            final int count = Math.min(MAX_DATA_BYTES, data.length - offset);
             output.writeByte(FRAME_DATA);
-            output.writeInt(length);
-            output.write(data, offset, length);
+            output.writeInt(count);
+            output.write(data, offset, count);
+            offset += count;
         }
     }
 

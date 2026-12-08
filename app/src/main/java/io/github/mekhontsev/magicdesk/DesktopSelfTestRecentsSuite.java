@@ -109,7 +109,7 @@ final class DesktopSelfTestRecentsSuite {
         // as a rule just after its first frame; a window trimmed later cannot show again.
         DesktopSelfTestInputSuite.restoreTaskFocus(displayId, otherTaskId);
         final TaskStackParser.Entry window = findTaskById(
-                ShellAccess.run("/system/bin/cmd activity stack list"), taskId);
+                DesktopSelfTestTasks.readStack(), taskId);
         if (window == null || window.displayId != displayId) {
             throw new IOException("hidden window " + taskId + " closed when window "
                     + otherTaskId + " started");
@@ -152,7 +152,6 @@ final class DesktopSelfTestRecentsSuite {
         final DesktopTaskLaunchProbe.Observation observation =
                 DesktopSelfTestTasks.launchWindowedAndObserve(
                         displayId, bounds, FIXTURE_CLASS, intent);
-        DesktopSelfTestPhoneUiObserver.allowPhoneFixtureTask(observation.taskId);
         DesktopSelfTestFixtureState.awaitFirstFrame(context, token, displayId);
         final DesktopSelfTestTasks.WindowPresentation presentation =
                 DesktopSelfTestTasks.WindowPresentation.of(displayId);

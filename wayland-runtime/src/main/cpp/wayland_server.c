@@ -599,10 +599,6 @@ static void keyboard_modifiers(struct wl_listener *listener, void *data) {
 static const struct wlr_keyboard_impl keyboard_impl = {.name = "magicdesk-host"};
 
 MdwServer *mdw_server_create(bool software_only) {
-    return mdw_server_create_import(software_only, 0);
-}
-
-MdwServer *mdw_server_create_import(bool software_only, int import_driver) {
     MdwServer *server = calloc(1, sizeof(*server));
     if (!server) return NULL;
     wl_list_init(&server->windows);
@@ -617,7 +613,7 @@ MdwServer *mdw_server_create_import(bool software_only, int import_driver) {
             !wlr_xdg_output_manager_v1_create(server->display, server->output_layout)) goto fail;
     server->backend = mdw_clock_create(wl_display_get_event_loop(server->display));
     if (!server->backend) goto fail;
-    server->renderer = mdw_renderer_create_import(software_only, import_driver);
+    server->renderer = mdw_renderer_create(software_only);
     if (!server->renderer || !wlr_renderer_init_wl_display(server->renderer, server->display)) goto fail;
     if (!mdw_dmabuf_init(server->display, server->renderer)) goto fail;
     server->allocator = mdw_allocator_create(server->renderer);
@@ -701,7 +697,7 @@ bool mdw_server_initial_output(MdwServer *server, int width, int height, double 
     wlr_output_state_init(&state);
     wlr_output_state_set_enabled(&state, true);
     wlr_output_state_set_scale(&state, scale);
-    wlr_output_state_set_custom_mode(&state, width, height, mdw_clock_refresh(server->backend));
+    wlr_output_state_set_custom_mode(&state, width, height, 60000);
     bool committed = wlr_output_commit_state(output, &state);
     wlr_output_state_finish(&state);
     if (!committed) { wlr_output_destroy(output); return false; }
@@ -740,10 +736,6 @@ bool mdw_output_refresh(MdwOutput *output) {
 
 void mdw_server_set_events(MdwServer *server, const MdwEvents *events) {
     server->events = events ? *events : (MdwEvents){0};
-}
-
-void mdw_server_set_refresh(MdwServer *server, int refresh_mhz) {
-    mdw_clock_set_refresh(server->backend, refresh_mhz);
 }
 
 void mdw_server_set_frame_clock(MdwServer *server, void (*request)(void *), void *context) {
@@ -872,7 +864,7 @@ bool mdw_output_viewport(MdwOutput *output, int x, int y, int width, int height)
         wlr_output_state_set_render_format(&state, DRM_FORMAT_ABGR8888);
         wlr_output_state_set_enabled(&state, true);
         wlr_output_state_set_scale(&state, output->render_scale);
-        wlr_output_state_set_custom_mode(&state, width, height, mdw_clock_refresh(output->server->backend));
+        wlr_output_state_set_custom_mode(&state, width, height, 60000);
         committed = commit_geometry(output, &state);
         wlr_output_state_finish(&state);
     }
@@ -889,27 +881,25 @@ bool mdw_output_set_visible(MdwOutput *output, bool visible) {
     if (!output || !output->output) return false;
     if (output->visible == visible) return true;
     // Hiding a host stops its frames and input; it does not unplug its monitor.
-    if (!visible && wlr_output_layout_get(output->server->output_layout, output->output)) {
-        output->visible = false;
-        cancel_source_wait(output);
-        mdw_output_focus(output, false);
-        return true;
+    if (visible || !wlr_output_layout_get(output->server->output_layout, output->output)) {
+        struct wlr_output_state state;
+        wlr_output_state_init(&state);
+        wlr_output_state_set_enabled(&state, visible);
+        if (visible) {
+            wlr_output_state_set_render_format(&state, DRM_FORMAT_ABGR8888);
+            wlr_output_state_set_scale(&state, output->render_scale);
+            wlr_output_state_set_custom_mode(&state, output->viewport_width, output->viewport_height, 60000);
+        }
+        bool committed = visible ? commit_geometry(output, &state) : wlr_output_commit_state(output->output, &state);
+        wlr_output_state_finish(&state);
+        if (!committed) return false;
     }
-    struct wlr_output_state state;
-    wlr_output_state_init(&state);
-    wlr_output_state_set_enabled(&state, visible);
-    if (visible) {
-        wlr_output_state_set_render_format(&state, DRM_FORMAT_ABGR8888);
-        wlr_output_state_set_scale(&state, output->render_scale);
-        wlr_output_state_set_custom_mode(&state, output->viewport_width, output->viewport_height, 
-            mdw_clock_refresh(output->server->backend));
-    }
-    bool committed = visible ? commit_geometry(output, &state) : wlr_output_commit_state(output->output, &state);
-    wlr_output_state_finish(&state);
-    if (!committed) return false;
     output->visible = visible;
     if (visible) mdw_output_refresh(output);
-    else mdw_output_focus(output, false);
+    else {
+        cancel_source_wait(output);
+        mdw_output_focus(output, false);
+    }
     return true;
 }
 
@@ -1267,11 +1257,14 @@ bool mdw_output_edit_text(MdwOutput *output, uint64_t editor, uint32_t revision,
 }
 
 int mdw_server_dispatch(MdwServer *server, int timeout_ms) {
-    // Host commands run outside Wayland dispatch and may schedule idle protocol
-    // batches. Complete and flush those before waiting for the client's response.
-    wl_event_loop_dispatch_idle(wl_display_get_event_loop(server->display));
-    wl_display_flush_clients(server->display);
-    int result = wl_event_loop_dispatch(wl_display_get_event_loop(server->display), timeout_ms);
+    struct wl_event_loop *loop = wl_display_get_event_loop(server->display);
+    // Only a blocking dispatch needs to send host-generated idle events before
+    // waiting for the client's reply. Nonblocking dispatch itself drains idles.
+    if (timeout_ms != 0) {
+        wl_event_loop_dispatch_idle(loop);
+        wl_display_flush_clients(server->display);
+    }
+    int result = wl_event_loop_dispatch(loop, timeout_ms);
     wl_display_flush_clients(server->display);
     return result;
 }

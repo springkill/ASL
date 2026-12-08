@@ -23,7 +23,7 @@ public final class WindowFrameRecoveryTest {
 
     @Test public void aRootBelowTheHomeOfItsAreaIsBehindHome() {
         // Top to bottom: a framed window, HOME, a minimized framed window.
-        final List<FrameworkTaskSnapshot> roots = roots(
+        final List<ShellWindowFrames.RootOrder> roots = roots(
                 root(30, AREA, FrameworkTaskSnapshot.ACTIVITY_TYPE_STANDARD),
                 root(1, AREA, FrameworkTaskSnapshot.ACTIVITY_TYPE_HOME),
                 root(20, AREA, FrameworkTaskSnapshot.ACTIVITY_TYPE_STANDARD));
@@ -34,7 +34,7 @@ public final class WindowFrameRecoveryTest {
     }
 
     @Test public void homeOfAnotherAreaDoesNotHideAWindow() {
-        final List<FrameworkTaskSnapshot> roots = roots(
+        final List<ShellWindowFrames.RootOrder> roots = roots(
                 root(2, OTHER_AREA, FrameworkTaskSnapshot.ACTIVITY_TYPE_HOME),
                 root(20, AREA, FrameworkTaskSnapshot.ACTIVITY_TYPE_STANDARD),
                 root(1, AREA, FrameworkTaskSnapshot.ACTIVITY_TYPE_HOME));
@@ -42,13 +42,12 @@ public final class WindowFrameRecoveryTest {
         assertFalse(ShellWindowFrames.behindHome(roots, 20));
     }
 
-    private static List<FrameworkTaskSnapshot> roots(final FrameworkTaskSnapshot... roots) {
+    private static List<ShellWindowFrames.RootOrder> roots(final ShellWindowFrames.RootOrder... roots) {
         return new ArrayList<>(Arrays.asList(roots));
     }
 
-    private static FrameworkTaskSnapshot root(final int id, final int area, final int type) {
-        return new FrameworkTaskSnapshot(null, id, id, 0, area, 6, type,
-                null, null, "", "", "", "", -1, "", null, true, false, null);
+    private static ShellWindowFrames.RootOrder root(final int id, final int area, final int type) {
+        return new ShellWindowFrames.RootOrder(id, area, type == FrameworkTaskSnapshot.ACTIVITY_TYPE_HOME);
     }
 
     private static final String REPAIR_STUBS = """

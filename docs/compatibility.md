@@ -89,10 +89,17 @@ rendering, Start, windowed launch, fullscreen/restore and cleanup retain the
 system HOME holder. Acquisition-refusal rollback has unit coverage; equivalent
 managed Desktop behavior on HONOR/API 37 remains unverified.
 
-Device Setup enables freeform support and forced activity resizing on every
-platform through shell UID 2000. Changing these required provisioning values
-requires a reboot through the setup flow. They survive Close Desktop;
-Restore defaults removes the overrides.
+In **Device Setup > Window setup**, **Use current settings** leaves Android's
+window settings and optional firmware properties untouched. Try this first to
+keep the phone's native floating windows or gaming sidebar while using an external
+display. The firmware still decides which apps can open in freeform; this choice
+neither proves support nor undoes previous system changes.
+
+**Enable Android window overrides** enables freeform support and forced activity
+resizing through the authorized service, normally shell UID 2000. These overrides
+affect all displays and survive Close Desktop. Restore defaults removes them;
+Android may need a restart to apply or remove them. Choosing current settings
+does not dismiss a restart already pending from an earlier setup change.
 
 **Settings > Android system** exposes Android's optional
 `force_desktop_mode_on_external_displays` setting. The switch reads the actual
@@ -178,6 +185,9 @@ The touchpad's **Show keyboard** button requests the keyboard for the current
 application on the controlled display without changing editor focus. It uses
 the same placement policy and requires an editor connection supplied by the
 application, including a Linux host's input adapter.
+If a game captures the mouse, tap **Release cursor** on the phone touchpad.
+This gives focus to the touchpad window without releasing input control of the
+external display. The same button is available without Desktop.
 Optional pointer observation and coordinate injection remain separate. Coordinate automation
 uses Android display-targeted mouse events; it does not move a global vendor
 cursor. A position query without a display identity is reported separately as
@@ -311,8 +321,9 @@ in-APK catalog recognition must not use its reused stock fingerprint alone.
   are independent Android properties.
 - A display without Android's `TRUSTED` flag cannot directly host MagicDesk's
   organizer task areas. On public external outputs, **Start desktop** therefore
-  uses a trusted portable workspace automatically, if Android allows the Viewer
-  Activity. **Start portable desktop here** also offers this path on trusted
+  uses a trusted portable workspace automatically. Its fullscreen Viewer uses
+  an Activity or, when Activity placement fails, an Android `Presentation` on
+  an eligible output. **Start portable desktop here** also offers this path on trusted
   outputs. It reuses a compatible available virtual display before creating one.
   Google Cast receivers can expose this kind of public, untrusted display;
   it is distinct from a Miracast connection.
@@ -346,10 +357,11 @@ in-APK catalog recognition must not use its reused stock fingerprint alone.
 - Full work-profile/Private Space support and additional built-in screens on
   dual-screen devices are not implemented/verified by the current identity
   and display infrastructure.
-- Embedded X11 and Wayland need an authorized Termux or Shell executor and XKB
-  data. Shell-hosted chroot entry needs actual UID 0; the display server itself
-  uses the app UID. Shroot supplies Linux clients without Android root or Termux
-  when its independent kernel requirements are met; see its
+- Embedded X11 and Wayland run programs through the selected User, Shell or
+  Termux executor and need XKB data. User execution does not require Termux or
+  a privileged service. Entering a prepared native chroot through Shell needs
+  actual UID 0; the display server itself uses the app UID. Shroot supplies Linux
+  clients without Android root when its independent kernel requirements are met; see its
   [coverage and limits](shroot.md#coverage-and-limits).
   No companion display-server APK is required. Both protocols
   use the [shared graphics backend](graphics.md); client GPU acceleration requires
@@ -520,7 +532,7 @@ not multiplied into phone/wired/wireless/simulated driver combinations.
 This is diagnostic permission evidence only. MagicDesk routes physical devices
 through Android; it does not open or write their event nodes.
 
-After required Desktop setup and any requested reboot, the report should show
+After applying Android window overrides and any requested reboot, the report should show
 the common freeform/resizable settings enabled. The selected Nubia extension
 also recommends `false` for `persist.wm.debug.desktop_mode_enforce_device_restrictions`
 and `persist.wm.debug.desktop_use_rounded_corners`. These are optional: denied

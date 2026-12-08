@@ -25,6 +25,7 @@ import java.util.function.Consumer;
 
 /** Standard Android baseline with optional vendor integrations disabled. */
 public final class GenericAndroidPlatformDriver implements PlatformDriver {
+    private static final PlatformSelection SELECTION = PlatformSelection.baseline("android").build();
     // MagicDesk frames windows by default; Desktop frames them only where Android's caption is
     // the legacy one whose multi-window windows have none.
     private static final PlatformFeatures FEATURES = new PlatformFeatures(
@@ -46,7 +47,7 @@ public final class GenericAndroidPlatformDriver implements PlatformDriver {
 
     @Override
     public String id() {
-        return "android";
+        return SELECTION.baselineId();
     }
 
     @Override
@@ -67,7 +68,7 @@ public final class GenericAndroidPlatformDriver implements PlatformDriver {
 
     @Override
     public PlatformSelection selection() {
-        return PlatformSelection.baseline(id()).build();
+        return SELECTION;
     }
 
     @Override

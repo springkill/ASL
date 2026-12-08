@@ -13,6 +13,30 @@ privileged access. Existing sessions and replacement viewers retain the mode
 captured at session creation; stop and start a session to change its renderer.
 This controls MagicDesk's rendering, not the Linux application's Mesa driver.
 
+**Settings > Linux graphics > System Vulkan (Venus) for Shroot (X11)** selects
+Android's Vulkan driver for new managed Shroot X11 sessions (User or Shell).
+Leave it off to use the distribution's current profile, including Turnip on
+Adreno. Wayland keeps that profile: the bundled Venus client can submit a
+DMA-BUF without an explicit layout, which the compositor cannot safely import.
+The option does not change native Termux, PRoot,
+Capsules, ordinary terminal sessions or the Android compositor. Restart the
+graphical session, not the phone, after changing it.
+
+Venus runs a per-session renderer under MagicDesk's ordinary app UID. Only
+the selected executor UID may connect. A read-only launch profile selects the
+bundled ARM64 glibc (2.38+) Venus ICD; OpenGL applications need the
+distribution's Mesa Zink driver. The guest also needs its Vulkan loader and
+the ICD's XCB, Wayland, DRM, zlib, zstd and Expat dependencies. The managed
+graphical launcher checks the guest driver before starting the application;
+an incompatible driver is an error, not an automatic switch to software.
+The compatibility report distinguishes the configured choice from the last
+observed Android device or guest initialization result. Android or Mesa
+offering Vulkan alone does not guarantee compatible memory sharing.
+
+Device coverage: on Adreno 840, an Ubuntu User guest rendered a textured
+Vulkan cube to X11; an Ubuntu Shell guest presented Zink OpenGL frames.
+GPU buffer and pixel readback were checked separately. Mali is untested.
+
 The compatibility report's **Linux graphics (passive)** section reads Android's
 [declared Vulkan features](https://developer.android.com/reference/android/content/pm/PackageManager#FEATURE_VULKAN_HARDWARE_VERSION)
 and the last ordinary X11/Wayland compositor startup observations. Successful
@@ -49,7 +73,8 @@ borrowed output; render workers never read preferences or a global current mode.
   row stride and acquire fences are explicit. Imported images retain their
   contents across partial updates.
 - `MdgPass` records clipped textured quads and solid rectangles, with premultiplied
-  alpha, nearest/bilinear filtering and all eight orthogonal transforms. Three
+  alpha, nearest/bilinear filtering and all eight orthogonal transforms. A draw
+  outside the target or clip takes no command slot or source-buffer lease. Three
   reusable command slots retain their images through GPU completion. Descriptor
   sets and staging storage are reused, growing only when capacity is insufficient.
 - `MdgSurface` owns Android WSI presentation. Buffer acquisition and presentation
@@ -78,6 +103,10 @@ Retained X11/Wayland sessions can render without an Android Activity or display.
 offscreen output, request normal client closure, or force-stop the session.
 These controls share the actual protocol session owners with MCP and CLI.
 Closing a whole-desktop viewer retains its session, like detaching a PTY window.
+On the phone, a fullscreen whole-desktop viewer uses the entire screen.
+Swipe from the edge to reveal Android's bars; the on-screen keyboard still
+reserves its space. Opening an individual Linux application or moving the
+viewer into a window does not request this mode.
 
 `HostedOffscreen` is an explicit non-Activity output host, owned by each protocol
 session. It borrows the same native output/input adapter as a viewer.
@@ -180,41 +209,6 @@ pretending that KGSL is a DRM render node. Clients binding v1/v2 receive no
 formats because those versions cannot negotiate explicit modifiers. A renderer
 without DMA-BUF support exposes no DMA-BUF global. SHM remains available.
 
-### Turnip Import Bridge
-
-Some Android Vulkan drivers import AHardwareBuffers but not Linux DMA-BUFs
-(`VK_EXT_external_memory_dma_buf`); the Adreno 830 driver on OPPO OPD2409 is
-one. On such a device MagicDesk can import DMA-BUFs with a bundled Turnip
-(Mesa's open-source Adreno Vulkan driver, `libmagicdesk_turnip.so`) while the
-Android driver still samples and presents.
-
-The renderer setting selects the importer for new sessions:
-
-| Setting | DMA-BUF import |
-| --- | --- |
-| Automatic | Android driver when capable, otherwise the bundled Turnip bridge |
-| System GPU driver | Android driver only |
-| Built-in Turnip | bundled Turnip bridge, even when the Android driver is capable |
-| Software | none; software rendering |
-
-The bridge is process-wide and loads only when `/dev/kgsl-3d0` is accessible.
-Its startup self-test copies DMA-heap buffers into BGRA and RGBA hardware buffers
-and checks the pixels through gralloc's CPU mapping; any failure leaves DMA-BUF
-import unavailable and is reported in the device description, never as a session
-failure. Turnip imports the client DMA-BUF and the hardware buffer's pixel
-DMA-BUF (its first native-handle FD, at the stride from
-`AHardwareBuffer_describe`) and copies rows on its own queue. It does not use
-Mesa's gralloc helpers or the platform `libhardware`; the bundled library
-depends only on public NDK libraries.
-
-Each submission that reads a bridged image first submits the copy. The copy waits
-on the producer's exported implicit write fences and on the previous Android read
-of that hardware buffer, then publishes its completion as the DMA-BUF's implicit
-read fence and as the image's acquire fence. The bridge requires the kernel's
-DMA-BUF sync-file bridge; completion-owned leases are not used. Every read copies
-the full image, like the Android driver's transfer importer.
-
-
 ## Protocol Adapters
 
 ### Client GL Loaders
@@ -225,7 +219,7 @@ feedback or `wl_drm`. Android KGSL plus Vulkan WSI does not supply that identity
 Consequently, installing a working Vulkan driver does not by itself make EGL's
 default Zink path work. Software GL remains independent of this limitation.
 
-The optional [Mesa 26.2.3 patch in the Linux installer](../scripts/install_linux.sh)
+The optional [Mesa 26.3.1 patch in the ShrootKit installer](https://github.com/mekhontsev/shrootkit/releases/latest/download/shrootkit)
 routes explicitly selected Zink through Kopper. A non-DRM EGLDevice uses the
 Gallium driver's acceleration capability and physical-device UUID rather than
 assuming that a swrast loader means software rendering. Hardware devices do not
@@ -240,10 +234,17 @@ claim. Different GPUs and distribution builds require their own checks.
 
 The [Linux installer](shroot.md#linux-installer) builds a complete,
 private Linux client stack for `--gpu turnip` and retains a software alternative.
-All distribution recipes share this patch and build identity; only package
-dependencies differ. Its `--print-mesa-patch` export is also the lab's patch
-source. Existing environments need `--resume --gpu turnip` with the updated
-installer; installing an APK alone does not rebuild their private Mesa.
+All recipes build Zink (OpenGL on Vulkan), Turnip (Vulkan on Adreno) and the
+Mesa EGL/GLX libraries from the same pinned archive. The installer exports its
+source pins with `--print-mesa-source` and its patch with `--print-mesa-patch`;
+the lab uses both. Existing environments need `--resume --gpu turnip` with the
+updated installer; installing an APK alone does not rebuild their private Mesa.
+The native Mesa recipe uses a bounded 1 GB C/C++ compiler cache per Linux environment at
+`/var/cache/magicdesk/mesa/ccache`. The first build fills it; later recipes
+can reuse unchanged compilations, but still link and stage a separate driver
+before activation. Removing this cache costs build time, not the installed
+driver. Only the trusted installer build on NixOS uses the guest cache;
+ordinary sandboxed Nix builds do not need access to it.
 
 Private Mesa libraries carry loader search paths for their own directory and
 the installed prefix. GBM locates its backend through `$ORIGIN/gbm`, so moving
@@ -446,18 +447,28 @@ not made compatible merely by copying its driver libraries.
 The installer's optional KWin patch is a Linux client-side nested-compositor
 adapter. It accepts DMA-BUF v3 format/modifier events without inventing a DRM
 device. A Wayland EGL display and linear DMA-heap allocator feed KWin's existing
-`EglSwapchain`; the normal DRM/GBM path remains independent. The non-DRM path
-requires real EGL import and native-fence capabilities and probes allocation,
-image import and sync-file exchange before advertising GPU composition.
+`EglSwapchain`; the normal DRM/GBM path remains independent. The adapter tests
+allocation, EGL image import and synchronization before it accepts a renderer.
 Its nested Wayland server publishes v3 import formats without DRM feedback.
 Internal Qt windows use the backend's allocator rather than assuming GBM.
 DRM syncobj and DMA-BUF screencasting require an actual DRM device.
-DMA-BUF reservation fences cover output reuse, internal Qt rendering and sampled client buffers;
-dependencies are queued on the GPU, not waited on by the compositor thread.
+DMA-BUF reservation fences cover output reuse and sampled client buffers.
+With Turnip, fence waits are queued on the GPU. KWin 6.8 can use the same
+linear buffers with a software EGL device: when it cannot export native fences,
+it waits for incoming sync files and finishes its own rendering before handoff.
+This does not put CPU waits on the accelerated path.
 Software composition remains selectable in the Linux installer. These changes
 do not alter MagicDesk's renderer identity, Android hosts or display ownership.
 An unavailable forced OpenGL backend fails startup with a nonzero exit status;
 it does not silently start a QPainter workspace.
+
+On Ubuntu 26.04 ARM64 with KWin 6.6.7, a nested Plasma desktop reports
+OpenGL 4.6 through Zink/Turnip on Adreno 840 (Mesa 26.3.1). This is the
+compositor's own renderer, reported by `org.kde.KWin.supportInformation`
+after Plasma Shell starts, not the renderer of a separate test application.
+On NixOS 26.11, the same KWin 6.8.4 build runs Plasma Wayland with either
+Zink/Turnip on Adreno 840 or llvmpipe. Both sessions reported OpenGL ES 3.2
+with Mesa 26.3.1 and presented a nested Wayland client.
 
 X11's native `LorieGraphics` contract receives a host-owned implementation from
 `x11-runtime`. The engine owns X protocol, output selection, window families and

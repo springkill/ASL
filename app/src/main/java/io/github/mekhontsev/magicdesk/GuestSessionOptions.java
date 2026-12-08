@@ -18,24 +18,22 @@ record GuestSessionOptions(String user, boolean boot) {
 
     // Resolve the image's default user in the original launch, before selecting guest root
     // to boot PID 1. Never infer that a blank User field means root.
-    String invocation(GuestLaunchPlan plan, GuestLaunchPlan.Cli cli,
-            String attachments, String prepare) {
+    String invocation(GuestLaunchPlan plan, GuestLaunchPlan.Cli cli, String attachments) {
         String launcher = cli.launcher();
         var env = plan.environment();
         var prefix = (boot && plan.command().isEmpty()
                 ? new GuestLaunchPlan(env, plan.directory(), List.of("/bin/sh"), plan.magicDesk(), plan.network())
                 : plan).launcherArguments(cli);
         var start = launcher + " " + words(prefix.subList(1, prefix.size()));
-        if (!boot) return (prepare.isEmpty() ? "" : start + " -- /bin/sh -lc " + ShellCommandLine.quote(prepare) + "; ")
-                + "exec " + start + attachments + " -- " + words(plan.command());
+        if (!boot) return "exec " + start + attachments + " -- " + words(plan.command());
         String path = "export PATH=\"$PATH:/nix/var/nix/profiles/system/sw/bin\"; ";
-        var probe = path + (prepare.isEmpty() ? "" : prepare + " && ")
-                + "u=$(id -u) && g=$(id -g) && printf '%s:%s' \"$u\" \"$g\"";
+        var probe = path + "u=$(id -u) && g=$(id -g) && printf '%s:%s' \"$u\" \"$g\"";
         var root = new GuestLaunchPlan(new GuestEnvironment(env.store(), "", "0:0", true), "/",
                 List.of("/bin/sh"), plan.magicDesk(), plan.network()).launcherArguments(cli);
-        String check = path + "command -v magicdesk-init >/dev/null && magicdesk-init --help | grep -q -- --session || "
-                + "{ echo 'Update magicdesk-init with install_linux.sh --resume before starting system services.' >&2; exit 1; }; "
-                + "exec magicdesk-init --session \"$@\"";
+        String check = path + "if command -v shrootkit-init >/dev/null; then exec shrootkit-init --session \"$@\"; fi; "
+                + "if command -v magicdesk-init >/dev/null && magicdesk-init --help | grep -q -- --session; "
+                + "then exec magicdesk-init --session \"$@\"; fi; "
+                + "echo 'Run sh ~/shrootkit --name NAME --resume in the host console to install shrootkit-init.' >&2; exit 1";
         return "md_ids=$(" + start + " -- /bin/sh -c " + ShellCommandLine.quote(probe) + ") || exit $?; "
                 + "exec " + launcher + " " + words(root.subList(1, root.size()))
                 + (plan.network().mode() != GuestNetworkProfile.Mode.HOST ? ""

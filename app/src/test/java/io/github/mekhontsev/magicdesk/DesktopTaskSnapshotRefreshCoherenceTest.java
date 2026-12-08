@@ -3,6 +3,31 @@ package io.github.mekhontsev.magicdesk;
 import org.junit.Test;
 
 public final class DesktopTaskSnapshotRefreshCoherenceTest {
+    @Test public void latePlaneFocusCannotRevokeCommittedInput() throws Exception {
+        verify("""
+                var old = new TaskRepository.TaskEntry("fullscreen");
+                MagicDeskRuntime.concealed = old.taskId;
+                for (String stale : List.of("fullscreen", "anchor")) {
+                    var task = new TaskRepository.TaskEntry(stale);
+                    MagicDeskRuntime.observed = new TaskRepository.Snapshot(List.of(task), true, "");
+                    for (boolean committedHost : List.of(true, false)) {
+                        f.mActivity.focusable = committedHost;
+                        MagicDeskRuntime.pending = -1;
+                        f.refresh();
+                        check(f.mActivity.focusable == committedHost, "stale " + stale + " changed input");
+                    }
+                    MagicDeskRuntime.pending = 10;
+                    f.refresh();
+                    check(f.mActivity.focusable, "stale sample cancelled pending command");
+                }
+                MagicDeskRuntime.pending = -1;
+                MagicDeskRuntime.concealed = -1;
+                MagicDeskRuntime.observed = new TaskRepository.Snapshot(List.of(old), true, "");
+                f.refresh();
+                check(!f.mActivity.focusable, "restored app could not take focus");
+                """);
+    }
+
     @Test public void pendingCommandOwnsHostInputUntilItsAcknowledgement() throws Exception {
         verify("""
                 MagicDeskRuntime.pending = 10;
@@ -181,10 +206,13 @@ public final class DesktopTaskSnapshotRefreshCoherenceTest {
     @Test
     public void unknownActiveObservationDoesNotFallBackToRawOrEmptySuccess() throws Exception {
         verify("""
+                f.refresh();
+                check(f.mActivity.shellTasks.available, "known observation not published");
                 MagicDeskRuntime.observed = null;
                 f.refresh();
                 check(f.mActivity.visible && f.mActivity.hidden == 0, "unknown observation changed visibility");
                 check(!f.mSnapshot.available, "unknown observation became available emptiness");
+                check(f.mActivity.shellTasks == f.mSnapshot, "shell still permits actions on stale tasks");
                 check(TaskRepository.loads == 0, "unknown active observation used raw fallback");
                 """);
     }
@@ -234,7 +262,8 @@ public final class DesktopTaskSnapshotRefreshCoherenceTest {
                         boolean active = true, visible = true; final String mode; final int taskId;
                         TaskEntry(String mode) {
                             this.mode = mode;
-                            taskId = mode.equals("home") || mode.equals("independent-host") ? 10 : 44872;
+                            taskId = mode.equals("home") || mode.equals("independent-host") ? 10 :
+                                    mode.equals("anchor") ? 53 : 44872;
                         }
                         boolean isFreeform() { return "freeform".equals(mode); }
                         boolean isFullscreen() { return "fullscreen".equals(mode); }
@@ -266,6 +295,8 @@ public final class DesktopTaskSnapshotRefreshCoherenceTest {
                     static Set<Integer> windowingTasks(int display) {
                         check(display == 66, "windowing read escaped host display scope"); return windowing;
                     }
+                    static int concealed = -1;
+                    static boolean isTaskConcealed(int display, int id) { return id == concealed; }
                     static int taskInputFocusTarget(int display, int observed) { return pending >= 0 ? pending : observed; }
                     static TaskRepository.Snapshot observed = new TaskRepository.Snapshot(
                             List.of(new TaskRepository.TaskEntry("freeform")), true, "");
@@ -293,7 +324,10 @@ public final class DesktopTaskSnapshotRefreshCoherenceTest {
                     void setDesktopWindowFocusable(boolean value) { focusable = value; }
                 }
                 static class DesktopTaskController { static boolean isDesktopHostTask(TaskRepository.TaskEntry task) { return "home".equals(task.mode) || "independent-host".equals(task.mode); } }
-                static class DesktopInfrastructureTasks { static boolean isTask(TaskRepository.TaskEntry task) { return false; } }
+                static class DesktopInfrastructureTasks {
+                    static boolean isTask(TaskRepository.TaskEntry task) { return isStructuralTask(task); }
+                    static boolean isStructuralTask(TaskRepository.TaskEntry task) { return task.mode.equals("anchor"); }
+                }
                 static class RecentApplications { static int records; static void recordTask(Activity activity, TaskRepository.TaskEntry task, Object apps) { records++; } }
                 record AppReference(String key) {}
                 static class AppProfile { AppReference reference(Object task) { return new AppReference("0|fixture"); } }
@@ -305,7 +339,7 @@ public final class DesktopTaskSnapshotRefreshCoherenceTest {
                 public static void verify() { Fixture f = new Fixture();
                 """ + scenario + "}\n" + RuntimeSourceFixture.methods("DesktopTaskSnapshotController",
                 "refresh", "applyRefreshSnapshot", "release", "sync", "selectDesktopTaskSnapshot",
-                "findActiveTask")
+                "findActiveTask", "syncHostInput", "publishSnapshot")
                 + RuntimeSourceFixture.nestedClass("DesktopWorkspaceScene", "DesktopWorkspaceScene")
                 + "static class DesktopTaskbarVisibilityPolicy {"
                 + RuntimeSourceFixture.methods("DesktopTaskbarVisibilityPolicy", "isVisible") + "}",

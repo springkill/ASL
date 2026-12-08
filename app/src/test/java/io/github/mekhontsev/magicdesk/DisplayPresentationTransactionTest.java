@@ -4,6 +4,42 @@ import org.junit.Test;
 
 /** Runs the actual binding transaction against explicitly scheduled UI/input boundaries. */
 public final class DisplayPresentationTransactionTest {
+    @Test public void bothOutputsCommitBeforeDeliveringAnyCompletion() throws Exception {
+        verify("""
+                Session a = session(1, 3, true), b = session(2, 4, true);
+                var replacements = new LinkedHashMap<Session, DesktopDisplayInfo>();
+                replacements.put(a, b.source); replacements.put(b, a.source);
+                var change = new Change(replacements);
+                int[] calls = {0};
+                a.completions.add(error -> {
+                    check(error == null && a.change == null && b.change == null, "half-committed swap");
+                    b.completions.add(later -> { throw new AssertionError("consumed next binding callback"); });
+                    calls[0]++;
+                });
+                b.completions.add(error -> calls[0]++);
+                change.start(); attached(a); attached(b); MAIN.drain();
+                check(calls[0] == 2 && b.completions.size() == 1, "completion ownership changed");
+                """);
+    }
+
+    @Test public void synchronousDetachFailureDoesNotDetachTheNextOutput() throws Exception {
+        verify("""
+                Session a = session(1, 3, true), b = session(2, 4, true);
+                var replacements = new LinkedHashMap<Session, DesktopDisplayInfo>();
+                replacements.put(a, b.source); replacements.put(b, a.source);
+                int[] detached = {0};
+                for (var s : replacements.keySet()) s.listener = new Listener() {
+                    public void changed() {}
+                    public void show(BuiltInWindowLauncher.Callback cb) {}
+                    public void detach(BuiltInWindowLauncher.Callback cb) {
+                        detached[0]++;
+                        cb.onComplete(new IllegalStateException("unavailable"));
+                    }
+                };
+                new Change(replacements).start();
+                check(detached[0] == 1 && a.change == null && b.change == null, "failure dispatched another detach");
+                """);
+    }
     @Test public void explicitSwitchOwnsInputSeparatelyFromBindingTransaction() throws Exception {
         verify("""
                 MagicDeskRuntime.display = 1;
@@ -141,6 +177,32 @@ public final class DisplayPresentationTransactionTest {
                 """);
     }
 
+    @Test public void reentrantDetachJoinsTheSameInputAndSurfaceRelease() throws Exception {
+        verify("""
+                Session a = session(1, 3, true);
+                new Change(Map.of(a, new DesktopDisplayInfo(2))).start();
+                var pending = new ArrayList<BuiltInWindowLauncher.Callback>();
+                a.listener = new Listener() {
+                    public void show(BuiltInWindowLauncher.Callback cb) {}
+                    public void changed() {}
+                    public void detach(BuiltInWindowLauncher.Callback cb) { pending.add(cb); }
+                };
+                var results = new ArrayList<Throwable>();
+                a.completions.add(error -> {
+                    check(error!=null && a.closed && !SESSIONS.containsKey(a.id),
+                            "an abort callback could reclaim the closing presentation");
+                    detach(a, results::add);
+                });
+                detach(a, results::add);
+                MAIN.drain();
+                check(pending.size()==1 && MagicDeskRuntime.releases==1 && results.isEmpty(),
+                        "duplicated release or premature completion");
+                var failure = new IOException("surface release failed");
+                pending.get(0).onComplete(failure);
+                check(results.equals(List.of(failure,failure)), "joined caller lost the release error");
+                """);
+    }
+
     @Test public void reopeningCanChangeFullscreenWithoutChangingBinding() throws Exception {
         verify("""
                 Session a = session(1, 3, true); a.ready = true;
@@ -172,10 +234,12 @@ public final class DisplayPresentationTransactionTest {
                 static final Main MAIN = new Main();
                 static class MagicDeskRuntime {
                     static int display = -1;
+                    static int releases;
                     static DisplayInputRequests requests = new DisplayInputRequests();
                     static int inputDisplayId() { return display; }
                     static long inputSelectionVersion() { return requests.version(); }
                     static void releaseSelectedInput(int id, TaskRepository.ActionCallback cb) {
+                        releases++;
                         var request = requests.beginRelease(id);
                         MAIN.post(() -> {
                             if (request != null && request.isCurrent() && display == id) display = -1;
@@ -237,6 +301,6 @@ public final class DisplayPresentationTransactionTest {
                     }
                 }
                 public static void verify() { DisplayPresentations.runAssertions(); }
-                """, "DisplayInputRequests");
+                """, "DisplayInputRequests", "ResourceCleanup");
     }
 }

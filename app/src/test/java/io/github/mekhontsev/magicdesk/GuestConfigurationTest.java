@@ -5,6 +5,40 @@ import java.util.List;
 import static org.junit.Assert.*;
 
 public class GuestConfigurationTest {
+    @Test public void attachedPickerLoadsEachExecutorAndMethodOnce() throws Exception {
+        RuntimeSourceFixture.verify("""
+                enum DesktopExecBackend { APP, SHELL, TERMUX }
+                static class LinuxLaunchRecipe { enum Kind { SCRIPT, MANAGED_GUEST, PROOT } }
+                static class View { static final int VISIBLE=0,GONE=8; int visibility;
+                    void setVisibility(int v) { visibility=v; } }
+                boolean attached, active=true, graphical;
+                DesktopExecBackend backend=DesktopExecBackend.APP, loadedBackend;
+                LinuxLaunchRecipe.Kind kind=LinuxLaunchRecipe.Kind.MANAGED_GUEST, loadedKind;
+                View keyboardFields=new View(); boolean canGraph;
+                java.util.function.Consumer<Boolean> graphicalAvailable=v->canGraph=v;
+                int loads, cancelled;
+                boolean isAttachedToWindow(){return attached;}
+                LinuxLaunchRecipe.Kind selectedKind(){return kind;}
+                void cancel(){cancelled++; loadedBackend=null; loadedKind=null;}
+                void load(LinuxLaunchRecipe.Kind k){loads++;}
+                public static void verify() {
+                    Fixture f=new Fixture(); f.refresh(); check(f.loads==0,"detached picker queried catalog");
+                    f.attached=true; f.refresh(); f.refresh(); f.graphical=true; f.refresh();
+                    check(f.loads==1 && f.canGraph && f.keyboardFields.visibility==View.GONE,"same catalog queried again");
+                    f.backend=DesktopExecBackend.SHELL; f.refresh(); check(f.loads==2,"executor change ignored");
+                    f.kind=LinuxLaunchRecipe.Kind.SCRIPT; f.refresh();
+                    check(f.loads==3 && f.keyboardFields.visibility==View.VISIBLE,"keyboard not exposed for script");
+                    f.graphical=false; f.refresh(); check(f.loads==3 && f.keyboardFields.visibility==View.GONE,"presentation reloaded catalog");
+                    f.backend=DesktopExecBackend.TERMUX; f.kind=LinuxLaunchRecipe.Kind.MANAGED_GUEST; f.refresh();
+                    check(!f.canGraph,"graphical presentation could replace the selected Termux environment");
+                    f.active=false; f.refresh(); int n=f.cancelled; f.refresh();
+                    check(f.loadedKind==null && f.cancelled==n,"inactive catalog retained or repeatedly cancelled");
+                    f.active=true; f.refresh(); check(f.loads==5,"reactivation did not reload");
+                    f.attached=false; f.refresh(); f.attached=true; f.refresh(); check(f.loads==6,"reattachment did not reload");
+                }
+                """ + RuntimeSourceFixture.methods("LinuxEnvironmentPicker","refresh"));
+    }
+
     @Test public void resolverRequiresLiteralAddressesAndNeverInventsServers() {
         String text = GuestDnsConfiguration.servers(List.of("192.0.2.1", "2001:db8::1", "192.0.2.1"));
         assertTrue(text.contains("nameserver 192.0.2.1\n"));
@@ -18,7 +52,22 @@ public class GuestConfigurationTest {
         var env = new LinuxLaunchRecipe.Environment(LinuxLaunchRecipe.Kind.MANAGED_GUEST, "/library/instances/id", DesktopExecBackend.SHELL, "");
         var recipe = LinuxLaunchRecipe.build("Work", env, "", "", "", LinuxLaunchRecipe.Presentation.TERMINAL);
         var arguments = DesktopExecTemplate.expandArguments(recipe.exec, DesktopLaunchArguments.empty(), "Work", "", "");
-        assertEquals("'shroot' 'image' 'login' '/library/instances/id' '--'", arguments);
+        assertEquals("'shroot' 'login' '/library/instances/id' '--'", arguments);
+    }
+
+    @Test public void magicDeskShortcutsOnlyOfferInstalledShrootOrScript() {
+        var shroot = LinuxLaunchRecipe.Kind.MANAGED_GUEST;
+        for (var backend : List.of(DesktopExecBackend.APP, DesktopExecBackend.SHELL)) {
+            for (boolean graphical : List.of(false, true))
+                assertEquals(List.of(shroot, LinuxLaunchRecipe.Kind.SCRIPT), LinuxEnvironmentPicker.methods(backend, graphical));
+            for (String invalid : List.of("", "debian", "./work", "/", "/a\0b"))
+                assertThrows(IllegalArgumentException.class, () -> new LinuxLaunchRecipe.Environment(shroot, invalid, backend, ""));
+            var env = new LinuxLaunchRecipe.Environment(shroot, "/custom library/work", backend, "");
+            var launch = LinuxLaunchRecipe.build("Work", env, "", "", "1000:1000", LinuxLaunchRecipe.Presentation.TERMINAL);
+            assertEquals(backend, launch.execBackend);
+            assertEquals("'shroot' 'login' '/custom library/work' '--user' '1000:1000' '--'",
+                    DesktopExecTemplate.expandArguments(launch.exec, DesktopLaunchArguments.empty(), "Work", "", ""));
+        }
     }
 
     @Test public void graphicsGetsKeyboardFromItsStoreAndRetainsFileIdentity() {

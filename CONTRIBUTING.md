@@ -55,8 +55,10 @@ development cycle after release publication, not as a prerequisite to it.
 
 Urgent fixes may start on `main`, but must be merged back into `develop`.
 Preserve common ancestry between permanent branches: do not squash their merges,
-rewrite published history, or move numbered release tags. The stable installer
-URL stays on `main`; use the script from `develop` when testing unreleased changes.
+rewrite published history, or move numbered release tags. The Linux installer is
+released by [ShrootKit](https://github.com/mekhontsev/shrootkit); the Android
+integration matrix uses the revision pinned at `vendor/shrootkit`, not the moving
+`latest` download.
 
 ## Compatibility Direction
 
@@ -175,15 +177,16 @@ fail; compiler, model and Lint execution errors do. This does not replace the
 normal production-baseline Lint run or older-device testing. See
 [runtime API levels](docs/runtime-api-levels.md) for scope and interpretation.
 
-On Linux or Termux, also run the native PTY, virtual-pointer, process-signal and
-X11 icon/density fixtures:
+On Linux or Termux, also run the native PTY, virtual-pointer, process-signal,
+D-Bus transport and graphics fixtures:
 
 ```sh
 sh scripts/verify-native.sh
 ```
 
-They require a host C compiler and coreutils `timeout`, use only their own
-PTYs and controlled input fixtures, and do not access physical input devices.
+They require a host C compiler, coreutils `timeout`, pkg-config and the host
+D-Bus development files (`libdbus-1-dev` on Debian/Ubuntu, `dbus` on Termux).
+They use their own PTYs, sockets and controlled input fixtures, not physical input devices.
 Linux CI runs the same script and cross-compiles the Android helpers through
 the NDK.
 

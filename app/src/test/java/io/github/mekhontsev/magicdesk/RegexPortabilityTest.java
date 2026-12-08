@@ -52,6 +52,9 @@ public final class RegexPortabilityTest {
         assertEquals("unescaped {", unescapedBrace("name{x"));
         assertNull(unescapedBrace("^\\s*bounds=\\{(\\d+)\\}.*$"));
         assertNull(unescapedBrace("[{}]\\d{2,4}x{3}"));
+        assertNull(unescapedBrace("\\p{Cntrl}+\\P{L}\\x{1F}"));
+        assertEquals("unescaped }", unescapedBrace("\\p{Cntrl}}"));
+        assertEquals("unterminated \\p{", unescapedBrace("\\p{Cntrl"));
     }
 
     /** The regular expression that concatenated Java string literals spell. */
@@ -79,6 +82,13 @@ public final class RegexPortabilityTest {
             final char c = regex.charAt(index);
             if (c == '\\') {
                 index++;
+                // \p{Name}, \P{Name} and \x{hex} delimit their argument with braces.
+                if (index + 1 < regex.length() && "pPx".indexOf(regex.charAt(index)) >= 0
+                        && regex.charAt(index + 1) == '{') {
+                    final int close = regex.indexOf('}', index + 2);
+                    if (close < 0) return "unterminated \\" + regex.charAt(index) + "{";
+                    index = close;
+                }
             } else if (c == '[') {
                 index = classEnd(regex, index);
             } else if (c == '{') {

@@ -43,13 +43,13 @@ final class NotificationCenterController {
                 @Override
                 public void onNotificationsChanged(
                         final DesktopNotificationListenerService.Snapshot snapshot) {
-                    mActivity.runOnUiThread(() -> handleSnapshot(snapshot));
+                    handleSnapshot(snapshot);
                 }
 
                 @Override
                 public void onNotificationPopup(
                         final DesktopNotificationListenerService.Entry entry) {
-                    mActivity.runOnUiThread(() -> showPopup(entry));
+                    showPopup(entry);
                 }
             };
 
@@ -73,6 +73,11 @@ final class NotificationCenterController {
 
     void stop() {
         DesktopNotificationListenerService.removeListener(mListener);
+        final var panels = mActivity.panels();
+        final View transientView = panels == null ? null : panels.requestedTransient();
+        if (transientView != null && transientView.getTag() instanceof DesktopNotificationListenerService.Entry) {
+            panels.hideTransient();
+        }
     }
 
     void refresh() {
@@ -88,6 +93,12 @@ final class NotificationCenterController {
         mPanel.setVisibility(View.GONE);
         mPanel.setClickable(true);
         mPanel.setFocusable(true);
+        mPanel.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View view) {
+                DesktopNotificationListenerService.markAllRead();
+            }
+            @Override public void onViewDetachedFromWindow(View view) { }
+        });
         return mPanel;
     }
 
@@ -136,7 +147,6 @@ final class NotificationCenterController {
             return;
         }
         mActivity.captureInteractionStackForPanel();
-        DesktopNotificationListenerService.markAllRead();
         render();
         final Rect area = mActivity.getDesktopPanelAreaBounds();
         final int margin = dp(8);
@@ -159,6 +169,11 @@ final class NotificationCenterController {
         mSnapshot = snapshot;
         updateBadge();
         final DesktopPanelWindowController panels = mActivity.panels();
+        final View transientView = panels == null ? null : panels.requestedTransient();
+        if (transientView != null && transientView.getTag() instanceof DesktopNotificationListenerService.Entry shown
+                && !snapshot.entries.contains(shown)) {
+            panels.hideTransient();
+        }
         if (panels != null && panels.isRequested(mPanel)) {
             render();
         }
@@ -466,11 +481,11 @@ final class NotificationCenterController {
             dismiss.setOnClickListener(view -> {
                 final DesktopPanelWindowController panels =
                         mActivity.panels();
-                if (popup && panels != null) {
+                if (popup && panels != null && panels.requestedTransient() == item) {
                     panels.hideTransient();
                 }
                 DesktopNotificationListenerService.dismissNotification(
-                        entry.key);
+                        entry);
             });
             final LinearLayout.LayoutParams params =
                     new LinearLayout.LayoutParams(dp(34), dp(34));
@@ -551,6 +566,9 @@ final class NotificationCenterController {
 
     private Drawable loadIcon(
             final DesktopNotificationListenerService.Entry entry) {
+        if (!mActivity.appProfile().owns(entry.userId)) {
+            return mActivity.getDrawable(android.R.drawable.sym_def_app_icon);
+        }
         if (entry.icon != null) {
             try {
                 final Drawable icon = entry.icon.loadDrawable(mActivity);
@@ -582,10 +600,11 @@ final class NotificationCenterController {
             return;
         }
         if (panels.isRequested(mPanel)) {
-            DesktopNotificationListenerService.markRead(entry.key);
+            DesktopNotificationListenerService.markRead(entry);
             return;
         }
         final View popup = createItem(entry, true);
+        popup.setTag(entry);
         final Rect area = mActivity.getDesktopPanelAreaBounds();
         final int areaWidth = area.width();
         final int areaHeight = area.height();
@@ -608,23 +627,26 @@ final class NotificationCenterController {
     private boolean isDeviceLocked() {
         final KeyguardManager manager =
                 mActivity.getSystemService(KeyguardManager.class);
-        return manager != null && manager.isDeviceLocked();
+        return manager == null || manager.isDeviceLocked();
     }
 
     private void openNotification(
             final DesktopNotificationListenerService.Entry entry) {
-        if (entry == null) {
+        if (!DesktopNotificationListenerService.isCurrent(entry)) {
             return;
         }
         mActivity.hideAllPanels();
         if (entry.hasContentIntent) {
-            DesktopNotificationListenerService.openNotificationAsync(
+            AndroidDesktopActionDispatcher.notification(
                     mActivity,
-                    entry.key,
+                    entry, null,
                     mActivity.getCurrentDisplayId(),
-                    success -> {
-                        if (!success) {
+                    result -> {
+                        if (mActivity.isActivityUnavailable()) return;
+                        if (result.definitiveFailure() && DesktopNotificationListenerService.isCurrent(entry)) {
                             launchNotificationApplication(entry);
+                        } else if (!result.success) {
+                            mActivity.setErrorStatus("NOTIFICATIONS-003", result.message);
                         }
                     });
             return;
@@ -651,17 +673,17 @@ final class NotificationCenterController {
             final DesktopNotificationListenerService.Entry entry,
             final DesktopNotificationListenerService.ActionEntry action) {
         mActivity.hideAllPanels();
-        DesktopNotificationListenerService.invokeActionAsync(
+        AndroidDesktopActionDispatcher.notification(
                 mActivity,
-                entry.key,
+                entry,
                 action.index,
                 mActivity.getCurrentDisplayId(),
-                success -> {
-                    if (!success) {
+                result -> {
+                    if (!result.success && !mActivity.isActivityUnavailable()) {
                         mActivity.setErrorStatus(
                                 "NOTIFICATIONS-004",
-                                mActivity.getString(
-                                        R.string.status_notification_action_failed));
+                                result.definitiveFailure() ? mActivity.getString(
+                                        R.string.status_notification_action_failed) : result.message);
                     }
                 });
     }
@@ -685,8 +707,11 @@ final class NotificationCenterController {
                     action,
                     mActivity.getCurrentDisplayId(),
                     result -> {
-                        if (!result.success) {
+                        if (mActivity.isActivityUnavailable()) return;
+                        if (result.definitiveFailure()) {
                             openNotificationAccessFallback();
+                        } else if (!result.success) {
+                            mActivity.setErrorStatus("NOTIFICATIONS-005", result.message);
                         }
                     });
         } catch (Exception error) {

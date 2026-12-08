@@ -53,9 +53,19 @@ public final class AutomationFileTransfersTest {
         org.junit.Assert.assertThrows(java.io.IOException.class, () -> transfers().execute("files.upload_begin", begin()));
         final long old = System.currentTimeMillis() - AutomationFileTransfers.ABANDONED_AFTER_MILLIS - 60_000;
         try (var records = Files.list(journal)) {
-            records.forEach(record -> record.toFile().setLastModified(old));
+            for (Path record : records.toList()) Files.setLastModifiedTime(record,
+                    java.nio.file.attribute.FileTime.fromMillis(old));
         }
+        String resumed = "abandoned_0_1234567890";
+        transfers().execute("files.upload_status", new JSONObject().put("transferId", resumed));
         assertEquals("active", transfers().execute("files.upload_begin", begin()).getString("state"));
+        assertTrue(Files.exists(files.root().resolve(".part-" + resumed)));
+        assertEquals("active", transfers().execute("files.upload_status",
+                new JSONObject().put("transferId", resumed)).getString("state"));
+        try (var parts = Files.list(files.root())) {
+            assertEquals(AutomationFileTransfers.MAX_TRANSFERS, parts.filter(
+                    path -> path.getFileName().toString().startsWith(".part-")).count());
+        }
     }
 
     @Test public void wrongRetryOffsetDigestAndIdReuseAreRejected() throws Exception {
@@ -69,6 +79,23 @@ public final class AutomationFileTransfersTest {
         Files.write(part, new byte[bytes.length]);
         assertThrows(IOException.class, () -> transfers().execute("files.upload_commit", id()));
         assertFalse(Files.exists(files.path(target())));
+    }
+
+    @Test public void numericArgumentsCannotWrapToAValidSizeOrOffset() throws Exception {
+        var overflow = java.math.BigInteger.ONE.shiftLeft(64);
+        assertThrows(IllegalArgumentException.class, () ->
+                transfers().execute("files.upload_begin", begin().put("size", overflow)));
+        transfers().execute("files.upload_begin", begin());
+        assertThrows(IllegalArgumentException.class, () ->
+                transfers().execute("files.upload_chunk", chunk().put("offset", overflow)));
+        assertEquals(0L, transfers().execute("files.upload_status", id()).getLong("offset"));
+        Files.write(files.path(target()), bytes);
+        var download = id().put("transferId", "download_1234567890");
+        transfers().execute("files.download_begin", download.put("path", target()));
+        assertThrows(IllegalArgumentException.class, () -> transfers().execute("files.download_chunk",
+                download.put("offset", overflow)));
+        assertThrows(IllegalArgumentException.class, () -> transfers().execute("files.download_chunk",
+                download.put("offset", 0).put("length", (1L << 32) + 1)));
     }
 
     @Test public void committedMoveCanBeRecoveredBeforeJournalCommit() throws Exception {
@@ -108,6 +135,43 @@ public final class AutomationFileTransfersTest {
         assertFalse(Files.exists(files.path(target())));
     }
 
+    @Test public void consumeKeepsOnlyTheVerifiedOpenFileAndNeverTouchesTheDestination() throws Exception {
+        var transfer = transfers();
+        var store = new Storage();
+        String sha = begin().getString("sha256");
+        Files.writeString(files.path(target()), "existing");
+        transfer.execute("files.upload_begin", begin());
+        assertThrows(IllegalArgumentException.class, () -> transfer.takeUpload(ID, sha, f -> store.read(f, 0)));
+        transfer.execute("files.upload_chunk", chunk());
+        assertThrows(IllegalArgumentException.class, () -> transfer.takeUpload(ID, "0".repeat(64), f -> store.read(f, 0)));
+        try (var fd = transfers().takeUpload(ID, sha, f -> store.read(f, 0))) {
+            assertFalse(Files.exists(files.root().resolve(".part-" + ID)));
+            transfers().execute("files.upload_abort", id());
+            assertArrayEquals(bytes, fd.readAllBytes());
+        }
+        assertEquals("consumed", transfers().execute("files.upload_status", id()).getString("state"));
+        assertThrows(IllegalArgumentException.class, () -> transfer.execute("files.upload_commit", id()));
+        assertThrows(IllegalArgumentException.class, () -> transfer.takeUpload(ID, sha, f -> store.read(f, 0)));
+        assertEquals("existing", Files.readString(files.path(target())));
+    }
+
+    @Test public void consumedUploadNeverFollowsACommittedOrReplacedPath() throws Exception {
+        var transfer = transfers(); var store = new Storage();
+        String sha = begin().getString("sha256");
+        transfer.execute("files.upload_begin", begin());
+        transfer.execute("files.upload_chunk", chunk());
+        var part = files.root().resolve(".part-" + ID);
+        var saved = part.resolveSibling("saved");
+        Files.move(part, saved);
+        Files.writeString(part, "replacement");
+        assertThrows(IOException.class, () -> transfer.takeUpload(ID, sha, f -> store.read(f, 0)));
+        assertEquals("replacement", Files.readString(part));
+        Files.move(saved, part, StandardCopyOption.REPLACE_EXISTING);
+        transfer.execute("files.upload_commit", id());
+        assertThrows(IllegalArgumentException.class, () -> transfer.takeUpload(ID, sha, f -> store.read(f, 0)));
+        assertArrayEquals(bytes, Files.readAllBytes(files.path(target())));
+    }
+
     @Test public void abortNeverDeletesReplacementFile() throws Exception {
         transfers().execute("files.upload_begin", begin());
         final Path part = files.root().resolve(".part-" + ID);
@@ -123,6 +187,13 @@ public final class AutomationFileTransfersTest {
             transfers().execute("files.upload_begin", begin().put("transferId", "transfer_1234567890_" + i));
         }
         assertThrows(IOException.class, () -> transfers().execute("files.upload_begin", begin()));
+    }
+
+    @Test public void oversizedJournalRejectsBeginAndCleansTheStagedUpload() throws Exception {
+        String path = files.root().resolve("x".repeat(16384)).toString();
+        assertThrows(IOException.class, () -> transfers().execute("files.upload_begin", begin().put("path", path)));
+        assertFalse(Files.exists(files.root().resolve(".part-" + ID)));
+        assertEquals("active", transfers().execute("files.upload_begin", begin()).getString("state"));
     }
 
     private final class Storage implements AutomationFileTransfers.Storage {

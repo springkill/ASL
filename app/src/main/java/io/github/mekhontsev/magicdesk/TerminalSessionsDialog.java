@@ -75,8 +75,8 @@ final class TerminalSessionsDialog {
     }
 
     private static ToolLaunchTarget currentTarget(Activity activity) {
-        return ToolLaunchTarget.resolve("auto", activity.getDisplay() == null
-                ? 0 : activity.getDisplay().getDisplayId(), DesktopRuntimeBridge.workspaceDisplayIds());
+        return DesktopRuntimeBridge.resolveToolTarget("auto", activity.getDisplay() == null
+                ? 0 : activity.getDisplay().getDisplayId());
     }
 
     static void show(Activity activity, ToolLaunchTarget target, String uniqueId) {
@@ -186,7 +186,7 @@ final class TerminalSessionsDialog {
 
     private void open(TerminalSessions.Item item) {
         if (item.terminal() != null) openIntent(CommandConsoleActivity.attachIntent(activity, item.terminal()));
-        else prepareTmux(item.tmux().id, null);
+        else TmuxSessionProvider.resolve(activity, item.tmux(), this::tmuxSelected);
     }
 
     private void openIntent(Intent intent) {
@@ -196,14 +196,11 @@ final class TerminalSessionsDialog {
         else TerminalSessions.open(activity, intent, target, uniqueId, presentation, this::result);
     }
 
-    private void prepareTmux(String id, String name) {
-        TmuxSessionProvider.prepare(activity, id, name, (session, error) -> {
+    private void tmuxSelected(TmuxSessionProvider.Selection selected, Throwable error) {
+        activity.runOnUiThread(() -> {
+            if (activity.isFinishing() || activity.isDestroyed()) return;
             if (error != null) { result(error); return; }
-            TmuxSessionProvider.list(activity, (snapshot, failure) -> activity.runOnUiThread(() -> {
-                if (activity.isFinishing() || activity.isDestroyed()) return;
-                if (failure != null) { result(failure); return; }
-                openIntent(TerminalSessions.tmuxIntent(activity, session, snapshot));
-            }));
+            openIntent(TerminalSessions.tmuxIntent(activity, selected));
         });
     }
 
@@ -223,7 +220,7 @@ final class TerminalSessionsDialog {
                             final int choice = choices.get(index);
                             if (choice == R.string.guest_environments) { chooseGuest(); return; }
                             if (choice == R.string.console_tmux_new_session) editName(activity.getString(R.string.console_tmux_new_session), "", name -> {
-                                TmuxSessionProvider.normalizeName(name); prepareTmux(null, name);
+                                TmuxSessionProvider.prepare(activity, null, name, this::tmuxSelected);
                             });
                             else {
                                 var backend = choice == R.string.console_app_title ? DesktopExecBackend.APP
@@ -236,8 +233,7 @@ final class TerminalSessionsDialog {
 
     private void chooseGuest() {
         final var picker = UiDialogs.builder(activity).setTitle(R.string.guest_environments)
-                .setMessage(R.string.guest_loading).setNegativeButton(android.R.string.cancel, null)
-                .setNeutralButton(R.string.linux_install_title, (dialog, which) -> openInstaller()).create();
+                .setMessage(R.string.guest_loading).setNegativeButton(android.R.string.cancel, null).create();
         picker.show();
         try {
             var request = GuestEnvironmentCatalog.load(activity, (entries, error) -> activity.runOnUiThread(() -> {
@@ -254,17 +250,10 @@ final class TerminalSessionsDialog {
                                     var entry = entries.get(index);
                                     guestActions(entry);
                                 })
-                        .setNeutralButton(R.string.linux_install_title, (dialog, which) -> openInstaller())
                         .setNegativeButton(android.R.string.cancel, null).show();
             }));
             picker.setOnDismissListener(dialog -> { try { request.close(); } catch (java.io.IOException ignored) { } });
         } catch (RuntimeException error) { picker.setMessage(ShellAccess.usefulMessage(error)); }
-    }
-
-    private void openInstaller() {
-        if (activity.isFinishing() || activity.isDestroyed()) return;
-        dismiss();
-        ToolApplications.openSibling(activity, LinuxInstallActivity.createIntent(activity), this::result);
     }
 
     private void guestActions(GuestEnvironmentCatalog.Entry entry) {
@@ -323,8 +312,8 @@ final class TerminalSessionsDialog {
                 slot.close();
                 if (queries.isClosed() || activity.isFinishing() || activity.isDestroyed()) return;
                 if (error != null) { result(error); return; }
-                var live = catalog.find(selected.id);
-                if (live == null || live.createdSeconds != selected.createdSeconds) {
+                var live = catalog.findSame(selected);
+                if (live == null) {
                     result(new IllegalStateException("tmux session no longer exists")); return;
                 }
                 var client = ConsoleTerminalRegistry.observeGuestTmux(entry, catalog).get(live.id);

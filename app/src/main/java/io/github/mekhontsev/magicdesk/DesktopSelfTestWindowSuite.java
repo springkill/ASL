@@ -5,7 +5,7 @@ import static io.github.mekhontsev.magicdesk.DesktopSelfTestSteps.require;
 import static io.github.mekhontsev.magicdesk.DesktopSelfTestSteps.usefulMessage;
 import static io.github.mekhontsev.magicdesk.DesktopSelfTestTasks.POLL_MILLIS;
 import static io.github.mekhontsev.magicdesk.DesktopSelfTestTasks.STEP_TIMEOUT_MILLIS;
-import static io.github.mekhontsev.magicdesk.DesktopSelfTestTasks.findTaskOnAnyDisplay;
+import static io.github.mekhontsev.magicdesk.DesktopSelfTestTasks.findTaskById;
 import static io.github.mekhontsev.magicdesk.DesktopSelfTestTasks.waitForFrontTask;
 import static io.github.mekhontsev.magicdesk.DesktopSelfTestTasks.waitForTask;
 import static io.github.mekhontsev.magicdesk.DesktopSelfTestTasks.waitForTaskAbsent;
@@ -21,8 +21,6 @@ import android.view.Display;
 
 import java.io.IOException;
 import java.util.Collections;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
 
 import io.github.mekhontsev.magicdesk.DesktopSelfTestSteps.AbortSelfTest;
 import io.github.mekhontsev.magicdesk.DesktopSelfTestSteps.CheckedSupplier;
@@ -59,6 +57,7 @@ final class DesktopSelfTestWindowSuite {
         verifyDisplayGeometry(appContext, displayId, target, result);
 
         final int targetDisplayId = displayId;
+        DesktopSelfTestHostObserver.expectWorkspace(targetDisplayId);
         DesktopSelfTestPhoneUiObserver.begin(targetDisplayId);
         samplePhoneUiBestEffort();
         final TaskStackParser.Entry preparedDesktop = require(
@@ -138,8 +137,6 @@ final class DesktopSelfTestWindowSuite {
         sampleDesktopSurface(
                 initialSurfaceObservation, surfaceReference, "front");
         final int targetFixtureTaskId = initialLaunch.taskId;
-        DesktopSelfTestPhoneUiObserver.allowPhoneFixtureTask(
-                targetFixtureTaskId);
         check(result,
                 "WINDOW-007",
                 "Initial rendered task window state",
@@ -217,6 +214,7 @@ final class DesktopSelfTestWindowSuite {
                     "Preserve desktop surface during task transfer",
                     "an external display was not selected");
         } else {
+            DesktopSelfTestPhoneUiObserver.expectPhoneFixture(targetFixtureTaskId);
             require(result,
                     "WINDOW-009",
                     "Move existing task to phone fullscreen",
@@ -244,6 +242,7 @@ final class DesktopSelfTestWindowSuite {
                             windowBounds,
                             captureSource,
                             settledGeometry)));
+            DesktopSelfTestPhoneUiObserver.expectPhoneFixture(-1);
             samplePhoneUiBestEffort();
             if (!taskTransfer.probeError.isEmpty()) {
                 result.add(DesktopSelfTestResult.State.NOT_TESTED,
@@ -319,7 +318,7 @@ final class DesktopSelfTestWindowSuite {
                                 Integer.valueOf(targetFixtureTaskId))));
             }
             final TaskStackParser.Entry task = waitForTask(
-                    targetDisplayId, FIXTURE_CLASS,
+                    targetDisplayId, targetFixtureTaskId,
                     entry -> presentation.floating(entry)
                             && entry.visible
                             && DesktopSelfTestGeometry.matches(
@@ -355,7 +354,7 @@ final class DesktopSelfTestWindowSuite {
             ShellAccess.run(TaskRepository.createFullscreenTransitionCommand(
                     targetDisplayId, targetFixtureTaskId));
             final TaskStackParser.Entry task = waitForTask(
-                    targetDisplayId, FIXTURE_CLASS,
+                    targetDisplayId, targetFixtureTaskId,
                     entry -> "fullscreen".equals(entry.windowingMode));
             // The command bypasses the plane owner, as a native caption does.
             // Its fullscreen hierarchy exists only after the observer adopts it.
@@ -380,7 +379,7 @@ final class DesktopSelfTestWindowSuite {
             ShellAccess.run(TaskRepository.createFreeformTransitionCommand(
                     targetDisplayId, targetFixtureTaskId, windowBounds));
             final TaskStackParser.Entry task = waitForTask(
-                    targetDisplayId, FIXTURE_CLASS,
+                    targetDisplayId, targetFixtureTaskId,
                     entry -> presentation.floating(entry)
                             && DesktopSelfTestGeometry.matches(
                                     entry.bounds, windowBounds));
@@ -503,8 +502,6 @@ final class DesktopSelfTestWindowSuite {
                     return new SettledWindowLaunch(observation, settled);
                 });
         final int immersiveTaskId = launch.settled.taskId;
-        DesktopSelfTestPhoneUiObserver.allowPhoneFixtureTask(
-                immersiveTaskId);
         final String additionalPeerToken =
                 Long.toHexString(System.nanoTime());
         final SettledWindowLaunch additionalPeerLaunch = require(
@@ -538,8 +535,6 @@ final class DesktopSelfTestWindowSuite {
                     return new SettledWindowLaunch(observation, settled);
                 });
         final int secondPeerTaskId = additionalPeerLaunch.settled.taskId;
-        DesktopSelfTestPhoneUiObserver.allowPhoneFixtureTask(
-                secondPeerTaskId);
         require(result,
                 "WINDOW-020-PREPARE",
                 "Prepare two fullscreen peers around app fullscreen",
@@ -566,7 +561,7 @@ final class DesktopSelfTestWindowSuite {
                                     && presentation.floating(entry));
                     waitForFrontTask(displayId, immersiveTaskId);
                     DesktopSelfTestFixtureState.clearImmersive(appContext);
-                    setFixtureImmersive(token, true);
+                    DesktopSelfTestActivity.requestImmersive(appContext, token, true);
                     DesktopSelfTestFixtureState.awaitImmersive(
                             appContext, token, displayId, true);
                     final Rect immersiveSurfaceBounds =
@@ -639,13 +634,7 @@ final class DesktopSelfTestWindowSuite {
                     // Clear the old instance's acknowledgement: success must
                     // come from the recreated client and its rendered surface.
                     DesktopSelfTestFixtureState.clearImmersive(appContext);
-                    ShellAccess.run("/system/bin/am broadcast --user 0 -a "
-                            + ShellCommandLine.quote(
-                                    DesktopSelfTestActivity.ACTION_RECREATE)
-                            + " -p " + ShellCommandLine.quote(PACKAGE_NAME)
-                            + " --es " + ShellCommandLine.quote(
-                                    DesktopSelfTestActivity.EXTRA_TARGET_TOKEN)
-                            + " " + ShellCommandLine.quote(token));
+                    DesktopSelfTestActivity.requestRecreation(appContext, token);
                     DesktopSelfTestFixtureState.awaitImmersive(
                             appContext, token, displayId, true);
                     final Rect surfaceBounds = DesktopSelfTestFixtureState
@@ -669,7 +658,7 @@ final class DesktopSelfTestWindowSuite {
                 "Restore application-requested window bounds",
                 () -> {
                     DesktopSelfTestFixtureState.clearImmersive(appContext);
-                    setFixtureImmersive(token, false);
+                    DesktopSelfTestActivity.requestImmersive(appContext, token, false);
                     DesktopSelfTestFixtureState.awaitImmersive(
                             appContext, token, displayId, false);
                     final DesktopSelfTestTasks.WindowPresentation presentation =
@@ -930,7 +919,7 @@ final class DesktopSelfTestWindowSuite {
             DesktopSelfTestInputSuite.waitForTaskInputFocus(
                     displayId, taskId);
             DesktopSelfTestFixtureState.clearImmersive(appContext);
-            setFixtureImmersive(token, true);
+            DesktopSelfTestActivity.requestImmersive(appContext, token, true);
             DesktopSelfTestFixtureState.awaitImmersive(
                     appContext, token, displayId, true);
             waitForTask(
@@ -942,7 +931,7 @@ final class DesktopSelfTestWindowSuite {
             DesktopSelfTestHostObserver.stage(
                     "WINDOW-019-RESTORE-" + (index + 1));
             DesktopSelfTestFixtureState.clearImmersive(appContext);
-            setFixtureImmersive(token, false);
+            DesktopSelfTestActivity.requestImmersive(appContext, token, false);
             DesktopSelfTestFixtureState.awaitImmersive(
                     appContext, token, displayId, false);
             waitForTask(
@@ -980,30 +969,20 @@ final class DesktopSelfTestWindowSuite {
         }
         final DesktopTransitionSurfaceProbe.Reference expected =
                 surfaceReference.reference;
-        final String output = ShellAccess.run(
-                DesktopTransitionSurfaceProbe.createCaptureCommand(
-                        expected.captureSource,
-                        expected.x,
-                        expected.y));
-        final DesktopTransitionSurfaceProbe.Reference actual =
-                DesktopTransitionSurfaceProbe.parseReference(
-                        expected.captureSource,
-                        expected.x,
-                        expected.y,
-                        output);
-        if (!fixture.matchesRenderedColor(actual.color)) {
+        final int actual = ShellAccess.captureDisplayPixel(expected.captureSource, expected.x, expected.y);
+        if (!fixture.matchesRenderedColor(actual)) {
             throw new IOException("underlying fullscreen surface changed after "
                     + stage
                     + ": expected="
                     + DesktopTransitionSurfaceProbe.formatColor(fixture.color())
                     + ", actual="
-                    + DesktopTransitionSurfaceProbe.formatColor(actual.color));
+                    + DesktopTransitionSurfaceProbe.formatColor(actual));
         }
         if (samples.length() > 0) {
             samples.append(',');
         }
         samples.append(stage).append(':').append(
-                DesktopTransitionSurfaceProbe.formatColor(actual.color));
+                DesktopTransitionSurfaceProbe.formatColor(actual));
     }
 
     private static String verifyFullscreenFixtureSurface(
@@ -1016,12 +995,10 @@ final class DesktopSelfTestWindowSuite {
                     "fullscreen fixture or content has no bounds");
         }
         final int edgeTolerance = 2;
-        if (contentBounds.left > fullscreenBounds.left + edgeTolerance
-                || contentBounds.right
-                        < fullscreenBounds.right - edgeTolerance
+        if (Math.abs((long) contentBounds.left - fullscreenBounds.left) > edgeTolerance
+                || Math.abs((long) contentBounds.right - fullscreenBounds.right) > edgeTolerance
                 || contentBounds.top < fullscreenBounds.top - edgeTolerance
-                || contentBounds.bottom
-                        > fullscreenBounds.bottom + edgeTolerance) {
+                || contentBounds.bottom > fullscreenBounds.bottom + edgeTolerance) {
             throw new IOException("fullscreen fixture content is outside its"
                     + " task: task="
                     + DesktopSelfTestGeometry.format(fullscreenBounds)
@@ -1051,14 +1028,18 @@ final class DesktopSelfTestWindowSuite {
                     + ", content="
                     + DesktopSelfTestGeometry.format(contentBounds));
         }
-        final int gapStart;
-        final int gapEnd;
-        if (topGap >= bottomGap) {
-            gapStart = fullscreenBounds.top;
-            gapEnd = contentBounds.top;
+        // A verdict describes one composed frame, including any letterbox.
+        final int[] x, y;
+        if (letterboxed) {
+            final int gapStart = topGap >= bottomGap ? fullscreenBounds.top : contentBounds.bottom;
+            final int gapLength = Math.max(topGap, bottomGap);
+            x = new int[]{contentX, contentX, markerX, fullscreenBounds.centerX(), fullscreenBounds.centerX()};
+            y = new int[]{contentTopY, contentCenterY, contentCenterY,
+                    gapStart + Math.max(1, gapLength / 3), gapStart + Math.max(1, gapLength * 2 / 3)};
         } else {
-            gapStart = contentBounds.bottom;
-            gapEnd = fullscreenBounds.bottom;
+            x = new int[]{contentX, contentX, markerX, contentX};
+            y = new int[]{contentTopY, contentCenterY, contentCenterY,
+                    fullscreenBounds.top + Math.min(20, Math.max(1, fullscreenBounds.height() / 8))};
         }
         int contentTopColor = 0;
         int contentCenterColor = 0;
@@ -1069,34 +1050,22 @@ final class DesktopSelfTestWindowSuite {
         final long deadline = SystemClock.uptimeMillis()
                 + STEP_TIMEOUT_MILLIS;
         do {
-            contentTopColor = captureSurfaceColor(
-                    captureSource, contentX, contentTopY);
-            contentCenterColor = captureSurfaceColor(
-                    captureSource, contentX, contentCenterY);
-            markerColor = captureSurfaceColor(
-                    captureSource, markerX, contentCenterY);
+            DesktopSelfTestRunState.checkpoint();
+            final int[] frame = ShellAccess.captureDisplayPixels(captureSource, x, y);
+            contentTopColor = frame[0];
+            contentCenterColor = frame[1];
+            markerColor = frame[2];
             boolean settled = isTransitionFixtureColor(contentCenterColor)
                     && DesktopTransitionSurfaceProbe.sameColor(
                             contentTopColor, contentCenterColor)
                     && isSurfaceMarkerColor(markerColor);
-            if (settled && !letterboxed) {
-                final int frameTopY = fullscreenBounds.top
-                        + Math.min(20, Math.max(
-                                1, fullscreenBounds.height() / 8));
-                frameTopColor = captureSurfaceColor(
-                        captureSource, contentX, frameTopY);
-                settled = isTransitionFixtureColor(frameTopColor);
-            }
-            if (settled && letterboxed) {
-                final int gapLength = gapEnd - gapStart;
-                final int firstY = gapStart + Math.max(1, gapLength / 3);
-                final int secondY = gapStart
-                        + Math.max(1, gapLength * 2 / 3);
-                gapFirstColor = captureSurfaceColor(
-                        captureSource, fullscreenBounds.centerX(), firstY);
-                gapSecondColor = captureSurfaceColor(
-                        captureSource, fullscreenBounds.centerX(), secondY);
-                settled = !DesktopTransitionSurfaceProbe.sameColor(
+            if (!letterboxed) {
+                frameTopColor = frame[3];
+                settled &= isTransitionFixtureColor(frameTopColor);
+            } else {
+                gapFirstColor = frame[3];
+                gapSecondColor = frame[4];
+                settled &= !DesktopTransitionSurfaceProbe.sameColor(
                                 contentCenterColor, gapFirstColor)
                         && DesktopTransitionSurfaceProbe.sameColor(
                                 gapFirstColor, gapSecondColor);
@@ -1174,17 +1143,6 @@ final class DesktopSelfTestWindowSuite {
                 && (color & 0xFF) >= 200;
     }
 
-    private static int captureSurfaceColor(
-            final DisplayCaptureSource captureSource,
-            final int x,
-            final int y) throws IOException {
-        final String output = ShellAccess.run(
-                DesktopTransitionSurfaceProbe.createCaptureCommand(
-                        captureSource, x, y));
-        return DesktopTransitionSurfaceProbe.parseReference(
-                captureSource, x, y, output).color;
-    }
-
     private static void verifyDesktopSurfaceMatches(
             final DesktopSelfTestResult result,
             final String code,
@@ -1196,36 +1154,14 @@ final class DesktopSelfTestWindowSuite {
                     code, label, surfaceReference.error);
             return;
         }
-        try {
-            final DesktopTransitionSurfaceProbe.Reference expected =
-                    surfaceReference.reference;
-            final String output = ShellAccess.run(
-                    DesktopTransitionSurfaceProbe.createCaptureCommand(
-                            expected.captureSource,
-                            expected.x,
-                            expected.y));
-            final DesktopTransitionSurfaceProbe.Reference actual =
-                    DesktopTransitionSurfaceProbe.parseReference(
-                            expected.captureSource,
-                            expected.x,
-                            expected.y,
-                            output);
-            final boolean restored = isStableDesktopPixel(
-                    expected.color, actual.color);
-            result.add(restored
-                            ? DesktopSelfTestResult.State.PASS
-                            : DesktopSelfTestResult.State.FAIL,
-                    code,
-                    label,
-                    "expected=" + DesktopTransitionSurfaceProbe.formatColor(
-                            expected.color)
-                            + ", actual="
-                            + DesktopTransitionSurfaceProbe.formatColor(
-                                    actual.color));
-        } catch (IOException | IllegalArgumentException error) {
-            result.add(DesktopSelfTestResult.State.FAIL,
-                    code, label, usefulMessage(error));
-        }
+        check(result, code, label, () -> {
+            final DesktopTransitionSurfaceProbe.Reference expected = surfaceReference.reference;
+            final int actual = ShellAccess.captureDisplayPixel(expected.captureSource, expected.x, expected.y);
+            final String detail = "expected=" + DesktopTransitionSurfaceProbe.formatColor(expected.color)
+                    + ", actual=" + DesktopTransitionSurfaceProbe.formatColor(actual);
+            if (!isStableDesktopPixel(expected.color, actual)) throw new IOException(detail);
+            return detail;
+        });
     }
 
     private static DesktopTransitionSurfaceProbe.Observation
@@ -1246,18 +1182,8 @@ final class DesktopSelfTestWindowSuite {
         final DesktopTransitionSurfaceProbe.Reference expected =
                 surfaceReference.reference;
         try {
-            final String output = ShellAccess.run(
-                    DesktopTransitionSurfaceProbe.createCaptureCommand(
-                            expected.captureSource,
-                            expected.x,
-                            expected.y));
-            final DesktopTransitionSurfaceProbe.Reference actual =
-                    DesktopTransitionSurfaceProbe.parseReference(
-                            expected.captureSource,
-                            expected.x,
-                            expected.y,
-                            output);
-            observation.sample(stage, actual.color);
+            observation.sample(stage,
+                    ShellAccess.captureDisplayPixel(expected.captureSource, expected.x, expected.y));
         } catch (IOException | IllegalArgumentException error) {
             observation.recordError(usefulMessage(error));
         }
@@ -1304,24 +1230,6 @@ final class DesktopSelfTestWindowSuite {
                         - ((actual >>> 8) & 0xFF)) <= tolerance
                 && Math.abs((expected & 0xFF) - (actual & 0xFF))
                         <= tolerance;
-    }
-
-    private static void setFixtureImmersive(
-            final String token,
-            final boolean enabled)
-            throws IOException {
-        ShellAccess.run("/system/bin/am broadcast --user 0 -a "
-                + ShellCommandLine.quote(
-                        DesktopSelfTestActivity.ACTION_SET_IMMERSIVE)
-                + " -p " + ShellCommandLine.quote(PACKAGE_NAME)
-                + " --ez "
-                + ShellCommandLine.quote(
-                        DesktopSelfTestActivity.EXTRA_IMMERSIVE)
-                + " " + enabled
-                + " --es "
-                + ShellCommandLine.quote(
-                        DesktopSelfTestActivity.EXTRA_TARGET_TOKEN)
-                + " " + ShellCommandLine.quote(token));
     }
 
     private static void verifyDisplayGeometry(
@@ -1400,17 +1308,8 @@ final class DesktopSelfTestWindowSuite {
 
     private static <T> T preservePhoneTouchpad(
             final CheckedSupplier<T> operation) throws Exception {
-        final boolean preserve = DesktopOperations.isTouchpadVisible();
-        if (preserve) {
-            MagicDeskRuntime.expectTouchpadDisplacement();
-        }
-        try {
+        try (var scope = WindowedTaskLaunchLease.acquire(MagicDeskRuntime.inputDisplayId())) {
             return operation.run();
-        } finally {
-            if (preserve) {
-                MagicDeskRuntime.finishTouchpadPreservation();
-                DesktopOperations.restoreTouchpadIfMissing();
-            }
         }
     }
 
@@ -1689,28 +1588,18 @@ final class DesktopSelfTestWindowSuite {
         final ComponentName component =
                 new ComponentName(PACKAGE_NAME, FIXTURE_CLASS);
         final boolean freeform = bounds != null;
-        final TaskStackParser.Entry currentTask = findTaskOnAnyDisplay(
-                ShellAccess.run("/system/bin/cmd activity stack list"),
-                FIXTURE_CLASS);
-        if (currentTask == null || currentTask.taskId != taskId) {
+        final TaskStackParser.Entry currentTask = findTaskById(DesktopSelfTestTasks.readStack(), taskId);
+        if (currentTask == null || !(DesktopSelfTestTasks.hasClass(currentTask.componentName, FIXTURE_CLASS)
+                || DesktopSelfTestTasks.hasClass(currentTask.topActivityName, FIXTURE_CLASS))) {
             throw new IOException("task " + taskId + " is unavailable");
         }
         if (!freeform) {
             if (currentTask.displayId != displayId) {
-                final String output = DesktopTaskTransfer.moveFullscreen(
+                DesktopTaskTransfer.moveFullscreen(
                         taskId,
                         currentTask.displayId,
                         displayId,
                         DesktopTaskDensity.UNCHANGED);
-                if (!output.contains("task-fullscreen-move=" + taskId)) {
-                    throw new IOException(output.trim());
-                }
-                waitForTask(
-                        displayId,
-                        FIXTURE_CLASS,
-                        entry -> entry.taskId == taskId
-                                && "fullscreen".equals(
-                                        entry.windowingMode));
             } else {
                 ShellAccess.run(
                         TaskRepository.createFullscreenTransitionCommand(
@@ -1744,11 +1633,6 @@ final class DesktopSelfTestWindowSuite {
                     bounds,
                     surfaceReference.reference,
                     DesktopTaskDensity.UNCHANGED);
-            final String expectedOutput =
-                    "task-freeform-move=" + taskId;
-            if (!output.contains(expectedOutput)) {
-                throw new IOException(output.trim());
-            }
             final DesktopTaskLaunchProbe.Observation observation =
                     probe.awaitObservation();
             // A Desktop that frames its windows shows the application inside its frame.
@@ -1785,22 +1669,9 @@ final class DesktopSelfTestWindowSuite {
                 .parseReportedError(output);
         if (error.isEmpty()) {
             try {
-                final String visibleOutput = ShellAccess.run(
-                        DesktopTransitionSurfaceProbe.createCaptureCommand(
-                                reference.captureSource,
-                                reference.x,
-                                reference.y));
-                final DesktopTransitionSurfaceProbe.Reference visible =
-                        DesktopTransitionSurfaceProbe.parseReference(
-                                reference.captureSource,
-                                reference.x,
-                                reference.y,
-                                visibleOutput);
-                samples += ",visible:"
-                        + DesktopTransitionSurfaceProbe.formatColor(
-                                visible.color);
-                changed |= !DesktopTransitionSurfaceProbe.sameColor(
-                        reference.color, visible.color);
+                final int visible = ShellAccess.captureDisplayPixel(reference.captureSource, reference.x, reference.y);
+                samples += ",visible:" + DesktopTransitionSurfaceProbe.formatColor(visible);
+                changed |= !DesktopTransitionSurfaceProbe.sameColor(reference.color, visible);
             } catch (IOException captureError) {
                 error = "visible desktop pixel unavailable: "
                         + usefulMessage(captureError);
@@ -1888,12 +1759,8 @@ final class DesktopSelfTestWindowSuite {
             final int x,
             final int y) {
         try {
-            final String output = ShellAccess.run(
-                    DesktopTransitionSurfaceProbe.createCaptureCommand(
-                            captureSource, x, y));
-            return SurfaceReferenceResult.available(
-                    DesktopTransitionSurfaceProbe.parseReference(
-                            captureSource, x, y, output));
+            return SurfaceReferenceResult.available(new DesktopTransitionSurfaceProbe.Reference(
+                    captureSource, x, y, ShellAccess.captureDisplayPixel(captureSource, x, y)));
         } catch (IOException | IllegalArgumentException
                 | IllegalStateException error) {
             return SurfaceReferenceResult.unavailable(
@@ -2065,7 +1932,6 @@ final class DesktopSelfTestWindowSuite {
         }, () -> {
             if (temporaryTask[0] >= 0 && temporaryTask[0] != peerTaskId) {
                 closeTaskThroughDesktop(displayId, temporaryTask[0]);
-                waitForTaskAbsent(temporaryTask[0]);
             }
             DesktopSelfTestInputSuite.focusTaskThroughDesktop(displayId, peerTaskId);
             waitForFrontTask(displayId, peerTaskId);
@@ -2515,6 +2381,7 @@ final class DesktopSelfTestWindowSuite {
                 rightBounds,
                 currentInputGeometry);
         DesktopSelfTestFrameSuite.run(
+                context,
                 result,
                 displayId,
                 captureSource,
@@ -2578,7 +2445,6 @@ final class DesktopSelfTestWindowSuite {
                         firstToken,
                         firstBounds,
                         DesktopSelfTestFixtureAppearance.PRIMARY));
-        DesktopSelfTestPhoneUiObserver.allowPhoneFixtureTask(first.taskId);
         DesktopSelfTestFixtureState.awaitFirstFrame(
                 context, firstToken, displayId);
 
@@ -2593,7 +2459,6 @@ final class DesktopSelfTestWindowSuite {
         if (second.taskId == first.taskId) {
             throw new IOException("Android reused fresh task " + first.taskId);
         }
-        DesktopSelfTestPhoneUiObserver.allowPhoneFixtureTask(second.taskId);
         DesktopSelfTestFixtureState.awaitFirstFrame(
                 context, secondToken, displayId);
         final DesktopSelfTestTasks.WindowPresentation presentation = presentation(displayId);
@@ -2640,42 +2505,14 @@ final class DesktopSelfTestWindowSuite {
             throw new IOException("desktop task snapshot unavailable: "
                     + snapshot.error);
         }
-        TaskRepository.TaskEntry target = null;
         for (final TaskRepository.TaskEntry task : snapshot.tasks) {
-            if (task.taskId == taskId) {
-                target = task;
-                break;
+            if (task.taskId == taskId && task.displayId == displayId
+                    && DesktopSelfTestComponents.isFixtureTask(task)) {
+                DesktopSelfTestCleanup.closeFixture(task);
+                return;
             }
         }
-        if (target == null) {
-            throw new IOException("desktop task " + taskId
-                    + " disappeared before close");
-        }
-
-        final CountDownLatch completion = new CountDownLatch(1);
-        final TaskRepository.ActionResult[] action =
-                new TaskRepository.ActionResult[1];
-        MagicDeskRuntime.closeTask(target, result -> {
-            action[0] = result;
-            completion.countDown();
-        });
-        try {
-            if (!completion.await(
-                    STEP_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS)) {
-                throw new IOException(
-                        "desktop task close timed out: " + taskId);
-            }
-        } catch (InterruptedException error) {
-            Thread.currentThread().interrupt();
-            throw new IOException(
-                    "desktop task close interrupted: " + taskId,
-                    error);
-        }
-        if (action[0] == null || !action[0].success) {
-            throw new IOException("desktop task close failed: " + taskId
-                    + (action[0] == null || action[0].message.isEmpty()
-                            ? "" : ": " + action[0].message));
-        }
+        throw new IOException("fixture task " + taskId + " not found on display " + displayId);
     }
 
     private static final class FocusWindowPair {

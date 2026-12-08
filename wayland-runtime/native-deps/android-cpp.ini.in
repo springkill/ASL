@@ -1,6 +1,0 @@
-[binaries]
-cpp = @MDW_MESON_CXX@
-
-[built-in options]
-cpp_args = @MDW_MESON_CXXFLAGS@
-cpp_link_args = @MDW_MESON_CXXLDFLAGS@

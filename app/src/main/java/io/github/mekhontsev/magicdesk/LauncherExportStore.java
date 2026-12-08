@@ -63,7 +63,13 @@ final class LauncherExportStore {
     }
 
     List<Entry> read() throws IOException {
-        if (!Files.exists(directory)) return List.of();
+        return scan().entries();
+    }
+
+    private record Inventory(List<Entry> entries, int occupied) {}
+
+    private Inventory scan() throws IOException {
+        if (!Files.exists(directory)) return new Inventory(List.of(), 0);
         var entries = new ArrayList<Entry>();
         int seen = 0;
         try (var paths = Files.newDirectoryStream(directory, "*.json")) {
@@ -79,7 +85,7 @@ final class LauncherExportStore {
                 }
             }
         }
-        return List.copyOf(entries);
+        return new Inventory(List.copyOf(entries), seen);
     }
 
     /** Serialized across store instances so two exports of one target cannot both create an identity. */
@@ -88,9 +94,9 @@ final class LauncherExportStore {
     }
 
     private Entry putLocked(Target target, String label, String certificate) throws IOException {
-        var entries = read();
-        Entry previous = entries.stream().filter(entry -> entry.target().equals(target)).findFirst().orElse(null);
-        if (previous == null && entries.size() >= LIMIT) throw new IOException("Too many launcher exports");
+        Inventory inventory = scan();
+        Entry previous = inventory.entries().stream().filter(entry -> entry.target().equals(target)).findFirst().orElse(null);
+        if (previous == null && inventory.occupied() >= LIMIT) throw new IOException("Too many launcher exports");
         if (previous != null && !previous.certificate().equals(certificate))
             throw new IOException("Launcher signing identity changed; remove the old launcher first");
         var entry = new Entry(previous == null ? UUID.randomUUID().toString().replace("-", "") : previous.id(),

@@ -57,7 +57,7 @@ to `FrameworkRuntime` and its adapters.
 
 ### Shared Compatibility Policies
 
-The seven options are available on every platform in Settings' Compatibility
+The seven shared options are available on every platform in Settings' Compatibility
 section. An unset preference follows the platform recommendation. A complete
 Nubia extension recommends all seven enabled. Focus repair is already enabled
 by the shared Android baseline; the extension supplies defaults only for the
@@ -182,6 +182,7 @@ remain mandatory even for app-accessible methods.
 | `edid_modes` / `hpd` | Shell, only when accessible | `NubiaHdmiModeController`: advertised physical HDMI timing selection. |
 | `IInputManager.getMousePosition` | Shell | `NubiaDesktopPointerDriver`: read-only global cursor observation; display identity is unknown. |
 | `SurfaceControl.setSFOption(1100/1102, ...)` | App-UID helper | `NubiaCaptionVisibilityManager`: lifecycle-owned external privacy/caption visibility. |
+| Enabled state of `cn.nubia.touping` | Shell, current Android user | `NubiaProjectionDesktopState` and `NubiaProjectionPackageLease`: optional protection from the casting app's focusable privacy shield during direct external Desktop. |
 | `cfreezer.noteCpuFreezerUidWorking` | Shell | `PlatformBackgroundWork`: scoped host/application protection for the phone-power guard and background display work. |
 | Stock fan/pump Settings keys | Shell writes and readback | `RedmagicHardwareController`: stock cooling policy and restoration. |
 | `charge_separation_switch` | Settings observation and shell writes | `ChargeSeparationController`: stock bypass-charging control. |
@@ -220,9 +221,10 @@ exception is not accepted as success; failed readback retains the bounded reply
 in diagnostics. Each property failure is recorded
 without preventing the other operation; only a verified optional change can
 add a reboot requirement. Diagnostics retains the raw property values rather
-than interpreting an empty value as a disabled restriction. Shared setup also enables
+than interpreting an empty value as a disabled restriction. Setup with Android window overrides also enables
 `enable_freeform_support` and `force_resizable_activities` through shell access
-on every platform. These shared settings and any pending reboot remain required.
+on every platform. **Use current settings** applies none of these overrides;
+an already pending reboot remains required.
 Android's optional `force_desktop_mode_on_external_displays` is
 controlled separately from ordinary MagicDesk Settings; it is not part of
 firmware readiness or a Nubia API.
@@ -317,6 +319,12 @@ for each transport, exposes layers for all active physical transports, and
 restores each saved preference after the last workspace using that transport
 closes, or during interrupted-session recovery.
 Simulated sessions do not acquire that physical-transport override.
+
+**Prevent Nubia privacy shield flicker** is a separate, Nubia-only projection
+option. While it is active, the vendor connection UI is unavailable. The
+driver restores the package before releasing caption privacy; it does not edit
+the user's saved privacy preferences. See [caption visibility and package
+restoration](architecture-displays.md#caption-visibility).
 
 ## Phone Screen Power
 

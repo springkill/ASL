@@ -40,6 +40,36 @@ public final class DesktopHomeRoleLeaseTest {
     }
 
     @Test
+    public void foreignHomeRequiresExactUserComponentAndActivePhoneLease() throws Exception {
+        final DesktopDisplayTarget phone = DesktopDisplayTarget.phone();
+        final String component = LAUNCHER + "/.Launcher";
+        final var lease = acquire(phone).state;
+        assertSame(phone, lease.phoneHomeForLauncher(lease.userId, component));
+        assertNull(lease.phoneHomeForLauncher(lease.userId + 1, component));
+        assertNull(lease.phoneHomeForLauncher(lease.userId, SECONDARY));
+        assertNull(lease.withPhase(DesktopHomeRoleLease.Phase.PREPARED)
+                .phoneHomeForLauncher(lease.userId, component));
+        assertNull(lease.withTargets(lease.targets, 0).phoneHomeForLauncher(lease.userId, component));
+        assertNull(lease.withTargets(List.of(DesktopDisplayTarget.simulated(7)), -1)
+                .phoneHomeForLauncher(lease.userId, component));
+        var independent = new DesktopHomeRoleLease.State(lease.userId, lease.previousHome, "",
+                lease.targets, lease.policy, lease.compatibility, lease.phase, -1, false);
+        assertNull(independent.phoneHomeForLauncher(lease.userId, component));
+    }
+
+    @Test
+    public void chromeHomeRequiresPositivePlacementEvidence() {
+        String launcher = LAUNCHER + "/.Launcher";
+        assertTrue(ShellPhoneChromeHome.matches(42, 42, 0, 2, 0, launcher, launcher));
+        assertFalse(ShellPhoneChromeHome.matches(42, 1, 0, 2, 0, launcher, launcher));
+        assertFalse(ShellPhoneChromeHome.matches(-1, -1, 0, 2, 0, launcher, launcher));
+        assertFalse(ShellPhoneChromeHome.matches(42, 42, 7, 2, 0, launcher, launcher));
+        assertFalse(ShellPhoneChromeHome.matches(42, 42, 0, 1, 0, launcher, launcher));
+        assertFalse(ShellPhoneChromeHome.matches(42, 42, 0, 2, -1, launcher, launcher));
+        assertFalse(ShellPhoneChromeHome.matches(42, 42, 0, 2, 0, launcher, SECONDARY));
+    }
+
+    @Test
     public void stateRetainsCompleteBindingAcrossPhaseChanges() throws Exception {
         final DesktopDisplayTarget original = DesktopDisplayTarget.simulated(7)
                 .withProfile("display:simulated:workspace");
@@ -751,10 +781,38 @@ public final class DesktopHomeRoleLeaseTest {
         assertTrue(mBackend.secondaryCalls.isEmpty());
         assertTrue(mBackend.releaseCalls.isEmpty());
         DesktopHomeRoleLease.presentRestoredHome(presentation);
-        assertEquals(List.of("present:" + LAUNCHER), mBackend.releaseCalls);
+        assertEquals(List.of("present:<none>"), mBackend.releaseCalls);
+        assertEquals(LAUNCHER, mBackend.resolvedHomePackage);
+        assertEquals(0, mBackend.homeReads);
         assertEquals(0, mBackend.setCalls);
         assertEquals(0, mBackend.surfaceSelections);
         assertTrue(mBackend.secondaryCalls.isEmpty());
+    }
+
+    @Test public void roleServiceUnavailableFromStartDoesNotBlockReturnToHome() throws Exception {
+        mBackend.failHomeRead = true;
+        final var target = DesktopDisplayTarget.simulated(7);
+        assertFalse(acquire(target).state.homeRole);
+        assertEquals(1, mBackend.homeReads);
+        DesktopHomeRoleLease.releaseForSessionClose(target);
+        final var presentation = DesktopHomeRoleLease.finishSessionClose(target);
+        mBackend.homePackage = "com.example.newlauncher";
+        DesktopHomeRoleLease.presentRestoredHome(presentation);
+        assertEquals("com.example.newlauncher", mBackend.resolvedHomePackage);
+        assertEquals(1, mBackend.homeReads);
+        assertTrue(mBackend.secondaryCalls.isEmpty());
+        assertNull(mStorage.state);
+    }
+
+    @Test public void alreadyRelinquishedPrimaryIsNotReadToRecoverSecondary() throws Exception {
+        acquire(DesktopDisplayTarget.phone());
+        DesktopHomeRoleLease.markStartupRelinquished();
+        final int previousReads = mBackend.homeReads;
+        mBackend.failHomeRead = true;
+        assertTrue(DesktopHomeRoleLease.reconcile(false));
+        assertEquals(previousReads, mBackend.homeReads);
+        assertEquals(SECONDARY, mBackend.secondaryHome);
+        assertNull(mStorage.state);
     }
 
     @Test public void fallbackCannotHideIncompleteRoleRestoration() {
@@ -866,6 +924,7 @@ public final class DesktopHomeRoleLeaseTest {
         int homeReads;
         int surfaceSelections;
         boolean failMagicDeskClaim;
+        boolean failHomeRead;
         boolean failHomeRestore;
         boolean stateWasPreparedBeforeSet;
         boolean primaryHomePresented;
@@ -889,8 +948,9 @@ public final class DesktopHomeRoleLeaseTest {
         }
 
         @Override
-        public String getHomePackage(final int userId) {
+        public String getHomePackage(final int userId) throws IOException {
             homeReads++;
+            if (failHomeRead) { throw new IOException("HOME role service unavailable"); }
             return homePackage;
         }
 
@@ -985,7 +1045,7 @@ public final class DesktopHomeRoleLeaseTest {
             presentedUserId = userId;
             presentedHomePackage = packageName;
             resolvedHomePackage = packageName == null || packageName.isEmpty()
-                    ? homeSurface == null ? "" : MAGICDESK : packageName;
+                    ? homeSurface == null ? homePackage : MAGICDESK : packageName;
             presentedSurface = homeSurface;
             if (!MAGICDESK.equals(packageName)) {
                 releaseCalls.add("present:"

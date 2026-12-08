@@ -3,6 +3,9 @@ package io.github.mekhontsev.magicdesk;
 import android.app.Application;
 import android.content.ComponentCallbacks;
 import android.content.Context;
+import android.content.BroadcastReceiver;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.LauncherApps;
 import android.content.res.Configuration;
 import android.os.Handler;
@@ -55,6 +58,9 @@ final class ApplicationCatalog {
     private String termuxOwner = "";
     private String lastTermuxError = "";
     private List<AppItem> floatingSource = List.of(), floatingApps = List.of();
+    private List<AppItem> profileSource;
+    private ProfileEntries profileEntries;
+    private final AppProfile profile;
     private Configuration configuration;
 
     static ApplicationCatalog get(Context context) {
@@ -66,6 +72,7 @@ final class ApplicationCatalog {
 
     private ApplicationCatalog(Application context) {
         this.context = context;
+        profile = AppProfile.current(context);
         configuration = new Configuration(context.getResources().getConfiguration());
         android = new ApplicationCatalogSource<>(this::loadAndroid, this::changed);
         termux = new ApplicationCatalogSource<>(this::loadTermuxSource, this::termuxChanged);
@@ -78,6 +85,14 @@ final class ApplicationCatalog {
             @Override public void onPackagesAvailable(String[] names, UserHandle user, boolean replacing) { packagesChanged(); }
             @Override public void onPackagesUnavailable(String[] names, UserHandle user, boolean replacing) { packagesChanged(); }
         }, MAIN);
+        final var profiles = new IntentFilter();
+        profiles.addAction(Intent.ACTION_MANAGED_PROFILE_AVAILABLE);
+        profiles.addAction(Intent.ACTION_MANAGED_PROFILE_UNAVAILABLE);
+        profiles.addAction(Intent.ACTION_MANAGED_PROFILE_ADDED);
+        profiles.addAction(Intent.ACTION_MANAGED_PROFILE_REMOVED);
+        context.registerReceiver(new BroadcastReceiver() {
+            @Override public void onReceive(Context ignored, Intent intent) { packagesChanged(); }
+        }, profiles, Context.RECEIVER_NOT_EXPORTED);
         context.registerComponentCallbacks(new ComponentCallbacks() {
             @Override public void onConfigurationChanged(Configuration next) {
                 final boolean changed = !configuration.getLocales().equals(next.getLocales())
@@ -94,8 +109,29 @@ final class ApplicationCatalog {
 
     Snapshot snapshot() { return new Snapshot(android.snapshot(), termux.snapshot(), guest.snapshot()); }
 
-    List<AppItem> androidApps(boolean freeform) {
+    record ProfileEntries(List<AppItem> local, List<StartMenuEntry> other) {
+        static ProfileEntries split(List<AppItem> apps, AppProfile current) {
+            final List<AppItem> local = new ArrayList<>();
+            final List<StartMenuEntry> other = new ArrayList<>();
+            for (var app : apps) {
+                if (app.profile.serialNumber == current.serialNumber) local.add(app);
+                else other.add(StartMenuEntry.app(app));
+            }
+            return new ProfileEntries(List.copyOf(local), List.copyOf(other));
+        }
+    }
+
+    ProfileEntries profileEntries() {
         final List<AppItem> apps = android.snapshot().entries();
+        if (profileSource != apps) {
+            profileEntries = ProfileEntries.split(apps, profile);
+            profileSource = apps;
+        }
+        return profileEntries;
+    }
+
+    List<AppItem> androidApps(boolean freeform) {
+        final var apps = profileEntries().local();
         if (!freeform) return apps;
         if (floatingSource != apps) {
             floatingSource = apps;
@@ -114,7 +150,8 @@ final class ApplicationCatalog {
     void refresh() {
         ensureAndroid();
         if (inspectTermux()) termux.refresh(null);
-        if (inspectGuest()) guest.ensureLoaded();
+        inspectGuest();
+        guest.ensureLoaded();
     }
 
     /**
@@ -122,7 +159,8 @@ final class ApplicationCatalog {
      * so an old guest list is re-read in the background; an unchanged list is kept as is.
      */
     void revalidateGuest() {
-        if (inspectGuest()) guest.revalidate(GUEST_REVALIDATION_AGE_MILLIS);
+        inspectGuest();
+        guest.revalidate(GUEST_REVALIDATION_AGE_MILLIS);
     }
 
     void refreshApplications() {
@@ -131,14 +169,13 @@ final class ApplicationCatalog {
         refresh();
     }
 
-    private boolean inspectGuest() {
-        int uid = ShellAccess.isReady() ? ShellAccess.currentSnapshot().uid : -1;
+    private void inspectGuest() {
+        int uid = ShellAccess.currentSnapshot().readyUidOr(-1);
         if (uid != guestOwner) {
             guestOwner = uid;
             guestRecords = null;
             guest.reset("");
         }
-        return true;
     }
 
     private void loadGuestSource(ApplicationCatalogSource.Completion<DesktopApplicationRepository.Entry> complete) {
@@ -154,7 +191,9 @@ final class ApplicationCatalog {
                 for (var backend : backends) {
                     try {
                         var execution = new CommandExecution(context, backend);
-                        String text = GuestEnvironmentOperations.read(execution, "", "applications");
+                        if (backend == DesktopExecBackend.SHELL && execution.uid != owner)
+                            throw new IllegalStateException("Guest catalog executor changed");
+                        String text = GuestEnvironmentOperations.readAndroid(execution, "", "applications");
                         records.append(backend.wireName).append('\n').append(text).append('\n');
                         var source = GuestApplicationRecords.parse(text, backend);
                         entries.addAll(source.entries());
@@ -200,8 +239,8 @@ final class ApplicationCatalog {
         MAIN.post(() -> {
             try {
                 var catalog = get(context);
-                if (!catalog.inspectGuest()) { result.set(catalog.guest.snapshot()); ready.countDown(); }
-                else if (!refresh && catalog.guest.snapshot().ready()) { result.set(catalog.guest.snapshot()); ready.countDown(); }
+                catalog.inspectGuest();
+                if (!refresh && catalog.guest.snapshot().ready()) { result.set(catalog.guest.snapshot()); ready.countDown(); }
                 else catalog.guest.refresh(value -> { result.set(value); ready.countDown(); });
             } catch (RuntimeException error) {
                 result.set(new ApplicationCatalogSource.Snapshot<>(List.of(), false, false, ShellAccess.usefulMessage(error)));
@@ -276,7 +315,7 @@ final class ApplicationCatalog {
     }
 
     private void changed() {
-        for (Runnable listener : List.copyOf(listeners)) listener.run();
+        for (Runnable listener : List.copyOf(listeners)) ObserverDelivery.notify(listener);
     }
 
     private void termuxChanged() {
@@ -319,6 +358,7 @@ final class ApplicationCatalog {
             }
         });
         try {
+            // EVENT_WAIT: Termux completes the catalog refresh; expiry fails only this caller.
             EventDrivenWaits.noteFrameworkWait(EventDrivenWaits.Reason.APPLICATION_CATALOG);
             if (!ready.await(16_000, TimeUnit.MILLISECONDS)) throw new IOException("Termux catalog query timed out");
         } catch (InterruptedException error) {

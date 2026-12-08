@@ -78,10 +78,12 @@ ordinary window operations.
 Every observed facet records its provenance as `event`, `sampled`,
 `event+sampled`, or `unavailable`. The periodic snapshot exists because even
 the current framework does not reliably callback organizer-child Z-order,
-native freeform bounds, or app-requested system-bar changes. It sleeps
-indefinitely outside an active session and an explicit production operation can
-wake it immediately; reconciliation reuses the same snapshot and adds no
-second task query.
+native freeform bounds, or app-requested system-bar changes. The sampler exits
+when its last source is removed. An explicit production operation can wake an
+active sampler immediately; reconciliation does not issue a second task query.
+For immersive requests it reads the running-process list at most once per
+display sample, and only for visible clients with published insets and a
+known UID and process name. A missing PID does not hide the insets observation.
 
 `DesktopTaskRuntime.observedTaskSnapshot` publishes the last complete app-side
 repository observation for the active desktop, including its phone tasks,
@@ -188,8 +190,11 @@ The blocking framework request is classified as `TASK_CAPTURE`.
 `MAGICDESK_FRAMEWORK_OVERRIDE=android15` is a debug-only semantic profile. It
 can be combined with the independent `MAGICDESK_PLATFORM_OVERRIDE=android`
 selection to test Android 15 framework behavior with the Standard Android
-driver on newer vendor hardware. Release builds always detect the live
-framework and platform. Future vendor fixtures are added at `PlatformDrivers`,
+driver on newer vendor hardware. The build identity used to admit a privileged
+worker includes the build type and both effective overrides; a worker from a
+different profile cannot be reused. Release builds always detect the live
+framework and platform. Check the generated profiles with
+`python scripts/verify-build-profiles.py`. Future vendor fixtures are added at `PlatformDrivers`,
 not as branches in the framework adapter or desktop runtime, and cannot claim
 firmware APIs that the host does not expose.
 
@@ -450,7 +455,9 @@ use `DesktopTaskController`, also shared by MCP and CLI `arrange_task`.
 configured Android layout for connected physical keyboards and update the
 taskbar label. No virtual keyboard identities or copied key streams are involved.
 Initial synchronization and IME-change notifications resolve the current Android
-subtype; saved taskbar values are output only. Switching also starts from that
+subtype for the MagicDesk client profile. The indicator is a process-local
+snapshot: a changed selection updates attached taskbars without writing Android
+settings. Switching also starts from that
 live selection, skipping duplicate layouts exposed by different IMEs within a
 bounded enumeration. An unresolved current subtype is an error, not a reason to
 select a saved descriptor or the first language in the list. This adds no
@@ -527,15 +534,17 @@ setting names and vendor services can change across firmware.
 ## Device Setup And Recovery
 
 Device Setup requires Android 15+, a selected compatible platform driver, and
-a live, authorized shell UserService. Every platform audits the two required
-Android settings:
+a live, authorized shell UserService. Every platform audits two Android settings;
+these values are required only when using explicit system overrides:
 
 ```text
 Settings.Global enable_freeform_support = 1
 Settings.Global force_resizable_activities = 1
 ```
 
-`DeviceSetupManager` owns these common requirements; `PlatformWindowingDriver`
+`DeviceSetupManager` owns this choice. Keeping current settings records only
+an app preference; it does not write either global or vendor properties, claim
+firmware freeform support, or bypass a pending restart. `PlatformWindowingDriver`
 adds only optional firmware-specific configuration. A session owns its temporary
 display windowing default and restores that separately.
 
@@ -568,8 +577,9 @@ decorations and input policy, but does not prove correct physical-input routing.
 Physical-input routing is owned by the shared Android input session.
 
 `DesktopCompatibilitySettings.resetDefaults` coordinates the Settings reset:
-verify the Android global-setting reset first, then clear compatibility
-overrides through `MagicDeskSettings` and `DesktopStateStore`. Defaults remain
+verify the Android global-setting reset first, then reset the optional platform
+projection preference, shared compatibility overrides and window geometry
+preference. Defaults remain
 owned by the selected platform, not copied into user preferences. The combined
 reset uses the same no-session requirement as the global switch and reports
 partial persistence failures explicitly; it never resets required provisioning,
@@ -613,8 +623,10 @@ Desktop panels and dialogs use ordinary application windows and require no
 display-over-other-apps permission. Their session-owned chrome host is excluded
 from Recents and all MagicDesk application-task policy.
 
-The boot ID marks configuration that still requires reboot. Required Android
-settings are marked before their command because it can partially succeed;
+The boot ID marks configuration that still requires reboot. When it is unavailable,
+setup can record Android's boot count instead. Only a change in the recorded
+source confirms a reboot; a first observation does not. Required Android
+settings and the defaults reset are marked before their commands because they can partially succeed;
 optional properties are marked only after a verified change. MagicDesk never
 reboots automatically and has no boot receiver. A successful audit after boot
 enters the control panel without flashing setup UI.

@@ -1,9 +1,5 @@
 package io.github.mekhontsev.magicdesk;
 
-import android.content.BroadcastReceiver;
-import android.content.Context;
-import android.content.Intent;
-import android.content.IntentFilter;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 import android.view.Gravity;
@@ -14,14 +10,11 @@ import android.widget.SeekBar;
 import android.widget.TextView;
 
 final class DesktopAudioPanelController {
-    private static final String VOLUME_CHANGED_ACTION =
-            "android.media.VOLUME_CHANGED_ACTION";
-
     private final DesktopShellActivity mActivity;
     private final DesktopUiFactory mUi;
     private final AudioManager mAudioManager;
+    private final DesktopMediaVolume mMedia;
 
-    private BroadcastReceiver mVolumeReceiver;
     private TextView mRouteStatus;
     private SeekBar mVolume;
     private TextView mVolumeValue;
@@ -29,39 +22,15 @@ final class DesktopAudioPanelController {
 
     DesktopAudioPanelController(
             final DesktopShellActivity activity,
-            final DesktopUiFactory ui) {
+            final DesktopUiFactory ui, final DesktopMediaVolume volume) {
         mActivity = activity;
         mUi = ui;
+        mMedia = volume;
         mAudioManager = activity.getSystemService(AudioManager.class);
     }
 
-    void start() {
-        if (mVolumeReceiver != null) {
-            return;
-        }
-        final BroadcastReceiver receiver = new BroadcastReceiver() {
-            @Override
-            public void onReceive(
-                    final Context context, final Intent intent) {
-                update();
-            }
-        };
-        mActivity.registerReceiver(
-                receiver,
-                new IntentFilter(VOLUME_CHANGED_ACTION));
-        mVolumeReceiver = receiver;
-    }
-
-    void stop() {
-        if (mVolumeReceiver == null) {
-            return;
-        }
-        try {
-            mActivity.unregisterReceiver(mVolumeReceiver);
-        } catch (IllegalArgumentException ignored) {
-            // The activity may have already detached the receiver.
-        }
-        mVolumeReceiver = null;
+    void observe(UiSubscriptions.Scope scope) {
+        mMedia.observe(scope, this::update);
     }
 
     void populate(final LinearLayout parent, final int spacing) {
@@ -86,10 +55,6 @@ final class DesktopAudioPanelController {
         mVolume.setContentDescription(mActivity.getString(R.string.audio_volume));
         mVolume.setEnabled(mAudioManager != null);
         mVolume.setSplitTrack(false);
-        if (mAudioManager != null) {
-            mVolume.setMax(mAudioManager.getStreamMaxVolume(
-                    AudioManager.STREAM_MUSIC));
-        }
         mVolume.setOnSeekBarChangeListener(
                 new SeekBar.OnSeekBarChangeListener() {
                     @Override
@@ -98,10 +63,7 @@ final class DesktopAudioPanelController {
                             final int progress,
                             final boolean fromUser) {
                         if (fromUser && mAudioManager != null) {
-                            mAudioManager.setStreamVolume(
-                                    AudioManager.STREAM_MUSIC,
-                                    progress, 0);
-                            update();
+                            mMedia.set(progress);
                         }
                     }
 
@@ -136,21 +98,20 @@ final class DesktopAudioPanelController {
                 mActivity.getString(R.string.audio_mute));
         mActivity.registerAutomationUiElement(soundSettings,
                 "control_center.volume_page.sound_settings", "button", mActivity.getString(R.string.audio_sound_settings));
-        update();
+        update(mMedia.read());
     }
 
-    private void update() {
-        if (mAudioManager == null) {
+    private void update(DesktopMediaVolume.Level level) {
+        if (level == null) {
             if (mRouteStatus != null) {
                 mRouteStatus.setText(R.string.audio_unavailable);
             }
             return;
         }
-        final int volume = mAudioManager.getStreamVolume(
-                AudioManager.STREAM_MUSIC);
-        final boolean muted = mAudioManager.isStreamMute(
-                AudioManager.STREAM_MUSIC);
+        final int volume = level.value();
+        final boolean muted = level.muted();
         if (mVolume != null) {
+            mVolume.setMax(level.max());
             mVolume.setProgress(volume);
             mVolume.setEnabled(true);
         }
@@ -164,7 +125,7 @@ final class DesktopAudioPanelController {
         }
         if (mVolumeValue != null) {
             mVolumeValue.setText(mActivity.getString(R.string.audio_volume_value,
-                    volume, mAudioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)));
+                    volume, level.max()));
         }
         if (mRouteStatus != null) {
             mRouteStatus.setText(mActivity.getString(
@@ -177,13 +138,7 @@ final class DesktopAudioPanelController {
         if (mAudioManager == null) {
             return;
         }
-        final boolean muted = mAudioManager.isStreamMute(
-                AudioManager.STREAM_MUSIC);
-        mAudioManager.adjustStreamVolume(
-                AudioManager.STREAM_MUSIC,
-                muted ? AudioManager.ADJUST_UNMUTE : AudioManager.ADJUST_MUTE,
-                0);
-        update();
+        mMedia.adjust(AudioManager.ADJUST_TOGGLE_MUTE);
     }
 
     private String currentOutputName() {

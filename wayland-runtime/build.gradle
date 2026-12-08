@@ -46,10 +46,9 @@ dependencies {
 def verifyRuntime = tasks.register('verifyRuntime', Exec) {
     doFirst {
         if (!new File(runtimePrefix, 'lib/libmagicdesk_wayland_executor.so').isFile()
-            || !new File(runtimePrefix, 'lib/libmagicdesk_wayland_client.so').isFile()
-            || !new File(runtimePrefix, 'lib/libmagicdesk_turnip.so').isFile())
-            throw new GradleException('The Wayland runtime must contain its ARM64 libraries and their licenses.')
-        for (def dependency : ['wlroots', 'wayland', 'protocols', 'pixman', 'drm', 'xkbcommon', 'ffi', 'turnip']) {
+            || !new File(runtimePrefix, 'lib/libmagicdesk_wayland_client.so').isFile())
+            throw new GradleException('The Wayland runtime must contain both ARM64 libraries and their licenses.')
+        for (def dependency : ['wlroots', 'wayland', 'protocols', 'pixman', 'drm', 'xkbcommon', 'ffi']) {
             if (fileTree(new File(runtimePrefix, "licenses/${dependency}")).isEmpty())
                 throw new GradleException("The Wayland runtime is missing license notices for ${dependency}.")
         }
@@ -73,7 +72,6 @@ def packageNative = tasks.register('packageNative', Sync) {
     dependsOn verifyClient
     from new File(runtimePrefix, 'lib/libmagicdesk_wayland_executor.so')
     from new File(runtimePrefix, 'lib/libmagicdesk_wayland_client.so')
-    from new File(runtimePrefix, 'lib/libmagicdesk_turnip.so')
     into new File(jniDirectory, 'arm64-v8a')
 }
 tasks.named('preBuild').configure { dependsOn packageNative, collectLicenses }
@@ -109,8 +107,7 @@ if (!suppliedRuntime.isPresent()) {
 tasks.register('exportRuntime', Sync) {
     dependsOn verifyClient
     from(runtimePrefix) {
-        include 'lib/libmagicdesk_wayland_executor.so', 'lib/libmagicdesk_wayland_client.so',
-            'lib/libmagicdesk_turnip.so', 'licenses/**'
+        include 'lib/libmagicdesk_wayland_executor.so', 'lib/libmagicdesk_wayland_client.so', 'licenses/**'
     }
     into layout.buildDirectory.dir('runtime')
 }

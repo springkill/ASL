@@ -48,21 +48,22 @@ public final class TaskWindowingCommand {
             anyFramed |= frames[i];
         }
         boolean nativeResize = !anyFramed && taskIds.length == 1 && !FrameworkWindowGeometry.adapted();
-        if (!nativeResize) FrameworkWindowCommitBarrier.awaitSystemTransitions();
+        if (nativeResize) {
+            Object task = HiddenTaskApi.requireTask(service, displayId, taskIds[0]);
+            requireFreeform(task);
+            HiddenTaskApi.resizeTaskBounds(service, task, bounds[0]);
+            return;
+        }
+        FrameworkWindowCommitBarrier.awaitSystemTransitions();
+        final var tasks = new HiddenTaskApi.DisplayTasks(service, displayId);
         Object[] tokens = new Object[taskIds.length];
         FrameworkWindowGeometry.Plan[] geometry = new FrameworkWindowGeometry.Plan[taskIds.length];
         for (int i = 0; i < taskIds.length; i++) {
             if (frames[i]) continue;
-            Object task = HiddenTaskApi.requireTask(service, displayId, taskIds[i]);
-            if (HiddenTaskApi.getTaskWindowingMode(task) != WINDOWING_MODE_FREEFORM) {
-                throw new IllegalStateException("geometry target is no longer freeform");
-            }
+            Object task = tasks.require(taskIds[i]);
+            requireFreeform(task);
             tokens[i] = HiddenTaskApi.getTaskToken(task);
             geometry[i] = FrameworkWindowGeometry.plan(task, bounds[i]);
-        }
-        if (nativeResize) {
-            HiddenTaskApi.resizeTaskBounds(service, displayId, taskIds[0], bounds[0]);
-            return;
         }
         FrameworkWindowingApi windowing = FrameworkRuntime.current().windowing();
         Object transaction = windowing.newTransaction();
@@ -74,6 +75,12 @@ public final class TaskWindowingCommand {
             }
         }
         submitGeometry(displayId, windowing, transaction);
+    }
+
+    private static void requireFreeform(Object task) throws ReflectiveOperationException {
+        if (HiddenTaskApi.getTaskWindowingMode(task) != WINDOWING_MODE_FREEFORM) {
+            throw new IllegalStateException("geometry target is no longer freeform");
+        }
     }
 
     private static void submitGeometry(int displayId, FrameworkWindowingApi windowing, Object transaction)
@@ -142,20 +149,18 @@ public final class TaskWindowingCommand {
     public static void main(final String[] args) {
         try {
             if (args.length == 7 && "freeform".equals(args[0])) {
-                setFreeform(parseInt(args[1], "display id"),
-                        parseInt(args[2], "task id"),
-                        parseInt(args[3], "left"), parseInt(args[4], "top"),
-                        parseInt(args[5], "right"), parseInt(args[6], "bottom"));
+                setFreeform(TaskWindowArguments.id(args[1], "display id"),
+                        TaskWindowArguments.id(args[2], "task id"), TaskWindowArguments.bounds(args, 3));
                 return;
             }
             if (args.length == 4 && "minimize".equals(args[0])) {
-                minimize(parseInt(args[1], "display id"),
-                        parseInt(args[2], "task id"),
-                        parseInt(args[3], "focus task id"));
+                minimize(TaskWindowArguments.id(args[1], "display id"),
+                        TaskWindowArguments.id(args[2], "task id"),
+                        TaskWindowArguments.id(args[3], "focus task id"));
                 return;
             }
             if (args.length >= 3 && "focus".equals(args[0])) {
-                focus(parseInt(args[1], "display id"), args);
+                focus(TaskWindowArguments.id(args[1], "display id"), args);
                 return;
             }
             System.err.println("usage: TaskWindowingCommand "
@@ -164,26 +169,20 @@ public final class TaskWindowingCommand {
                     + "|focus display task...>");
             System.exit(64);
         } catch (ReflectiveOperationException | RuntimeException e) {
-            Throwable cause = e;
-            while (cause.getCause() != null && cause.getCause() != cause) {
-                cause = cause.getCause();
-            }
+            final Throwable cause = FailureDiagnostics.deepest(e);
             System.err.println("task windowing command failed: " + cause);
             System.exit(1);
         }
     }
 
     private static void setFreeform(final int displayId, final int taskId,
-            final int left, final int top, final int right, final int bottom)
+            final Rect bounds)
             throws ReflectiveOperationException {
-        if (right <= left || bottom <= top) {
-            throw new IllegalArgumentException("invalid bounds");
-        }
         ShellPreparedTaskTransition.applyFreeform(
                 HiddenTaskApi.getService(),
                 displayId,
                 taskId,
-                new Rect(left, top, right, bottom));
+                bounds);
         System.out.println("task-freeform=" + taskId);
     }
 
@@ -218,7 +217,7 @@ public final class TaskWindowingCommand {
             final String[] args) throws ReflectiveOperationException {
         final int[] taskIds = new int[args.length - 2];
         for (int index = 0; index < taskIds.length; index++) {
-            taskIds[index] = parseInt(args[index + 2], "task id");
+            taskIds[index] = TaskWindowArguments.id(args[index + 2], "task id");
         }
         focusTasks(HiddenTaskApi.getService(), displayId, taskIds);
         System.out.println("task-stack-focused=" + taskIds.length);
@@ -241,32 +240,10 @@ public final class TaskWindowingCommand {
             final int[] taskIds,
             final Class<?> transactionClass,
             final Object transaction) throws ReflectiveOperationException {
-        addFocusTasks(
-                service,
-                displayId,
-                taskIds,
-                transactionClass,
-                transaction);
-        final Object target = HiddenTaskApi.requireTask(
-                service, displayId, taskIds[taskIds.length - 1]);
+        final Object target = addFocusOperations(service, displayId, taskIds, transaction, true);
         ShellWindowTransitionExecutor.applySelection(
                 service, displayId, transactionClass, transaction,
                 HiddenTaskApi.getTaskWindowingMode(target));
-    }
-
-    static void addFocusTasks(
-            final Object service,
-            final int displayId,
-            final int[] taskIds,
-            final Class<?> transactionClass,
-            final Object transaction) throws ReflectiveOperationException {
-        addFocusOperations(
-                service,
-                displayId,
-                taskIds,
-                transactionClass,
-                transaction,
-                true);
     }
 
     static void focusTasksWithinCurrentParent(
@@ -287,59 +264,25 @@ public final class TaskWindowingCommand {
             final int[] taskIds,
             final Class<?> transactionClass,
             final Object transaction) throws ReflectiveOperationException {
-        addFocusTasksWithinCurrentParent(
-                service,
-                displayId,
-                taskIds,
-                transactionClass,
-                transaction);
-        applyFocusTransaction(service, transactionClass, transaction);
+        addFocusOperations(service, displayId, taskIds, transaction, false);
+        // Child-only repair retains parent and surface ordering.
+        ShellWindowTransitionExecutor.applyAtomic(service, transactionClass, transaction);
     }
 
-    static void addFocusTasksWithinCurrentParent(
-            final Object service,
-            final int displayId,
-            final int[] taskIds,
-            final Class<?> transactionClass,
-            final Object transaction) throws ReflectiveOperationException {
-        addFocusOperations(
-                service,
-                displayId,
-                taskIds,
-                transactionClass,
-                transaction,
-                false);
-    }
-
-    private static void applyFocusTransaction(
-            final Object service,
-            final Class<?> transactionClass,
-            final Object transaction) throws ReflectiveOperationException {
-        // Child-only repair stays inside an already selected fullscreen plane.
-        // Its owner retains parent and surface ordering; no native freeform
-        // layer assignment is needed here.
-        ShellWindowTransitionExecutor.applyAtomic(
-                service, transactionClass, transaction);
-    }
-
-    private static void addFocusOperations(
-            final Object service,
-            final int displayId,
-            final int[] taskIds,
-            final Class<?> transactionClass,
-            final Object transaction,
-            final boolean includeParents) throws ReflectiveOperationException {
+    private static Object addFocusOperations(
+            final Object service, final int displayId, final int[] taskIds,
+            final Object transaction, final boolean includeParents) throws ReflectiveOperationException {
         if (taskIds == null || taskIds.length == 0) {
             throw new IllegalArgumentException("missing tasks to focus");
         }
-        final FrameworkWindowingApi windowing =
-                FrameworkRuntime.current().windowing();
+        final var tasks = new HiddenTaskApi.DisplayTasks(service, displayId);
+        final FrameworkWindowingApi windowing = FrameworkRuntime.current().windowing();
+        Object target = null;
         for (final int taskId : taskIds) {
-            final Object taskToken = HiddenTaskApi.requireTaskToken(
-                    service, displayId, taskId);
-            windowing.reorder(
-                    transaction, taskToken, true, includeParents);
+            target = tasks.require(taskId);
+            windowing.reorder(transaction, HiddenTaskApi.getTaskToken(target), true, includeParents);
         }
+        return target;
     }
 
     static void focusFullscreenTask(
@@ -453,9 +396,9 @@ public final class TaskWindowingCommand {
         final Class<?> transactionClass = windowing.transactionClass();
         final Object transaction = windowing.newTransaction();
         final boolean[] freeform = new boolean[taskIds.length];
+        final var tasks = new HiddenTaskApi.DisplayTasks(service, displayId);
         for (int index = 0; index < taskIds.length; index++) {
-            final Object task = HiddenTaskApi.requireTask(
-                    service, displayId, taskIds[index]);
+            final Object task = tasks.require(taskIds[index]);
             final Object taskToken = HiddenTaskApi.getTaskToken(task);
             if (framed == null || !framed.addPlacement(
                     taskIds[index], bounds[index], windowing, transaction)) {
@@ -491,14 +434,6 @@ public final class TaskWindowingCommand {
             TaskDisplayAreaLaunchCommand.waitForTaskFreeformBounds(
                     service, displayId, taskIds[index], bounds[index]);
         }
-    }
-
-    private static int parseInt(final String value, final String label) {
-        final int parsed = Integer.parseInt(value);
-        if (parsed < 0) {
-            throw new IllegalArgumentException("invalid " + label);
-        }
-        return parsed;
     }
 
 }

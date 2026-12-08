@@ -24,6 +24,7 @@ publication path as imported documents:
 | [Glass Dock](../app/src/main/assets/themes/glass-dock.json) | Translucent floating dock and grid-style Start; initially dark. |
 | [Two Panels](../app/src/main/assets/themes/two-panels.json) | Top status panel with Start, plus a separate bottom task dock. |
 | [Contours](../app/src/main/assets/themes/contours.json) | Animated AGSL contour wallpaper and translucent bottom panel. |
+| [Horizon](../app/src/main/assets/themes/horizon.json) | Inset bottom panel with network and media volume indicators when space permits. |
 
 Secondary controls adapt to available width. Start, tasks, open tasks and quick
 controls remain available. These bundled themes contain no external assets or
@@ -33,6 +34,7 @@ dark presentation, using explicit color variants, the fixed base or Android's
 semantic palette. Material and Cupertino initially follow Android's light/dark mode.
 Material is inspired by [MaterialDesk](https://github.com/y9hack337/MaterialDesk);
 its presentation is expressed entirely through the shared theme schema.
+Horizon is based on [springkill's panel design](https://github.com/mekhontsev/magicdesk/pull/48).
 Cupertino's dock uses translucency without blur so icons can extend beyond its
 background during magnification; its top bar and popups request system blur.
 Neither theme installs a separate shell or a global application menu.
@@ -54,6 +56,9 @@ changes** or cancellation. Dismissing confirmation restores committed state.
 Closing Settings cancels its preview and pending work; process restart discards
 unconfirmed previews. Edits and imports capture scope and revision so a late
 result cannot overwrite a newer configuration or a different workspace.
+If the selected workspace disappears or is replaced, the editor cancels its
+pending edits and returns to **Global defaults**. Select the new workspace
+explicitly before editing it.
 
 MagicDesk windows publish their scoped palette's background and panel colors in
 Android's task description, retaining each window's title and icon. Native
@@ -109,8 +114,9 @@ typography, shape, semantic control styles, backdrop, composition, motion, feedb
 `AppearanceStore` owns global defaults and workspace patches in app-private preferences.
 `WorkspaceAppearance` resolves patches over global defaults. Stable profile or
 workspace keys survive output changes; transient display IDs and live workspace
-residency IDs are not persistence keys. Ordinary tools use global defaults unless
-their host explicitly supplies a workspace binding.
+residency IDs are not persistence keys. A tool uses its explicit context binding
+first, then the workspace currently bound to its display. With neither binding
+it uses global defaults; looking up the scope does not start Desktop.
 
 Global documents inherit omitted fields from the named built-in `preset`
 (default `dark`). A workspace patch inherits omitted fields from the global
@@ -139,7 +145,9 @@ focus or input authority. Application task-area topology remains unchanged.
 
 ## Document
 
-Documents and workspace patches are at most 32 KiB with bounded nesting. The
+Documents and workspace patches are UTF-8, at most 32 KiB with bounded nesting.
+The editor and exporters omit indentation when necessary to stay within the
+same byte limit as import. The
 current document version is **6**. Unknown fields, invalid types, duplicate
 identities and out-of-range values are rejected before the appearance changes.
 The authoritative schema is available through **Export JSON Schema**,
@@ -183,8 +191,7 @@ JSON-pointer paths; typed model checks also enforce cross-panel uniqueness.
 }
 ```
 
-Color roles are `background`, `panel`, `surface`, `text`, `muted`, `accent`,
-`danger`, `attention`, `hover` and `desktop_text`, written as opaque `#RRGGBB`.
+[Palette roles](#palette-sources) use opaque `#RRGGBB` color values.
 Desktop label color is independent of panel text. Background opacity does
 not fade icons or labels. Application artwork stays owned by the application
 catalog. Fonts are `sans`, `serif` or `mono`, with scale 0.8-1.3. Control radius
@@ -362,7 +369,8 @@ locale and Android's 12/24-hour setting. Tasks accepts `indicator` (`line`, `dot
 `volume`, `battery`; default all, in that order) selects and orders its icons, and
 `battery` (`percent`, `icon`, `both`) selects the battery presentation. `signal`
 shows the default data SIM's 0-4 level and appears only while a cellular radio
-serves a SIM; `bluetooth` appears only while Bluetooth is on. The tray always ends
+serves a SIM; `bluetooth` appears only while Bluetooth is on. `network` identifies
+Android's default network transport, not internet reachability. The tray always ends
 with the Control Center button and starts with the hidden-icons button while the
 user has moved icons there; tray icons of Linux applications follow it, before the
 indicators. Each indicator opens its own page of the
@@ -432,11 +440,12 @@ video track, have a duration of at most five minutes, and declare no more than
 playback errors retain that poster. Compressed animation/video data and posters
 count toward the aggregate 96 MiB live appearance-media budget across workspaces.
 
-Wallpaper uses a fixed physical-display center crop by default (**cover**), independent of system-bar
-insets and process density. `resources.wallpaperFit` selects the alignment: `cover` fills the display
+Wallpaper follows the current desktop bounds, including after rotation. By default, `resources.wallpaperFit`
+is **cover**: it fills the desktop
 and crops the overflow, while `contain` shows the whole source centered with the theme backdrop visible
 around it. The same alignment applies to the shared custom wallpaper file and the bundled image; AGSL
-shader wallpapers always fill the output. Each workspace owns its playback instance. Video
+shader wallpapers always fill the output. Each workspace owns its playback instance; resizing
+the desktop changes the framing without restarting playback. Video
 loops silently without requesting audio focus. Hidden or off-screen hosts,
 power saving, reduced motion and disabled Android animations release playback
 and display the static poster. Losing HOME focus alone does not stop playback.
@@ -450,15 +459,24 @@ selected workspace's sparse patch; it carries no binary assets.
 
 ### Wallpaper Selection
 
-The effective workspace appearance selects the wallpaper in this order:
+On the phone desktop, **Use Android wallpaper** in the desktop context menu lets
+Android draw its current home wallpaper, including live wallpapers. Uncheck it
+to return to the previous MagicDesk background. This choice belongs to the phone
+workspace, not to a theme: it survives a restart, is not exported and does not
+affect HDMI or virtual displays. MagicDesk does not copy the system wallpaper
+or run its own wallpaper player while Android draws it.
+
+When MagicDesk draws the wallpaper, the source order is:
 
 1. `resources.shader`, using `resources.wallpaper` as its static poster when set.
 2. `resources.wallpaper` from the selected resource bundle.
-3. The shared Desktop media file, `/storage/emulated/0/Desktop/.magicdesk/wallpaper`.
+3. The shared Desktop media file, `/storage/emulated/<userId>/Desktop/.magicdesk/wallpaper`.
 4. The bundled MagicDesk image when no custom source is selected.
 
 **Set as desktop wallpaper** in Files updates the shared media file, not an
-appearance override. It remains behind any effective theme wallpaper or shader.
+appearance override. A successful selection from the phone workspace also returns
+that workspace to MagicDesk rendering; choosing a file on another display does
+not change the phone's source. The file remains behind any effective theme wallpaper or shader.
 **Use MagicDesk wallpaper** in the desktop context menu clears wallpaper/shader
 selection for that workspace's appearance scope and removes the shared media
 file. Other workspaces retain their own theme resources; workspaces using the
@@ -675,6 +693,10 @@ surfaces retain their own edge-to-edge content and scaling contracts.
 
 All scoped operations accept optional `workspaceKey`. Omit it for global defaults;
 confirm/cancel must use the same scope as the exact returned `previewId`.
+Use `workspace:phone` for the phone workspace. For another workspace, prefix
+its nonempty `get_state.workspaces[].target.output.profileKey` with `workspace:`.
+Use the workspace's own target, not a Viewer output, numeric display ID or
+residency UUID. A bare display profile key does not address the Desktop host.
 
 - `appearance.schema`: schema; observation.
 - `appearance.validate`: resolve `document` without mutation; observation.
@@ -698,7 +720,9 @@ confirm/cancel must use the same scope as the exact returned `previewId`.
 
 MCP file operations reuse verified shared Files descriptors and require file
 service availability; SAF operations use the user's document grant. Neither path
-provisions Desktop. One preview may be active per scope. Stale IDs cannot revert
+provisions Desktop. A mutation reports the configuration, revision, and preview
+ID it published, even if another caller edited the theme before the reply.
+One preview may be active per scope. Stale IDs cannot revert
 later changes. A changed revision rejects a delayed import rather than silently
 replacing a newer edit. Results identify accepted configuration, not completed
 pixel presentation or durable disk I/O.

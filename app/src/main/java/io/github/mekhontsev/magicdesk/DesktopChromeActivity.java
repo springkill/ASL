@@ -31,12 +31,15 @@ public final class DesktopChromeActivity extends Activity {
     private FrameLayout mRoot;
     private WindowManager mWindowManager;
     private final java.util.Map<String, NativePanel> mPanels = new java.util.LinkedHashMap<>();
+    private long mPanelGeneration;
     private NativePanel mStrip;
     private boolean mStripShown;
     private int mDisplayId = Display.INVALID_DISPLAY;
     private boolean mPresented = true;
-    private boolean mEdgeHidden;
+    private boolean mConcealPanels;
     private boolean mBandsHidden;
+    private boolean mRetired;
+    private String mPointerPanel;
     private int mEdgeHeight = 1;
     private boolean mStarted;
     private boolean mShadeShown;
@@ -105,6 +108,7 @@ public final class DesktopChromeActivity extends Activity {
                 new View.OnAttachStateChangeListener() {
                     @Override
                     public void onViewAttachedToWindow(final View view) {
+                        if (mRetired) return;
                         registerChromeHost(view.getWindowToken());
                         applyPresentation();
                     }
@@ -138,15 +142,21 @@ public final class DesktopChromeActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        DesktopShortcutService.removeAvailabilityListener(mOverlayAvailability);
-        DesktopPanelWindowController.unregisterActivity(mDisplayId, this);
-        DesktopTaskbarHost.unregisterActivity(mDisplayId, this);
-        detachPanels();
-        removePanelWindows();
-        mWindowManager = null;
-        mOverlayWindows = null;
-        mRoot = null;
-        super.onDestroy();
+        ResourceCleanup.run(this::retireChromeHost, super::onDestroy);
+    }
+
+    void retireChromeHost() {
+        if (mRetired) return;
+        mRetired = true;
+        try {
+            ResourceCleanup.run(() -> DesktopShortcutService.removeAvailabilityListener(mOverlayAvailability),
+                    () -> DesktopPanelWindowController.unregisterActivity(mDisplayId, this),
+                    () -> DesktopTaskbarHost.unregisterActivity(mDisplayId, this), this::detachPanels);
+        } finally {
+            mWindowManager = null;
+            mOverlayWindows = null;
+            mRoot = null;
+        }
     }
 
     private void registerChromeHost(final IBinder windowToken) {
@@ -160,29 +170,39 @@ public final class DesktopChromeActivity extends Activity {
     }
 
     void attachPanels(java.util.List<DesktopTaskbarHost.Panel> definitions) {
-        var ids = definitions.stream().map(DesktopTaskbarHost.Panel::id).toList();
-        for (var it = mPanels.entrySet().iterator(); it.hasNext();) {
-            var entry = it.next();
-            if (!ids.contains(entry.getKey())) { entry.getValue().release(); it.remove(); }
-        }
+        long generation = ++mPanelGeneration;
+        boolean retained = mPanels.size() == definitions.size();
         for (var definition : definitions) {
             var panel = mPanels.get(definition.id());
-            if (panel != null && panel.definition.view() != definition.view()) {
-                panel.release(); mPanels.remove(definition.id()); panel = null;
-            }
-            if (panel == null) {
-                panel = new NativePanel(definition, "MagicDesk panel " + definition.id());
-                mPanels.put(definition.id(), panel);
-            } else panel.definition = definition;
+            if (panel != null && panel.definition.view() == definition.view()) panel.definition = definition;
+            else retained = false;
         }
-        applyPresentation();
+        if (retained) return;
+        var obsolete = new java.util.LinkedHashMap<>(mPanels);
+        for (var definition : definitions) {
+            var panel = obsolete.get(definition.id());
+            if (panel != null && panel.definition.view() == definition.view()) obsolete.remove(definition.id());
+        }
+        // Revoke every obsolete input owner before releasing any view (detach can call back).
+        for (var id : obsolete.keySet()) mPanels.remove(id);
+        ResourceCleanup.all(obsolete.values(), NativePanel::release, null);
+        if (generation != mPanelGeneration) return;
+        for (var definition : definitions) {
+            if (mPanels.containsKey(definition.id())) continue;
+            var panel = new NativePanel(definition, "MagicDesk panel " + definition.id());
+            if (generation != mPanelGeneration) { panel.release(); return; }
+            mPanels.put(definition.id(), panel);
+        }
     }
 
     void detachPanels() {
-        for (var panel : mPanels.values()) panel.release();
+        ++mPanelGeneration;
+        var owned = new java.util.ArrayList<>(mPanels.values());
         mPanels.clear();
-        if (mStrip != null) { mStrip.release(); mStrip = null; }
+        if (mStrip != null) owned.add(mStrip);
+        mStrip = null;
         mStripShown = false;
+        ResourceCleanup.all(owned, NativePanel::release, null);
     }
 
     /** Hosts a status-band surface outside the theme's panels; null hides it and keeps its window decor. */
@@ -192,15 +212,20 @@ public final class DesktopChromeActivity extends Activity {
             if (mStrip != null) mStrip.removeWindow();
             return;
         }
-        if (mStrip != null && mStrip.definition.view() != definition.view()) { mStrip.release(); mStrip = null; }
+        if (mStrip != null && mStrip.definition.view() != definition.view()) {
+            var obsolete = mStrip;
+            mStrip = null;
+            obsolete.release();
+        }
         if (mStrip == null) mStrip = new NativePanel(definition, "MagicDesk title band");
         else mStrip.definition = definition;
-        mStrip.apply();
     }
 
-    void setPresentation(boolean presented, boolean edgeHidden, boolean bandsHidden, int edgeHeight) {
-        mPresented = presented; mEdgeHidden = edgeHidden; mBandsHidden = bandsHidden;
+    void setPresentation(boolean presented, boolean edgeHidden, boolean bandsHidden, int edgeHeight,
+            String pointerPanel) {
+        mPresented = presented; mConcealPanels = edgeHidden; mBandsHidden = bandsHidden;
         mEdgeHeight = Math.max(1, edgeHeight);
+        mPointerPanel = pointerPanel;
         applyPresentation();
     }
 
@@ -227,13 +252,21 @@ public final class DesktopChromeActivity extends Activity {
         return mOverlayFailed ? null : mOverlayWindows;
     }
 
+    boolean containsInput(float x, float y) {
+        for (var panel : mPanels.values()) {
+            if (panel.added && panel.containsLocal(x - panel.applied.left, y - panel.applied.top)) return true;
+        }
+        return false;
+    }
+
     private void applyPresentation() {
         for (var panel : mPanels.values()) panel.apply();
         if (mStrip != null && mStripShown) mStrip.apply();
     }
     private void removePanelWindows() {
-        for (var panel : mPanels.values()) panel.removeWindow();
-        if (mStrip != null) mStrip.removeWindow();
+        var windows = new java.util.ArrayList<>(mPanels.values());
+        if (mStrip != null) windows.add(mStrip);
+        ResourceCleanup.all(windows, NativePanel::removeWindow, null);
     }
     private static ShellBounds bounds(Rect r) { return new ShellBounds(r.left, r.top, r.right, r.bottom); }
 
@@ -248,6 +281,7 @@ public final class DesktopChromeActivity extends Activity {
         final UiDockEffects dock = new UiDockEffects(this, this::updateInputRegion);
         boolean inputRegionApplied;
         boolean added, hiddenTouch, contentPresented, presentationApplied;
+        boolean mEdgeHidden;
         WindowManager host;
 
         NativePanel(DesktopTaskbarHost.Panel value, String windowTitle) {
@@ -256,25 +290,41 @@ public final class DesktopChromeActivity extends Activity {
             title = windowTitle;
             setBackground(UiAppearance.panelPaint(value.view().getContext(), value.id()));
             decoration = new UiPanelWindow(this);
-            setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            if (value.view().getParent() instanceof ViewGroup parent) parent.removeView(value.view());
-            addView(value.view(), new FrameLayout.LayoutParams(value.content().width(), value.content().height()));
+            try {
+                setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                if (value.view().getParent() instanceof ViewGroup parent) parent.removeView(value.view());
+                addView(value.view(), new FrameLayout.LayoutParams(value.content().width(), value.content().height()));
+            } catch (RuntimeException | Error error) {
+                ResourceCleanup.rollback(error, this::release);
+                throw error;
+            }
         }
 
         /** Auto-hide leaves a status band shown: windows cannot use the strip it covers. */
-        boolean edgeHidden() { return mEdgeHidden && (mBandsHidden || !definition.statusBand()); }
+        boolean concealed() { return mConcealPanels && (mBandsHidden || !definition.statusBand()); }
 
         void apply() {
             var view = definition.view();
             var content = definition.content();
-            boolean edgeHidden = edgeHidden();
-            var surface = edgeHidden ? definition.paint() : definition.frame();
+            boolean concealed = concealed();
+            boolean pointerReveal = concealed && definition.id().equals(mPointerPanel);
+            mEdgeHidden = concealed && !pointerReveal;
+            var surface = mEdgeHidden ? definition.paint() : definition.frame();
             var paint = definition.paint();
-            panelInput.set(paint.left - surface.left, paint.top - surface.top, paint.right - surface.left, paint.bottom - surface.top);
-            decoration.backdropInsets(panelInput.left, panelInput.top, surface.right - paint.right, surface.bottom - paint.bottom);
+            var input = bounds(paint);
+            if (pointerReveal) {
+                var output = bounds(definition.output());
+                var connected = PanelGeometry.toEdge(output, bounds(surface), definition.edge());
+                surface = new Rect(connected.left(), connected.top(), connected.right(), connected.bottom());
+                input = PanelGeometry.toEdge(output, input, definition.edge());
+            }
+            decoration.backdropInsets(paint.left - surface.left, paint.top - surface.top,
+                    surface.right - paint.right, surface.bottom - paint.bottom);
+            panelInput.set(input.left() - surface.left, input.top() - surface.top,
+                    input.right() - surface.left, input.bottom() - surface.top);
             var theme = AppearanceStore.current(view.getContext());
             var style = theme.composition().panel(definition.id());
-            dock.configure(definition.overflow() == 0 || style == null || edgeHidden || !mPresented ? ShellDockEffect.NONE
+            dock.configure(definition.overflow() == 0 || style == null || mEdgeHidden || !mPresented ? ShellDockEffect.NONE
                     : style.style().hover(), definition.edge(), theme.motion());
             var params = (FrameLayout.LayoutParams) view.getLayoutParams();
             int left = content.left - surface.left, top = content.top - surface.top;
@@ -283,7 +333,7 @@ public final class DesktopChromeActivity extends Activity {
                 params.width = content.width(); params.height = content.height();
                 params.leftMargin = left; params.topMargin = top; view.setLayoutParams(params);
             }
-            boolean visible = mPresented && !edgeHidden;
+            boolean visible = mPresented && !mEdgeHidden;
             decoration.presented(visible);
             if (!presentationApplied || visible != contentPresented) {
                 presentationApplied = true;
@@ -294,7 +344,7 @@ public final class DesktopChromeActivity extends Activity {
             }
             view.setVisibility(mPresented ? View.VISIBLE : View.INVISIBLE);
             var target = PanelGeometry.presented(bounds(definition.output()), bounds(surface),
-                    definition.edge(), mPresented, edgeHidden, mEdgeHeight);
+                    definition.edge(), mPresented, mEdgeHidden, mEdgeHeight);
             Rect rect = new Rect(target.left(), target.top(), target.right(), target.bottom());
             WindowManager overlay = definition.statusBand() ? overlayWindows() : null;
             // Overlays stay above the keyguard and shade, unlike panels owned by this activity.
@@ -343,14 +393,24 @@ public final class DesktopChromeActivity extends Activity {
         void updateInputRegion() {
             var surface = getRootSurfaceControl();
             if (surface == null) return;
-            if (edgeHidden()) inputRegion.set(0, 0, getWidth(), getHeight());
+            if (mEdgeHidden) inputRegion.set(0, 0, getWidth(), getHeight());
             else { inputRegion.set(panelInput); dock.input(inputRegion); }
             if (inputRegionApplied && lastInputRegion.equals(inputRegion)) return;
+            surface.setTouchableRegion(inputRegion);
             lastInputRegion.set(inputRegion);
             inputRegionApplied = true;
-            surface.setTouchableRegion(inputRegion);
         }
-        void release() { dock.clear(); removeWindow(); decoration.close(); removeAllViews(); UiMotion.cancel(definition.view()); }
+        boolean containsLocal(float x, float y) {
+            return inputRegion.contains((int) Math.floor(x), (int) Math.floor(y));
+        }
+        void dispatchEdgeInput(MotionEvent event) {
+            if (mPanels.get(definition.id()) != this) return;
+            DesktopTaskbarHost.dispatchEdgeInput(mDisplayId, definition, containsLocal(event.getX(), event.getY()), event);
+        }
+        void release() {
+            ResourceCleanup.run(() -> { if (definition.view().getParent() == this) UiMotion.cancel(definition.view()); },
+                    dock::clear, this::removeWindow, decoration::close, this::removeAllViews);
+        }
         @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
             super.onLayout(changed, l, t, r, b);
             dock.layout(definition.view(), changed);
@@ -363,7 +423,7 @@ public final class DesktopChromeActivity extends Activity {
             return dock.hover(event) || super.dispatchHoverEvent(event);
         }
         @Override public boolean dispatchGenericMotionEvent(MotionEvent event) {
-            DesktopTaskbarHost.dispatchEdgeInput(mDisplayId, event);
+            dispatchEdgeInput(event);
             return dock.generic(event) || super.dispatchGenericMotionEvent(event);
         }
         @Override public boolean dispatchDragEvent(android.view.DragEvent event) {
@@ -373,10 +433,10 @@ public final class DesktopChromeActivity extends Activity {
         @Override public boolean dispatchTouchEvent(MotionEvent event) {
             int action = event.getActionMasked();
             boolean consume = hiddenTouch;
-            if (action == MotionEvent.ACTION_DOWN && edgeHidden()) { hiddenTouch = true; consume = true; }
+            if (action == MotionEvent.ACTION_DOWN && mEdgeHidden) { hiddenTouch = true; consume = true; }
             // Deliver UP before reveal dismissal can detach the clicked control.
             boolean handled = consume || dock.touch(event) || super.dispatchTouchEvent(event);
-            DesktopTaskbarHost.dispatchEdgeInput(mDisplayId, event);
+            dispatchEdgeInput(event);
             if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) hiddenTouch = false;
             return handled;
         }

@@ -149,8 +149,7 @@ public final class ControlActivity extends Activity
         mStartupRequest = request;
         new Thread(() -> {
             try {
-                final DeviceSetupManager.Audit audit = DeviceSetupManager.audit(
-                        getApplicationContext(), mSessionProfile);
+                final DeviceSetupManager.Audit audit = DeviceSetupManager.audit(getApplicationContext());
                 if (!audit.canEnterMagicDesk()) {
                     runOnUiThread(this::openDeviceSetupAfterFailedAudit);
                     return;
@@ -238,8 +237,6 @@ public final class ControlActivity extends Activity
         mBlackScreen = new BlackScreenMode(getWindow(), mPanel.createView());
         setContentView(mBlackScreen.view());
         registerDisplayListener();
-        refreshCatalog();
-        refresh();
     }
 
     private boolean isActivityUnavailable() {
@@ -265,6 +262,7 @@ public final class ControlActivity extends Activity
         }
         refresh();
         applyLaunchAction();
+        applyBlackScreenRequest();
         mStopped = false;
     }
 
@@ -374,20 +372,23 @@ public final class ControlActivity extends Activity
         }
         sBlackScreenRequest = result;
         sBlackScreenReturn = returnToPrevious && (activity == null || !activity.mResumed);
-        if (activity != null) UiDialogs.dismissOwned(activity);
+        if (activity != null) {
+            UiDialogs.dismissOwned(activity);
+            if (activity.applyBlackScreenRequest()) return;
+        }
         if (!PhoneControlPanelLauncher.openWithAndroidApi(context))
             result.completeExceptionally(new IllegalStateException("Could not open the phone Control Panel"));
-        if (activity != null) activity.applyBlackScreenRequest();
     }
 
-    private void applyBlackScreenRequest() {
+    private boolean applyBlackScreenRequest() {
         var request = sBlackScreenRequest;
-        if (request == null || request.isDone() || !hasWindowFocus() || isActivityUnavailable()
-                || getDisplay() == null || getDisplay().getDisplayId() != Display.DEFAULT_DISPLAY || mBlackScreen == null) return;
+        if (request == null || request.isDone() || !mResumed || !hasWindowFocus() || isActivityUnavailable()
+                || getDisplay() == null || getDisplay().getDisplayId() != Display.DEFAULT_DISPLAY || mBlackScreen == null) return false;
         sBlackScreenRequest = null;
         mBlackScreen.enter(sBlackScreenReturn ? this::returnFromBlackScreen : null);
         sBlackScreenReturn = false;
         mBlackScreen.confirmFrame(request);
+        return true;
     }
 
     static boolean blackScreenEnabled() {
@@ -481,6 +482,8 @@ public final class ControlActivity extends Activity
     }
 
     private void refreshCatalog() {
+        // Resume reads the current catalog. The wireless picker is the one off-panel consumer.
+        if (mStopped && !mResumed && !mReturnToPanelAfterWirelessConnection) return;
         ++mOutputGeneration;
         final int generation = ++mCatalogGeneration;
         DisplayOperations.readDisplays((displays, error) -> runOnUiThread(() -> {
@@ -596,17 +599,6 @@ public final class ControlActivity extends Activity
 
     @Override public void openGraphics() {
         ToolApplications.open(this, ToolApplications.intent(this, "graphics"),
-                ToolLaunchTarget.resolve("phone", 0, java.util.Set.of()), null,
-                error -> { if (error != null) runOnUiThread(() -> {
-                    if (!isActivityUnavailable()) {
-                        mStatus = ShellAccess.usefulMessage(error);
-                        refresh();
-                    }
-                }); });
-    }
-
-    @Override public void openLinuxInstaller() {
-        ToolApplications.open(this, ToolApplications.intent(this, "linux_install"),
                 ToolLaunchTarget.resolve("phone", 0, java.util.Set.of()), null,
                 error -> { if (error != null) runOnUiThread(() -> {
                     if (!isActivityUnavailable()) {
@@ -810,20 +802,21 @@ public final class ControlActivity extends Activity
     }
 
     private void refresh() {
-        if (mPanel == null) {
+        if (mPanel == null || isActivityUnavailable()) {
             return;
         }
         final java.util.Set<Integer> desktopDisplays = DesktopRuntimeBridge.workspaceDisplayIds();
+        final var shell = ShellAccess.currentSnapshot();
+        final var termux = TermuxIntegration.inspect(this);
         mPanel.render(new PhoneControlPanelController.State(
                 mDisplays, mTasks, desktopDisplays, mDisplayOperation,
                 mSessionController.isOperationInProgress(),
-                ShellAccess.isReady(),
+                shell.isReady(),
                 mProjection.supportsOutputConfiguration(),
                 mWirelessConnectionUiAvailable,
                 RuntimeLimits.restartRequired(this) ? getString(R.string.access_restart_required)
                         : PhoneDisplayGuard.isScreenOff() ? getString(R.string.status_phone_screen_off) : mStatus,
-                ShellAccess.currentSnapshot().accessLabel(), TermuxIntegration.inspect(this),
-                RuntimeCapabilities.current(this)));
+                shell.accessLabel(), termux, RuntimeCapabilities.current(shell, termux)));
     }
 
     private void registerDisplayListener() {
@@ -834,25 +827,21 @@ public final class ControlActivity extends Activity
         mDisplayListener = new DisplayManager.DisplayListener() {
             @Override
             public void onDisplayAdded(final int displayId) {
-                onExternalDisplayEvent(displayId);
+                refreshCatalog();
             }
 
             @Override
             public void onDisplayRemoved(final int displayId) {
-                onExternalDisplayEvent(displayId);
+                refreshCatalog();
             }
 
             @Override
             public void onDisplayChanged(final int displayId) {
-                onExternalDisplayEvent(displayId);
+                refreshCatalog();
             }
         };
         mDisplayManager.registerDisplayListener(
                 mDisplayListener, mMainHandler);
-    }
-
-    private void onExternalDisplayEvent(final int displayId) {
-        refreshCatalog();
     }
 
     private boolean wirelessConnected() {
@@ -892,10 +881,6 @@ public final class ControlActivity extends Activity
                 });
             }
         });
-    }
-
-    private boolean hasDesktopSessionActiveOrStarting() {
-        return DesktopRuntimeBridge.hasWorkspaces();
     }
 
 }

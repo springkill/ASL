@@ -60,11 +60,6 @@ typedef struct {
 
 /* One serialized owner per device; no process-global device or rendering mutex. */
 MdgDevice *mdg_device_create(bool software_only);
-/* Which Vulkan driver imports Linux DMA-BUFs for a GPU device. Automatic uses the
- * Android driver when it can and otherwise the bundled Turnip bridge, if its
- * startup self-test passes. Presentation always uses the Android driver. */
-typedef enum { MDG_IMPORT_AUTOMATIC, MDG_IMPORT_SYSTEM, MDG_IMPORT_TURNIP } MdgImportDriver;
-MdgDevice *mdg_device_create_import(bool software_only, MdgImportDriver driver);
 void mdg_device_destroy(MdgDevice *device);
 bool mdg_device_gpu(const MdgDevice *device);
 /* Optional Vulkan transfer import; individual allocations can still be rejected. */
@@ -106,6 +101,8 @@ bool mdg_pass_rect(MdgPass *pass, MdgBox box, MdgClip clip, const float color[4]
  * modified and no completion was published. Other outcomes consume the pass.
  * Producers must retain the consumer's buffer lease through submission. */
 MdgSubmitResult mdg_pass_submit(MdgPass *pass, int *wait_fd);
+/* Worker-only: wait for deferred producers, submit, leave target completion to its owner. */
+bool mdg_pass_submit_when_ready(MdgPass *pass);
 /* Pixel-lock users may wait on their rendering worker, never on a protocol Looper. */
 bool mdg_pass_submit_and_wait(MdgPass *pass);
 void mdg_pass_cancel(MdgPass *pass);

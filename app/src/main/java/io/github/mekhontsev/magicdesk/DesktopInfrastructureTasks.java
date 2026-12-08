@@ -5,15 +5,8 @@ import android.content.ComponentName;
 /** Identifies MagicDesk tasks that support the desktop but are not applications. */
 final class DesktopInfrastructureTasks {
     private static final String PACKAGE = BuildConfig.APPLICATION_ID;
-    // Class names come from the classes: the installed package may differ
-    // from the Java namespace in a side-by-side build.
     private static final String CHROME = DesktopChromeActivity.class.getName();
     private static final String BACKSTOP = TaskAreaBackstopActivity.class.getName();
-    private static final String HOME_PLACEHOLDER =
-            PhoneHomePlaceholderActivity.class.getName();
-    private static final String LAUNCHER_HOME = LauncherHomeActivity.class.getName();
-    private static final String LAUNCHER_SECONDARY_HOME =
-            LauncherSecondaryHomeActivity.class.getName();
 
     private DesktopInfrastructureTasks() {
     }
@@ -28,23 +21,27 @@ final class DesktopInfrastructureTasks {
 
     static boolean isComponent(final ComponentName component) {
         return isUiComponent(component)
-                || isClass(component, BACKSTOP)
-                || isClass(component, HOME_PLACEHOLDER);
+                || isClass(component, BACKSTOP);
     }
 
     static boolean isComponentName(final String componentName) {
         return isUiComponentName(componentName)
-                || isClassName(componentName, BACKSTOP)
-                || isClassName(componentName, HOME_PLACEHOLDER);
+                || isClassName(componentName, BACKSTOP);
     }
 
     static boolean isTask(final TaskRepository.TaskEntry task) {
         return task != null
                 && BuildConfig.APPLICATION_ID.equals(task.packageName)
-                && (isComponentName(task.componentName)
-                        || isComponentName(task.topActivityName)
-                        || isAuxiliaryHome(task.home, task.displayAreaFeatureId,
-                                task.componentName, task.topActivityName));
+                && (isUiComponentName(task.componentName)
+                        || isUiComponentName(task.topActivityName)
+                        || isStructuralTask(task));
+    }
+
+    static boolean isStructuralTask(final TaskRepository.TaskEntry task) {
+        return isClassName(task.componentName, BACKSTOP)
+                || isClassName(task.topActivityName, BACKSTOP)
+                || isAuxiliaryHome(task.home, task.displayAreaFeatureId,
+                        task.componentName, task.topActivityName);
     }
 
     static boolean isTask(final FrameworkTaskSnapshot task) {
@@ -68,8 +65,8 @@ final class DesktopInfrastructureTasks {
     }
 
     static boolean isRegularLauncher(String componentName) {
-        return isClassName(componentName, LAUNCHER_HOME)
-                || isClassName(componentName, LAUNCHER_SECONDARY_HOME);
+        return isClassName(componentName, LauncherHomeActivity.class.getName())
+                || isClassName(componentName, LauncherSecondaryHomeActivity.class.getName());
     }
 
     private static boolean isClass(
@@ -83,6 +80,6 @@ final class DesktopInfrastructureTasks {
     private static boolean isClassName(
             final String componentName,
             final String className) {
-        return className.equals(DesktopHostComponents.ownClassName(componentName));
+        return ComponentNames.matches(componentName, PACKAGE, className);
     }
 }

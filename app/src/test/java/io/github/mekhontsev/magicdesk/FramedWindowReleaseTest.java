@@ -20,6 +20,11 @@ public final class FramedWindowReleaseTest {
                 static int getTaskWindowingMode(Object task) throws ReflectiveOperationException {
                     return 6;
                 }
+                record DisplayTasks(Object service, int displayId) {
+                    Object find(int taskId) throws ReflectiveOperationException {
+                        return findTask(service, displayId, taskId);
+                    }
+                }
             }
             static final class Ownership {
                 final Set<Integer> desktop = new HashSet<>(List.of(10, 11));

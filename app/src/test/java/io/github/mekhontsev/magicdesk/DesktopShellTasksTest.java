@@ -215,8 +215,8 @@ public final class DesktopShellTasksTest {
                 public static void verify() throws Exception {
                 """ + scenario + """
                 }
-                """ + RuntimeSourceFixture.methods("DesktopShellTasks", "update", "maximized", "bounded")
+                """ + RuntimeSourceFixture.methods("DesktopShellTasks", "update", "identity", "maximized", "bounded")
                         .replace("android.graphics.Rect", "Rect"),
-                "ShellTaskCatalog", "WindowFrameGeometry", "ShellBounds");
+                "ShellTaskCatalog", "ShellChangeListeners", "ResourceCleanup", "WindowFrameGeometry", "ShellBounds");
     }
 }

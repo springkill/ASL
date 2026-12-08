@@ -138,10 +138,6 @@ final class BuiltInDesktopAppCatalog {
             AppLaunchTarget.explicit(PACKAGE_NAME, GraphicalSessionsActivity.class.getName(), ""),
             R.string.graphics_title, true, true, true, true,
             new RelativeWindowBounds(5000, 5000, 7000, 8000));
-    private static final Entry LINUX_INSTALL = new Entry(
-            AppLaunchTarget.explicit(PACKAGE_NAME, LinuxInstallActivity.class.getName(), ""),
-            R.string.linux_install_title, true, false, true, true,
-            new RelativeWindowBounds(5000, 5000, 5500, 8000));
     private static final Entry X11_WINDOW = new Entry(
             AppLaunchTarget.explicit(PACKAGE_NAME, X11Activity.class.getName(), ""),
             R.string.x11_title, false, true, false, true,
@@ -160,20 +156,20 @@ final class BuiltInDesktopAppCatalog {
                     DIAGNOSTICS,
                     LOG_VIEWER,
                     ACTIVITY_EXPLORER,
-                    USER_PROMPT, DISPLAY_VIEWER, GRAPHICS, LINUX_INSTALL, X11_WINDOW, WAYLAND_WINDOW));
+                    USER_PROMPT, DISPLAY_VIEWER, GRAPHICS, X11_WINDOW, WAYLAND_WINDOW));
 
     private BuiltInDesktopAppCatalog() {
     }
 
     static boolean hostsApplications(AppLaunchTarget target) {
-        return find(target) == X11_WINDOW || find(target) == WAYLAND_WINDOW;
+        final Entry entry = find(target);
+        return entry == X11_WINDOW || entry == WAYLAND_WINDOW;
     }
 
     static int symbolicIcon(AppLaunchTarget target) {
         final Entry entry = find(target);
         if (entry == CONSOLE) return R.drawable.ic_file_console;
         if (entry == DISPLAY_VIEWER || entry == GRAPHICS) return R.drawable.ic_show_desktop;
-        if (entry == LINUX_INSTALL) return R.drawable.ic_linux_install;
         return 0;
     }
 
@@ -241,7 +237,7 @@ final class BuiltInDesktopAppCatalog {
     }
 
     static Entry find(final AppLaunchTarget target) {
-        if (target == null) {
+        if (target == null || !PACKAGE_NAME.equals(target.packageName)) {
             return null;
         }
         for (final Entry entry : ENTRIES) {
@@ -262,7 +258,7 @@ final class BuiltInDesktopAppCatalog {
     }
 
     static Entry find(final TaskRepository.TaskEntry task) {
-        if (task == null) {
+        if (task == null || !PACKAGE_NAME.equals(task.packageName)) {
             return null;
         }
         for (final Entry entry : ENTRIES) {

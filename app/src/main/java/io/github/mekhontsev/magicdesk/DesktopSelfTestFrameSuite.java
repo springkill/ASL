@@ -115,6 +115,7 @@ final class DesktopSelfTestFrameSuite {
      * at {@code start}. Its application has {@code appearance}.
      */
     static void run(
+            final android.content.Context context,
             final DesktopSelfTestResult result,
             final int displayId,
             final DisplayCaptureSource captureSource,
@@ -160,7 +161,7 @@ final class DesktopSelfTestFrameSuite {
             require(result, UNMINIMIZE, UNMINIMIZE_LABEL,
                     () -> unminimize(displayId, taskId, resized));
             require(result, BACK, BACK_LABEL,
-                    () -> moveToBack(displayId, taskId, token, peerTaskId, resized));
+                    () -> moveToBack(context, displayId, taskId, token, peerTaskId, resized));
             require(result, UNBACK, UNBACK_LABEL,
                     () -> unminimize(displayId, taskId, resized));
         }, () -> {
@@ -334,16 +335,13 @@ final class DesktopSelfTestFrameSuite {
      * input focus.
      */
     private static String moveToBack(
+            final android.content.Context context,
             final int displayId,
             final int taskId,
             final String token,
             final int peerTaskId,
             final Rect resized) throws IOException {
-        ShellAccess.run("/system/bin/am broadcast --user 0 -a "
-                + ShellCommandLine.quote(DesktopSelfTestActivity.ACTION_MOVE_TO_BACK)
-                + " -p " + ShellCommandLine.quote(BuildConfig.APPLICATION_ID)
-                + " --es " + ShellCommandLine.quote(DesktopSelfTestActivity.EXTRA_TARGET_TOKEN)
-                + " " + ShellCommandLine.quote(token));
+        DesktopSelfTestActivity.requestMoveToBack(context, token);
         final TaskStackParser.Entry window = waitForTask(displayId, taskId, task -> !task.visible
                 && task.isFramedWindow()
                 && DesktopSelfTestGeometry.matches(task.bounds, resized));

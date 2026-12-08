@@ -104,8 +104,7 @@ final class PhoneTouchpadReconciler {
     }
 
     private static boolean isTouchpadComponent(final String component) {
-        return MagicDeskTouchpadActivity.class.getName().equals(
-                DesktopHostComponents.ownClassName(component));
+        return ComponentNames.matches(component, BuildConfig.APPLICATION_ID, MagicDeskTouchpadActivity.class.getName());
     }
 
     enum RepairAction {

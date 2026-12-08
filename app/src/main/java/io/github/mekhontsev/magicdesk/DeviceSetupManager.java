@@ -1,7 +1,6 @@
 package io.github.mekhontsev.magicdesk;
 
 import android.content.Context;
-import android.content.SharedPreferences;
 import android.os.Build;
 import android.provider.Settings;
 
@@ -14,20 +13,13 @@ import java.util.List;
 import java.util.Map;
 
 public final class DeviceSetupManager {
-    private static final String PREFS = "magicdesk_device_setup";
-
-    private static final String KEY_PENDING_BOOT_ID = "pending_boot_id";
-
     private static final String FREEFORM_SETTING = "enable_freeform_support";
     private static final String RESIZABLE_SETTING = "force_resizable_activities";
+    private static final String KEEP_WINDOW_SETTINGS = "keep_window_settings";
     private DeviceSetupManager() {
     }
 
     static Audit audit(final Context context) {
-        return audit(context, SessionProfile.load(context));
-    }
-
-    static Audit audit(final Context context, final SessionProfile sessionProfile) {
         final PlatformDevice device = PlatformDevice.current();
         final PlatformDriver platform = PlatformDrivers.current();
         final boolean compatibleDevice = platform.supports(device);
@@ -38,10 +30,7 @@ public final class DeviceSetupManager {
                 firmwareProfile == null
                         ? PlatformSupportLevel.UNVERIFIED
                         : firmwareProfile.supportLevel;
-        final SharedPreferences preferences = preferences(context);
-
-        Map<String, String> values = readUnprivilegedValues(
-                context, platform.windowing());
+        Map<String, String> values = null;
         boolean shellReady = false;
         int connectedUid = -1;
         ShellAccess.Snapshot shellState = ShellAccess.refresh();
@@ -78,16 +67,9 @@ public final class DeviceSetupManager {
                         runtimeError);
             }
         }
+        if (values == null) values = readUnprivilegedValues(context, platform.windowing());
         final String bootId = value(values, "BOOT_ID");
-        boolean rebootRequired = false;
-        final String pendingBootId = preferences.getString(KEY_PENDING_BOOT_ID, "");
-        if (!pendingBootId.isEmpty()) {
-            if (!bootId.isEmpty() && !pendingBootId.equals(bootId)) {
-                preferences.edit().remove(KEY_PENDING_BOOT_ID).apply();
-            } else {
-                rebootRequired = true;
-            }
-        }
+        final boolean rebootRequired = SetupRebootMarker.pending(context, bootId);
 
         final String freeformValue = value(values, "FREEFORM");
         final String resizableValue = value(values, "RESIZABLE");
@@ -97,12 +79,11 @@ public final class DeviceSetupManager {
         final boolean resizableEnabled = "1".equals(resizableValue);
         final boolean restrictionsDisabled = "false".equals(restrictionsValue);
         final boolean roundedCornersDisabled = "false".equals(roundedCornersValue);
-        final boolean configurationReady = hasRequiredWindowingSettings(
-                freeformEnabled, resizableEnabled);
+        final boolean keepWindowSettings = context.getSharedPreferences(
+                "magicdesk_device_setup", Context.MODE_PRIVATE).getBoolean(KEEP_WINDOW_SETTINGS, false);
         return new Audit(
                 runtimeError,
                 shellState,
-                sessionProfile,
                 shellReady,
                 compatibleDevice,
                 firmwareSupport,
@@ -121,17 +102,28 @@ public final class DeviceSetupManager {
                 resizableEnabled,
                 restrictionsDisabled,
                 roundedCornersDisabled,
-                configurationReady,
+                keepWindowSettings,
                 rebootRequired,
                 shellReady && RuntimeCapabilities.allowsDesktop(Build.VERSION.SDK_INT)
                         ? NativeDesktopController.refresh() : FrameworkDesktopShellApi.fromHelp(null));
     }
 
-    static Audit configure(
-            final Context context,
-            final SessionProfile sessionProfile) throws IOException {
+    static Audit keepWindowSettings(final Context context) throws IOException {
         RuntimeCapabilities.requireDesktop();
-        final Audit before = audit(context, sessionProfile);
+        setKeepWindowSettings(context, true);
+        return audit(context);
+    }
+
+    private static void setKeepWindowSettings(Context context, boolean keep) throws IOException {
+        var prefs = context.getSharedPreferences("magicdesk_device_setup", Context.MODE_PRIVATE);
+        if (prefs.getBoolean(KEEP_WINDOW_SETTINGS, false) != keep
+                && !prefs.edit().putBoolean(KEEP_WINDOW_SETTINGS, keep).commit())
+            throw new IOException("Could not save Desktop window setup choice");
+    }
+
+    static Audit configure(final Context context) throws IOException {
+        RuntimeCapabilities.requireDesktop();
+        final Audit before = audit(context);
         if (!before.shellReady) {
             throw new IOException(
                     "privileged service access is required");
@@ -141,22 +133,24 @@ public final class DeviceSetupManager {
                     "requires a supported Android 15 platform");
         }
 
-        final SharedPreferences preferences = preferences(context);
+        if (!SystemDesktopModeSetting.canChange())
+            throw new IOException("Close Desktop before changing Android window settings");
         final String command = globalSettingsCommand(
                 before.freeformEnabled,
                 before.resizableEnabled);
         if (!command.isEmpty()) {
             // The required settings command can apply only part of its changes.
-            savePendingReboot(preferences, before.bootId);
+            SetupRebootMarker.record(context, before.bootId);
             ShellAccess.run(command);
         }
         if (before.platform.windowing().configure(
                 before.restrictionsDisabled,
                 before.roundedCornersDisabled)) {
             // Optional writes alone require a restart only after verified change.
-            savePendingReboot(preferences, before.bootId);
+            SetupRebootMarker.record(context, before.bootId);
         }
-        final Audit after = audit(context, sessionProfile);
+        setKeepWindowSettings(context, false);
+        final Audit after = audit(context);
         if (!after.configurationReady) {
             throw new IOException(
                     "Desktop setup could not fully provision desktop windowing");
@@ -164,10 +158,8 @@ public final class DeviceSetupManager {
         return after;
     }
 
-    static Audit restoreDefaults(
-            final Context context,
-            final SessionProfile sessionProfile) throws IOException {
-        final Audit before = audit(context, sessionProfile);
+    static Audit restoreDefaults(final Context context) throws IOException {
+        final Audit before = audit(context);
         if (!before.shellReady) {
             throw new IOException(
                     "privileged service access is required");
@@ -189,17 +181,14 @@ public final class DeviceSetupManager {
                     taskRecovery.message);
         }
         DesktopHomeRoleLease.reconcile(false);
+        // The reset sequence can partially succeed, just like provisioning.
+        SetupRebootMarker.record(context, before.bootId);
         ShellAccess.run(defaultsCommand());
         before.platform.windowing().restoreDefaults();
-        final SharedPreferences preferences = preferences(context);
-        if (!preferences.edit().clear().commit()) {
-            throw new IOException("could not clear MagicDesk setup state");
-        }
-        savePendingReboot(preferences, before.bootId);
         if (taskRecovery.success) {
             LocalDesktopSessionState.clearCleanupPending(context);
         }
-        return audit(context, sessionProfile);
+        return audit(context);
     }
 
     static String defaultsCommand() {
@@ -242,22 +231,10 @@ public final class DeviceSetupManager {
         commands.add("/system/bin/settings put global " + setting + " 1");
     }
 
-    private static void savePendingReboot(
-            final SharedPreferences preferences,
-            final String bootId) throws IOException {
-        if (!preferences.edit().putString(
-                KEY_PENDING_BOOT_ID,
-                bootId.isEmpty() ? "unknown-current-boot" : bootId)
-                .commit()) {
-            throw new IOException("could not save pending reboot state");
-        }
-    }
-
     private static String buildAuditCommand(
             final PlatformWindowingDriver windowing) {
-        return "printf 'MAGIC_UID='; /system/bin/id -u; "
-                + "printf 'MAGIC_BOOT_ID='; /system/bin/cat "
-                + "/proc/sys/kernel/random/boot_id; "
+        return "boot_id=; { IFS= read -r boot_id < /proc/sys/kernel/random/boot_id; } 2>/dev/null; "
+                + "printf 'MAGIC_BOOT_ID=%s\\n' \"$boot_id\"; "
                 + "printf 'MAGIC_FREEFORM='; /system/bin/settings get global "
                 + FREEFORM_SETTING + "; "
                 + "printf 'MAGIC_RESIZABLE='; /system/bin/settings get global "
@@ -274,7 +251,6 @@ public final class DeviceSetupManager {
             final Context context,
             final PlatformWindowingDriver windowing) {
         final Map<String, String> values = new HashMap<>();
-        values.put("UID", Integer.toString(android.os.Process.myUid()));
         values.put("BOOT_ID", readFirstLine("/proc/sys/kernel/random/boot_id"));
         values.put("FREEFORM", Settings.Global.getString(
                 context.getContentResolver(), FREEFORM_SETTING));
@@ -365,14 +341,9 @@ public final class DeviceSetupManager {
                 ? error.getClass().getSimpleName() : message;
     }
 
-    private static SharedPreferences preferences(final Context context) {
-        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-    }
-
     static final class Audit {
         final String runtimeError;
         final ShellAccess.Snapshot shellState;
-        final SessionProfile sessionProfile;
         final boolean shellReady;
         final boolean compatibleDevice;
         final PlatformSupportLevel firmwareSupport;
@@ -392,13 +363,13 @@ public final class DeviceSetupManager {
         final boolean restrictionsDisabled;
         final boolean roundedCornersDisabled;
         final boolean configurationReady;
+        final boolean keepWindowSettings;
         final boolean rebootRequired;
         final FrameworkDesktopShellApi desktopShell;
 
         Audit(
                 final String runtimeError,
                 final ShellAccess.Snapshot shellState,
-                final SessionProfile sessionProfile,
                 final boolean shellReady,
                 final boolean compatibleDevice,
                 final PlatformSupportLevel firmwareSupport,
@@ -417,12 +388,11 @@ public final class DeviceSetupManager {
                 final boolean resizableEnabled,
                 final boolean restrictionsDisabled,
                 final boolean roundedCornersDisabled,
-                final boolean configurationReady,
+                final boolean keepWindowSettings,
                 final boolean rebootRequired,
                 final FrameworkDesktopShellApi desktopShell) {
             this.runtimeError = runtimeError;
             this.shellState = shellState;
-            this.sessionProfile = sessionProfile;
             this.shellReady = shellReady;
             this.compatibleDevice = compatibleDevice;
             this.firmwareSupport = firmwareSupport;
@@ -441,7 +411,9 @@ public final class DeviceSetupManager {
             this.resizableEnabled = resizableEnabled;
             this.restrictionsDisabled = restrictionsDisabled;
             this.roundedCornersDisabled = roundedCornersDisabled;
-            this.configurationReady = configurationReady;
+            this.keepWindowSettings = keepWindowSettings;
+            this.configurationReady = keepWindowSettings
+                    || hasRequiredWindowingSettings(freeformEnabled, resizableEnabled);
             this.rebootRequired = rebootRequired;
             this.desktopShell = desktopShell;
         }

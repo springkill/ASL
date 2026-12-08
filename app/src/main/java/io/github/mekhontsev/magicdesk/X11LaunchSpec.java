@@ -9,7 +9,7 @@ import java.util.Base64;
 
 /** Private X server environment; execution and Android placement have separate owners. */
 final class X11LaunchSpec {
-    final String id = HostedSessionIds.create("x11-");
+    final String id = "x11-" + java.util.UUID.randomUUID();
     final String token;
     final String authorityFile;
     final String serverCommand;
@@ -40,8 +40,9 @@ final class X11LaunchSpec {
         appearance = new LinuxAppearanceLaunch(nativeLibraryDirectory, application, !fileEnvironment.isEmpty(), colorScheme);
         guestFiles = new HostedGuestFiles(nativeLibraryDirectory, !fileEnvironment.isEmpty());
         token = Base64.getUrlEncoder().withoutPadding().encodeToString(secret);
-        directory = runtimeParent + "/" + id;
-        this.temporaryDirectory = temporaryDirectory.isEmpty() ? directory : temporaryDirectory;
+        directory = HostedSocketDirectory.create(runtimeParent, random);
+        this.temporaryDirectory = HostedSocketDirectory.checked(
+                temporaryDirectory.isEmpty() ? directory : temporaryDirectory, "/.X11-unix/X65535");
         this.keyboardDirectory = keyboardDirectory;
         authorityFile = directory + "/Xauthority";
         stdin = Base64.getEncoder().encodeToString(authority(cookie)) + "\n";

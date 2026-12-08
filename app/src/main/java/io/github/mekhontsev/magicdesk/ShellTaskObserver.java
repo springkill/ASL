@@ -22,8 +22,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 final class ShellTaskObserver extends TaskStackListener implements Closeable {
     private static final String TAG = "MagicDeskTasks";
     private static final int WINDOWING_MODE_FULLSCREEN = 1;
-    private static final ComponentName PHONE_TOUCHPAD_ACTIVITY =
-            new ComponentName(BuildConfig.APPLICATION_ID, MagicDeskTouchpadActivity.class.getName());
     private final Object mService;
     private final ITaskObserverCallback mCallback;
     private final Runnable mCallbackFailure;
@@ -43,7 +41,6 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
     private final ShellTaskActivityModeGuard mTaskActivityModeGuard;
     private final ShellPhoneOverviewRouter mPhoneOverviewRouter;
     private final ShellPhoneDesktopWallpaperPolicy mPhoneWallpaperPolicy;
-    private final ShellPhoneForeignHomePolicy mPhoneForeignHomePolicy;
     private final ShellPhoneStatusBarPolicy mPhoneStatusBarPolicy;
     private final ShellSecondaryHomeStartPolicy mSecondaryHomeStartPolicy =
             new ShellSecondaryHomeStartPolicy();
@@ -58,14 +55,13 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
     private final ShellDesktopRecentsRetention mRecentsRetention;
     private final ShellDesktopHostLauncher mDesktopHostLauncher;
     private final ShellDesktopChromeHost mDesktopChromeHost;
+    private final ShellPhoneChromeHome mPhoneChromeHome;
     private final ShellDesktopSurfaceOrder mSurfaceOrder =
             new ShellDesktopSurfaceOrder();
     private final ShellSelfTestTaskStackGuard mSelfTestTaskStackGuard;
 
     private volatile boolean mClosed;
     private boolean mRegistered;
-    private boolean mPreservePhoneTouchpad;
-    private boolean mPhoneTouchpadRequested;
     private boolean mRestoringPhoneTouchpad;
     private int mPhoneTouchpadTaskId = -1;
     private volatile int mConfiguredDisplayId = Display.INVALID_DISPLAY;
@@ -140,6 +136,7 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
                 (displayId, taskId, window) -> showFramedWindow(
                         displayId, taskId, window, null, DesktopTaskDensity.UNCHANGED));
         mDesktopChromeHost = new ShellDesktopChromeHost(mService, context);
+        mPhoneChromeHome = new ShellPhoneChromeHome(mService, activityLauncher, mDesktopChromeHost::featureId);
         mSelfTestTaskStackGuard = new ShellSelfTestTaskStackGuard(mService);
         mSystemDialogTracker = new ShellSystemDialogTracker(
                 ShellSystemDialogPolicy.create(context.getPackageManager()),
@@ -191,10 +188,6 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
                 error -> callCallback(() -> mCallback.onObserverError(error)));
         mPhoneStatusBarPolicy = ShellPhoneStatusBarPolicy.create(
                 error -> callCallback(() -> mCallback.onObserverError(error)));
-        mPhoneForeignHomePolicy = new ShellPhoneForeignHomePolicy(
-                BuildConfig.APPLICATION_ID,
-                () -> { if (activityLauncher != null) activityLauncher.presentPhoneDesktop(); },
-                error -> callCallback(() -> mCallback.onObserverError(error)));
         mActivityStartController = new ShellActivityStartController(
                 mService,
                 error -> callCallback(() -> mCallback.onObserverError(error)),
@@ -203,7 +196,6 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
                 mSecondaryHomeStartPolicy,
                 mPhoneOverviewRouter,
                 mPhoneWallpaperPolicy,
-                mPhoneForeignHomePolicy,
                 mMigrationGuard,
                 mTaskActivityModeGuard,
                 mFullscreenTaskArea.launchGuard());
@@ -224,6 +216,8 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
                             final java.util.List<
                                     FrameworkTaskSnapshot>
                                     taskSnapshots) {
+                        if (!observesDisplay(displayId)) return;
+                        mPhoneChromeHome.observe(taskSnapshots);
                         mProcessFailureTracker.observeTasks(
                                 displayId, taskSnapshots);
                         mDesktopOwnership.observeTasks(displayId, tasks,
@@ -256,7 +250,7 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
                             final boolean requesting,
                             final boolean initialSample,
                             final boolean foreground) {
-                        if (!mDesktopOwnership.isRememberedDesktopTask(
+                        if (mClosed || !mDesktopOwnership.isRememberedDesktopTask(
                                 taskId)) {
                             return;
                         }
@@ -276,6 +270,7 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
                             final int previousCaptionSourceId,
                             final boolean focused,
                             final java.util.List<FrameworkTaskSnapshot> previousTasks) {
+                        if (!observesDisplay(displayId)) return;
                         boolean released = false;
                         boolean systemEntry = false;
                         try {
@@ -318,7 +313,7 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
                     @Override
                     public void onFreeformBoundsChanged(final FrameworkTaskSnapshot previous,
                             final FrameworkTaskSnapshot task) {
-                        if (!mDesktopOwnership.isRememberedDesktopTask(task.taskId)) {
+                        if (!observesDisplay(task.displayId) || !mDesktopOwnership.isRememberedDesktopTask(task.taskId)) {
                             return;
                         }
                         callCallback(() -> mCallback.onFreeformBoundsChanged(previous, task));
@@ -356,24 +351,11 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
     }
 
     void start() throws ReflectiveOperationException {
-        try {
-            HiddenTaskApi.registerTaskStackListener(mService, this);
-            mRegistered = true;
-            mInputWindowObservations.start();
-            mTaskObservations.start();
-        } catch (ReflectiveOperationException | RuntimeException error) {
-            mActivityStartController.close();
-            if (mRegistered) {
-                mRegistered = false;
-                try {
-                    HiddenTaskApi.unregisterTaskStackListener(mService, this);
-                } catch (ReflectiveOperationException
-                        | RuntimeException cleanupError) {
-                    Log.w(TAG, "failed to roll back task observer", cleanupError);
-                }
-            }
-            throw error;
-        }
+        // Session ownership includes failed starts; close() unwinds all acquired listeners.
+        HiddenTaskApi.registerTaskStackListener(mService, this);
+        mRegistered = true;
+        mInputWindowObservations.start();
+        mTaskObservations.start();
     }
 
     /**
@@ -397,9 +379,9 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
             // observation alive between sessions, but never retain launch
             // interception after the desktop configuration is cleared.
             mPhoneOverviewRouter.stop();
+            mPhoneChromeHome.configure(false);
             mSecondaryHomeStartPolicy.configure(Display.INVALID_DISPLAY);
             mPhoneWallpaperPolicy.configure(Display.INVALID_DISPLAY);
-            mPhoneForeignHomePolicy.configure(Display.INVALID_DISPLAY);
             mPhoneStatusBarPolicy.configure(Display.INVALID_DISPLAY);
             mConfiguredDisplayId = Display.INVALID_DISPLAY;
             mFreeformPolicy.configure(Display.INVALID_DISPLAY);
@@ -447,7 +429,7 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
             try {
                 // Startup inventories hidden windows too, before the bounded active sampler.
                 mDesktopOwnership.observeTasks(displayId,
-                        HiddenTaskApi.getTasks(mService, displayId, Integer.MAX_VALUE),
+                        HiddenTaskApi.getTasks(mService, displayId),
                         mWindowFrames.framedTaskIds()::contains, 0);
             } catch (ReflectiveOperationException error) {
                 throw new IllegalStateException("cannot adopt desktop freeform tasks", error);
@@ -459,10 +441,10 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
         mFullscreenTaskArea.configure(displayId);
         mSurfaceOrder.configure(mService, displayId, mDesktopOwnership, homeRole);
         mDesktopChromeHost.configure(displayId);
+        mPhoneChromeHome.configure(homeRole && displayId == Display.DEFAULT_DISPLAY);
         mConfiguredDisplayId = displayId;
         mFreeformPolicy.configure(displayId);
         mPhoneWallpaperPolicy.configure(displayId);
-        mPhoneForeignHomePolicy.configure(displayId);
         mPhoneStatusBarPolicy.configure(displayId);
         clearPendingPostRemovalFocus();
         mFocusController.configure(displayId);
@@ -574,6 +556,10 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
 
     private boolean refreshFullscreenCaption() {
         return mCompatibility.enabled(DesktopCompatibilityPolicy.Option.CAPTION_REFRESH);
+    }
+
+    private boolean observesDisplay(int displayId) {
+        return !mClosed && displayId >= 0 && mConfiguredDisplayId == displayId;
     }
 
     void executeWorkspaceCommand(
@@ -1484,9 +1470,10 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
             }
             mFullscreenTaskArea.releaseToAndroid(mService, mConfiguredDisplayId, taskIds);
         } catch (ReflectiveOperationException | RuntimeException error) {
+            final var tasks = new HiddenTaskApi.DisplayTasks(mService, mConfiguredDisplayId);
             for (final int taskId : taskIds) {
                 try {
-                    final Object live = HiddenTaskApi.findTask(mService, mConfiguredDisplayId, taskId);
+                    final Object live = tasks.find(taskId);
                     if (live != null && (mFullscreenTaskArea.ownsFullscreenTask(taskId)
                             || HiddenTaskApi.getTaskWindowingMode(live)
                                     != FrameworkTaskSnapshot.WINDOWING_MODE_FULLSCREEN)) {
@@ -1531,10 +1518,9 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
                     FrameworkRuntime.current().windowing();
             final Class<?> transactionClass = windowing.transactionClass();
             final Object transaction = windowing.newTransaction();
-            int applied = 0;
+            final var tasks = new HiddenTaskApi.DisplayTasks(mService, displayId);
             for (final int taskId : taskIds) {
-                final Object task = HiddenTaskApi.requireTask(
-                        mService, displayId, taskId);
+                final Object task = tasks.require(taskId);
                 if (mDesktopOwnership.isDesktopHostTask(taskId)
                         || !mDesktopOwnership.isDesktopTask(task)) {
                     throw new IllegalArgumentException(
@@ -1548,10 +1534,6 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
                         densityDpi);
                 mFullscreenTaskArea.addDensityOperation(
                         windowing, transaction, taskId, densityDpi);
-                applied++;
-            }
-            if (applied == 0) {
-                return false;
             }
             ShellWindowTransitionExecutor.applyAtomic(
                     mService, transactionClass, transaction);
@@ -1573,13 +1555,13 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
         try {
             final Class<?> transactionClass = windowing.transactionClass();
             final Object transaction = windowing.newTransaction();
+            final var tasks = new HiddenTaskApi.DisplayTasks(mService, Display.INVALID_DISPLAY);
             int resetCount = 0;
             for (final int taskId : mDesktopOwnership.desktopTaskIds()) {
                 if (mDesktopOwnership.isDesktopHostTask(taskId)) {
                     continue;
                 }
-                final Object task = HiddenTaskApi.findTask(
-                        mService, Display.INVALID_DISPLAY, taskId);
+                final Object task = tasks.find(taskId);
                 if (task == null) {
                     continue;
                 }
@@ -1652,23 +1634,13 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
         return mSelfTestTaskStackGuard.stop();
     }
 
-    synchronized void setPhoneTouchpadPreservation(
-            final boolean enabled) {
-        mPreservePhoneTouchpad = enabled;
-        if (enabled && mPhoneTouchpadTaskId < 0) {
-            mPhoneTouchpadTaskId = findPhoneTouchpadTaskId();
-        }
-    }
-
-    synchronized void setPhoneTouchpadRequested(final boolean requested) {
-        mPhoneTouchpadRequested = requested;
-        if (requested && mPhoneTouchpadTaskId < 0) {
-            mPhoneTouchpadTaskId = findPhoneTouchpadTaskId();
-        }
+    synchronized void setPhoneTouchpadTask(int taskId) {
+        mPhoneTouchpadTaskId = taskId;
     }
 
     @Override
     public void onTaskStackChanged() {
+        if (mClosed) return;
         mMigrationGuard.onTaskStackChanged();
         signalChange("stack-changed");
     }
@@ -1677,12 +1649,8 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
     public void onTaskCreated(
             final int taskId,
             final ComponentName componentName) {
+        if (mClosed) return;
         mTaskLauncher.onTaskCreated(taskId, componentName);
-        if (PHONE_TOUCHPAD_ACTIVITY.equals(componentName)) {
-            synchronized (this) {
-                mPhoneTouchpadTaskId = taskId;
-            }
-        }
         signalChange("task-created");
     }
 
@@ -1706,6 +1674,7 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
     @Override
     public void onTaskRemoved(final int taskId) {
         if (!mClosed) {
+            mPhoneChromeHome.removed(taskId);
             mFocusController.onTaskRemoval(taskId, true);
             rememberDesktopTaskRemoval(taskId);
             synchronized (this) {
@@ -1807,7 +1776,9 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
     @Override
     public void onTaskMovedToFront(
             final ActivityManager.RunningTaskInfo taskInfo) {
+        if (mClosed) return;
         if (taskInfo != null) {
+            mPhoneChromeHome.onFront(taskInfo);
             final int displayId = HiddenTaskApi.getTaskDisplayId(taskInfo);
             mTaskLauncher.onTaskMovedToFront(
                     taskInfo.taskId,
@@ -1816,15 +1787,15 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
             mDesktopOwnership.onTaskDisplayChanged(taskInfo.taskId, displayId);
             reportDesktopTaskOwnership();
             mMigrationGuard.onTaskMovedToFront(taskInfo);
-            if (isPhoneTouchpadTask(taskInfo)) {
-                synchronized (this) {
-                    mPhoneTouchpadTaskId = taskInfo.taskId;
-                }
-            } else if (displayId == Display.DEFAULT_DISPLAY) {
-                preservePhoneTouchpad();
-            }
+            if (displayId == Display.DEFAULT_DISPLAY) preservePhoneTouchpad(taskInfo.taskId);
         }
         signalChange("task-front");
+    }
+
+    @Override
+    public void onActivityRestartAttempt(ActivityManager.RunningTaskInfo taskInfo,
+            boolean homeTaskVisible, boolean clearedTask, boolean wasVisible) {
+        if (!mClosed) mPhoneChromeHome.onFront(taskInfo);
     }
 
     @Override
@@ -1837,6 +1808,8 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
     public void onTaskDisplayChanged(
             final int taskId,
             final int newDisplayId) {
+        if (mClosed) return;
+        if (newDisplayId != Display.DEFAULT_DISPLAY) mPhoneChromeHome.departed(taskId);
         resetDepartedTaskDensity(taskId, newDisplayId);
         mFreeformPolicy.departed(taskId, newDisplayId);
         mFullscreenTaskArea.onTaskDisplayChanged(taskId, newDisplayId);
@@ -1888,6 +1861,7 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
     public void onTaskFocusChanged(
             final int taskId,
             final boolean focused) {
+        if (mClosed || mConfiguredDisplayId < 0) return;
         if (focused && mFullscreenTaskArea.recoverAnchorFocus(
                 mService, taskId)) {
             mSelfTestTaskStackGuard.sample("anchor-focus-recovered");
@@ -1968,6 +1942,7 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
             final int taskId,
             final int requestedOrientation,
             final String reason) {
+        if (mClosed) return;
         if (mDesktopOwnership.isRememberedDesktopTask(taskId)) {
             callCallback(() -> mCallback.onTaskRequestedOrientationChanged(
                     taskId, requestedOrientation));
@@ -1995,8 +1970,7 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
         final boolean registered = mRegistered;
         mRegistered = false;
         synchronized (this) {
-            mPreservePhoneTouchpad = false;
-            mPhoneTouchpadRequested = false;
+            mPhoneTouchpadTaskId = -1;
         }
         closeSafely("focus controller", mFocusController::close);
         closeSafely("input-window observations",
@@ -2008,10 +1982,10 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
         closeSafely("migration guard", mMigrationGuard::close);
         closeSafely("freeform cleanup", mFreeformCleanup::close);
         closeSafely("framework task observations", mTaskObservations::close);
+        closeSafely("phone chrome HOME", () -> mPhoneChromeHome.configure(false));
         closeSafely("desktop chrome host", mDesktopChromeHost::close);
         closeSafely("fullscreen task area", mFullscreenTaskArea::close);
         closeSafely("activity start controller", mActivityStartController::close);
-        closeSafely("phone foreign HOME policy", mPhoneForeignHomePolicy::close);
         closeSafely("phone status bar policy", mPhoneStatusBarPolicy::close);
         closeSafely("self-test task stack guard",
                 mSelfTestTaskStackGuard::close);
@@ -2067,11 +2041,11 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
         }
     }
 
-    private void preservePhoneTouchpad() {
+    private void preservePhoneTouchpad(int frontTaskId) {
         final int taskId;
         synchronized (this) {
             if (mClosed
-                    || !mPreservePhoneTouchpad
+                    || mPhoneTouchpadTaskId == frontTaskId
                     || mRestoringPhoneTouchpad
                     || mPhoneTouchpadTaskId < 0) {
                 return;
@@ -2092,27 +2066,6 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
         }
     }
 
-    private int findPhoneTouchpadTaskId() {
-        try {
-            for (final Object task : HiddenTaskApi.getTasks(
-                    mService, Display.DEFAULT_DISPLAY)) {
-                if (task instanceof ActivityManager.RunningTaskInfo
-                        && isPhoneTouchpadTask(
-                                (ActivityManager.RunningTaskInfo) task)) {
-                    return ((ActivityManager.RunningTaskInfo) task).taskId;
-                }
-            }
-        } catch (ReflectiveOperationException | RuntimeException error) {
-            Log.w(TAG, "could not find phone touchpad task", error);
-        }
-        return -1;
-    }
-
-    private static boolean isPhoneTouchpadTask(
-            final ActivityManager.RunningTaskInfo taskInfo) {
-        return PHONE_TOUCHPAD_ACTIVITY.equals(taskInfo.topActivity)
-                || PHONE_TOUCHPAD_ACTIVITY.equals(taskInfo.baseActivity);
-    }
 
     private void signalChange(final String reason) {
         if (!mClosed) {
@@ -2148,13 +2101,7 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
     }
 
     private static String usefulMessage(final Throwable error) {
-        Throwable cause = error;
-        while (cause.getCause() != null && cause.getCause() != cause) {
-            cause = cause.getCause();
-        }
-        final String message = cause.getMessage();
-        return message == null || message.isEmpty()
-                ? cause.getClass().getSimpleName() : message;
+        return FailureDiagnostics.rootMessage(error);
     }
 
     @FunctionalInterface

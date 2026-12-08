@@ -5,6 +5,21 @@ import org.junit.Test;
 /** Executes the existing callback orchestration with deterministic task/handler fakes. */
 public final class WindowCompletionRegressionTest {
     @Test
+    public void lostDisplayDuringPreparationReleasesEntryAndDeliversFailure() throws Exception {
+        verify("""
+                f.displayMissing = true;
+                f.makeFullscreen(task, false, results::add);
+                check(results.size() == 1 && !results.get(0).success, "preparation failure not delivered");
+                check(f.submitted == null, "invalid request reached shell");
+                check(f.mTaskStates.find(42).fullscreenTransition() == null, "entry retained");
+                f.displayMissing = false;
+                f.makeFullscreen(task, false, results::add);
+                f.submitted.onComplete(new TaskRepository.ActionResult(true, "ok"));
+                check(results.size() == 2 && results.get(1).success, "next request blocked");
+                """);
+    }
+
+    @Test
     public void cancellationIsImmediateAndCannotCompleteReplacementTask() throws Exception {
         verify("""
                 f.makeFullscreen(task, false, results::add);
@@ -16,7 +31,7 @@ public final class WindowCompletionRegressionTest {
                 f.makeFullscreen(task, false, results::add);
                 old.onComplete(new TaskRepository.ActionResult(true, "late"));
                 check(results.size() == 1, "old acknowledgement completed new request");
-                check(f.mTaskStates.find(42).active, "old acknowledgement changed replacement state");
+                check(f.mTaskStates.find(42).fullscreenTransition() != null, "old acknowledgement changed replacement state");
                 f.submitted.onComplete(new TaskRepository.ActionResult(true, "new"));
                 check(results.size() == 2 && results.get(1).success, "new request lost completion");
                 """);
@@ -71,10 +86,9 @@ public final class WindowCompletionRegressionTest {
                     static class TaskEntry { int taskId = 42; Rect bounds = new Rect(); }
                 }
                 static class DesktopTaskRuntimeState {
-                    boolean active;
-                    boolean beginFullscreenTransition() { if (active) return false; active = true; return true; }
-                    boolean isFullscreenTransition() { return active; }
-                    void finishFullscreenTransition() { active = false; }
+                    FullscreenTransition mFullscreenTransition;
+                """ + RuntimeSourceFixture.nestedClass("DesktopTaskRuntimeState", "FullscreenTransition")
+                + RuntimeSourceFixture.methods("DesktopTaskRuntimeState", "beginFullscreenTransition", "fullscreenTransition") + """
                     void setFullscreenRestoreBounds(Rect bounds) {}
                     void clearFullscreenRestoreBounds() {}
                     void setAppRequestedFullscreen(boolean value) {}
@@ -97,9 +111,11 @@ public final class WindowCompletionRegressionTest {
                     Rect getTaskbarMaximizedBounds() { return new Rect(); }
                     void clearForFullscreen(int taskId) {}
                 }
-                static class DisplayState {
-                    List<Object> visibleTasks() { return List.of(); }
-                    void beginFullscreenTransition(List<Object> tasks, int id) {}
+                class DesktopDisplayTaskState {
+                    interface Capture { void finish(boolean success); }
+                    Capture beginFullscreenTransition(int id) {
+                        return ok -> { if (mRuntimeState.running) mRuntimeState.scheduleRefresh(); };
+                    }
                 }
                 static class Handler { void post(Runnable runnable) { runnable.run(); } }
                 static class Log { static void w(String tag, String message) {} static void w(String tag, String message, Throwable error) {} }
@@ -121,7 +137,7 @@ public final class WindowCompletionRegressionTest {
                 final States mTaskStates = new States();
                 final RuntimeState mRuntimeState = new RuntimeState();
                 final NativeBounds mNativeWindowBounds = new NativeBounds();
-                final DisplayState mDisplayTaskState = new DisplayState();
+                final DesktopDisplayTaskState mDisplayTaskState = new DesktopDisplayTaskState();
                 final Handler mHandler = new Handler();
                 final Map<DesktopTaskRuntimeState, TaskRepository.ActionCallback> mFullscreenCompletions = new LinkedHashMap<>();
                 final Map<Integer, Long> mHostedImmersiveVersions = new LinkedHashMap<>();
@@ -129,10 +145,12 @@ public final class WindowCompletionRegressionTest {
                 static final String TAG = "test";
                 TaskRepository.ActionCallback submitted;
                 void rememberWindowed(TaskRepository.TaskEntry task, Rect bounds, Rect workArea) {}
-                int densityFor(TaskRepository.TaskEntry task) { return 0; }
-                void submitRequired(DesktopWindowTransitionRequest request, TaskRepository.ActionCallback callback) { submitted = callback; }
-                boolean hasFullscreenTransitions() { return mTaskStates.states.values().stream().anyMatch(s -> s.active); }
-                void finishWorkspaceTransition(int display, boolean success) { mRuntimeState.updates++; }
+                boolean displayMissing;
+                int densityFor(TaskRepository.TaskEntry task) {
+                    if (displayMissing) throw new IllegalArgumentException("display disappeared");
+                    return 0;
+                }
+                boolean submit(DesktopWindowTransitionRequest request, TaskRepository.ActionCallback callback) { submitted = callback; return true; }
                 Map<Integer, String> mObservedWindowingModes = Map.of();
                 Set<Integer> mCaptionlessWindows = Set.of(42);
                 void endCaptionWindowing(int taskId) {}
@@ -143,6 +161,6 @@ public final class WindowCompletionRegressionTest {
                     List<TaskRepository.ActionResult> results = new ArrayList<>();
                 """ + scenario + "}\n" + RuntimeSourceFixture.methods(
                 "DesktopWindowTransitionController", "makeFullscreen", "forgetTaskState",
-                "complete", "completeFullscreen", "cancelPendingTransitions"));
+                "complete", "submitRequired", "completeFullscreen", "finishObservedTransition", "cancelPendingTransitions"));
     }
 }

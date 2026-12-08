@@ -46,6 +46,20 @@ public class EnvironmentArchivesTest {
             assertTrue(error.getMessage().contains("rejected")); assertFalse(opened.get()); empty(cache);
         }
     }
+    @Test public void transferPreservesSignedApkAndBacksUpCurrentGuestSeparately() throws Exception {
+        Path cache=temporary.newFolder("cache").toPath(), store=temporary.newFolder("store").toPath();
+        Path apk=temporary.newFile("installed.apk").toPath();
+        byte[] signed=new byte[]{0,80,75,-1,0};
+        Files.write(apk,signed);
+        Files.writeString(store.resolve("changed"),"written after installation");
+        var backup=new ByteArrayOutputStream(); var installer=new ByteArrayOutputStream();
+        try (var resources=new OperationResources()) {
+            EnvironmentArchives.exportCapsule(cache,store,apk,() -> backup,() -> installer,
+                    command("test \"$1\" = backup && cp \"$2/changed\" \"$3\""),resources);
+            assertEquals("written after installation",backup.toString("UTF-8"));
+            assertArrayEquals(signed,installer.toByteArray()); empty(cache);
+        }
+    }
     @Test public void destinationCloseFailureIsNotReportedAsSuccessfulBackup() throws Exception {
         Path cache=temporary.newFolder("cache").toPath();
         try (var resources=new OperationResources()) {
@@ -86,6 +100,30 @@ public class EnvironmentArchivesTest {
                 () -> { throw new AssertionError("Unexpected stream"); },
                 arguments -> { throw new AssertionError("Unexpected process"); },resources));
         empty(cache);
+    }
+
+    @Test public void cancellationReapsNativeProcessThatIgnoresTermination() throws Exception {
+        Path cache=temporary.newFolder("cache").toPath(), signal=temporary.newFolder("signal").toPath();
+        var executor=Executors.newSingleThreadExecutor();
+        try (var resources=new OperationResources(); var events=FileSystems.getDefault().newWatchService()) {
+            signal.register(events,StandardWatchEventKinds.ENTRY_CREATE);
+            var nativeCommand=command("trap '' TERM; : > \"$READY\"; exec sleep 60");
+            var operation=executor.submit(() -> assertThrows(IOException.class,() -> EnvironmentArchives.backup(
+                    cache,Path.of("/unused"),() -> { throw new AssertionError("Cancelled backup published"); },
+                    args -> {
+                        var child=nativeCommand.create(args); child.environment().put("READY",signal.resolve("ready").toString());
+                        return child;
+                    },resources)));
+            // EVENT_WAIT: the native fixture has installed its TERM disposition before signalling readiness.
+            assertNotNull("Native fixture did not start",events.poll(10,TimeUnit.SECONDS));
+            resources.close();
+            // EVENT_WAIT: includes the native termination grace; not the archive's hour-long work deadline.
+            operation.get(12,TimeUnit.SECONDS);
+            empty(cache);
+        } finally {
+            executor.shutdownNow();
+            assertTrue("Archive worker was not reclaimed",executor.awaitTermination(12,TimeUnit.SECONDS));
+        }
     }
 
     @Test public void cancellationAlsoClosesBlockedExportDestination() throws Exception {

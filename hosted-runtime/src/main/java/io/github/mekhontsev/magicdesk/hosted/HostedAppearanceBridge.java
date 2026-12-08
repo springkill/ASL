@@ -1,6 +1,5 @@
 package io.github.mekhontsev.magicdesk.hosted;
 
-import android.net.LocalServerSocket;
 import android.net.LocalSocket;
 import java.io.Closeable;
 import java.io.IOException;
@@ -50,7 +49,7 @@ public final class HostedAppearanceBridge implements Closeable {
     static final int MAX_NOTIFICATION_BYTES = 8192;
     /** Frames waiting for one helper; a helper that stops reading cannot hold more. */
     private static final int MAX_PENDING = 64;
-    private final LocalServerSocket listener;
+    private final HostedUnixListener listener;
     private final byte[] token;
     private final Requests requests;
     private final ArrayList<Peer> peers = new ArrayList<>();
@@ -75,8 +74,9 @@ public final class HostedAppearanceBridge implements Closeable {
             throw new IllegalArgumentException("Invalid appearance authorization");
         token = secret.getBytes(StandardCharsets.US_ASCII);
         this.requests = java.util.Objects.requireNonNull(requests);
-        listener = new LocalServerSocket(endpoint);
-        new Thread(this::accept, "LinuxAppearance-admission").start();
+        listener = new HostedUnixListener(endpoint);
+        try { new Thread(this::accept, "LinuxAppearance-admission").start(); }
+        catch (RuntimeException | Error failure) { listener.close(); throw failure; }
     }
 
     /**
@@ -209,18 +209,29 @@ public final class HostedAppearanceBridge implements Closeable {
     private void accept() {
         try {
             while (!closed) {
-                LocalSocket socket = listener.accept();
-                Peer peer;
-                synchronized (this) {
-                    if (closed || peers.size() == MAX_PEERS) { socket.close(); continue; }
-                    peer = new Peer(++nextPeer, socket);
-                    peers.add(peer);
-                    peer.scheme(scheme);
+                LocalSocket candidate = listener.accept();
+                try { admit(candidate); }
+                catch (IOException | RuntimeException error) {
+                    if (!closed) android.util.Log.w("LinuxAppearance", "Settings peer unavailable", error);
                 }
-                peer.worker.start();
             }
         } catch (IOException error) {
             if (!closed) android.util.Log.w("LinuxAppearance", "Settings listener ended", error);
+        } finally { listener.close(); }
+    }
+
+    private synchronized void admit(LocalSocket socket) throws IOException {
+        if (closed || peers.size() >= MAX_PEERS) { socket.close(); return; }
+        Peer peer = null;
+        try {
+            peer = new Peer(++nextPeer, socket);
+            peers.add(peer);
+            peer.scheme(scheme);
+            peer.worker.start();
+        } catch (RuntimeException | Error failure) {
+            peers.remove(peer);
+            try { socket.close(); } catch (IOException cleanup) { failure.addSuppressed(cleanup); }
+            throw failure;
         }
     }
 
@@ -229,6 +240,7 @@ public final class HostedAppearanceBridge implements Closeable {
         final LocalSocket socket;
         final LinkedBlockingQueue<byte[]> pending = new LinkedBlockingQueue<>(MAX_PENDING);
         final Thread worker = new Thread(this, "LinuxAppearance-peer");
+        private boolean stopped;
         Peer(int number, LocalSocket socket) { this.number = number; this.socket = socket; }
 
         /** Bridge lock held. Only the latest unsent color scheme matters. */
@@ -246,7 +258,7 @@ public final class HostedAppearanceBridge implements Closeable {
         }
 
         @Override public void run() {
-            try (socket) {
+            try {
                 // EVENT_WAIT: helper authorization and socket writes; expiry drops only this peer.
                 socket.setSoTimeout(5_000);
                 if (!MessageDigest.isEqual(token, socket.getInputStream().readNBytes(token.length))) return;
@@ -269,11 +281,16 @@ public final class HostedAppearanceBridge implements Closeable {
             } catch (IOException | android.system.ErrnoException ignored) {
                 // The Linux bus/helper can end independently of its retained graphical server.
             } catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }
-            finally { synchronized (HostedAppearanceBridge.this) { peers.remove(this); } }
+            finally {
+                stop();
+                synchronized (HostedAppearanceBridge.this) { peers.remove(this); }
+            }
         }
 
-        void stop() {
-            worker.interrupt();
+        synchronized void stop() {
+            if (stopped) return;
+            stopped = true;
+            if (Thread.currentThread() != worker) worker.interrupt();
             try { socket.shutdownInput(); } catch (IOException ignored) { }
             try { socket.shutdownOutput(); } catch (IOException ignored) { }
             try { socket.close(); } catch (IOException ignored) { }
@@ -283,7 +300,7 @@ public final class HostedAppearanceBridge implements Closeable {
     @Override public void close() {
         ArrayList<Peer> closing;
         synchronized (this) { if (closed) return; closed = true; closing = new ArrayList<>(peers); }
-        try { listener.close(); } catch (IOException ignored) { }
+        listener.close();
         for (Peer peer : closing) peer.stop();
     }
 }

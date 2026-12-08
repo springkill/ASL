@@ -124,6 +124,9 @@ def ptyTask = registerNativeHelper(
         'magicdesk_pty_bridge.c',
         'libmagicdesk_pty_bridge.so', true)
 ptyTask.configure {
+    inputs.file(rootProject.file('native/magicdesk_exec_status.h'))
+    inputs.file(rootProject.file('native/magicdesk_deadline.h'))
+    inputs.file(rootProject.file('native/magicdesk_child_fds.h'))
     inputs.file(rootProject.file('native/magicdesk_pipe_shell.h'))
     inputs.file(rootProject.file('native/magicdesk_unix_connect.h'))
 }
@@ -131,10 +134,17 @@ def serviceTask = registerNativeHelper(
         'buildMagicDeskServiceLauncher',
         'magicdesk_service_launcher.c',
         'libmagicdesk_service_launcher.so')
+serviceTask.configure {
+    inputs.files(rootProject.file('native/magicdesk_exec_status.h'), rootProject.file('native/magicdesk_deadline.h'),
+            rootProject.file('native/magicdesk_child_fds.h'))
+}
 def processSignalTask = registerNativeHelper(
         'buildMagicDeskProcessSignal',
         'magicdesk_process_signal.c',
         'libmagicdesk_process_signal.so')
+def screenrecordTask = registerNativeHelper(
+        'buildMagicDeskScreenrecord', 'magicdesk_screenrecord.c', 'libmagicdesk_screenrecord.so')
+screenrecordTask.configure { inputs.file(rootProject.file('native/magicdesk_deadline.h')) }
 def guestSessionInclude = layout.buildDirectory.dir('generated/guestSession').get().asFile
 def guestFilesTask = registerNativeHelper(
         'buildMagicDeskGuestFiles', 'magicdesk_guest_files.c', 'libmagicdesk_guest_files.so', true, [guestSessionInclude])
@@ -151,6 +161,8 @@ def embedGuestSession = tasks.register('embedGuestSession', Exec) {
 }
 guestFilesTask.configure {
     dependsOn embedGuestSession
+    inputs.files(rootProject.file('native/magicdesk_unix_connect.h'), rootProject.file('native/magicdesk_child_fds.h'),
+            rootProject.file('native/magicdesk_parent_socket.h'))
     inputs.file(new File(guestSessionInclude, 'magicdesk_guest_session.inc'))
 }
 
@@ -183,7 +195,7 @@ gradle.taskGraph.whenReady { graph ->
 }
 def configureGuest = tasks.register('configureGuestRuntime', Exec) {
     inputs.files rootProject.fileTree('native/shroot') {
-        include 'CMakeLists.txt', '*.cmake', 'cmake/**', 'lwip/CMakeLists.txt', 'tests/*.cmake'
+        include 'VERSION', 'CMakeLists.txt', '*.cmake', 'cmake/**', 'lwip/CMakeLists.txt', 'tests/*.cmake'
     }
     inputs.property 'nativeTarget', nativeTarget
     inputs.property 'guestFixtures', guestFixtures
@@ -191,17 +203,19 @@ def configureGuest = tasks.register('configureGuestRuntime', Exec) {
     doFirst {
         commandLine(['cmake', '-S', rootProject.file('native/shroot'), '-B', guestBuild,
                 '-G', 'Ninja', "-DANDROID_PLATFORM_LEVEL=${android.defaultConfig.minSdk}",
-                "-DSHROOT_BUILD_TESTS=${guestFixtures}"] + cmakeAndroidTarget())
+                "-DSHROOT_BUILD_TESTS=${guestFixtures}", '-DSHROOT_BUILD_CURL_TOOL=ON',
+                '-DSHROOT_CURL_TOOL_CA_PATH=/apex/com.android.conscrypt/cacerts'] + cmakeAndroidTarget())
     }
 }
 def buildGuest = tasks.register('buildGuestRuntime', Exec) {
     dependsOn configureGuest
-    commandLine 'cmake', '--build', guestBuild, '--target', 'shroot-cli', 'bootstrap', 'supervisor', 'run', 'service', 'image', '--parallel', '2'
+    commandLine 'cmake', '--build', guestBuild, '--target', 'shroot-cli', 'bootstrap', 'supervisor', 'run', 'service', 'image', 'curl', '--parallel', '2'
 }
 def packageGuest = tasks.register('packageGuestRuntime', Copy) {
     dependsOn buildGuest
     from(guestBuild) { include 'libshroot_guest_bootstrap.so', 'libshroot_guest_supervisor.so', 'libshroot_guest_run.so', 'libshroot_guest_service.so', 'libshroot_guest_image.so' }
     from(new File(guestBuild, 'shroot')) { rename { 'libshroot_cli.so' } }
+    from(new File(guestBuild, '_deps/shroot_curl-build/src/curl')) { rename { 'libmagicdesk_curl.so' } }
     into new File(nativeOutputRoot, 'arm64-v8a')
     doFirst {
         delete fileTree(new File(nativeOutputRoot, 'arm64-v8a')) {
@@ -326,6 +340,26 @@ def packageSettingsLicenses = tasks.register('packageLinuxSettingsLicenses', Syn
     into new File(settingsLicenses, 'licenses/dbus')
 }
 
+def venusBuild = layout.buildDirectory.dir('venus').get().asFile
+def configureVenus = tasks.register('configureVenus', Exec) {
+    inputs.files rootProject.fileTree('native/venus')
+    inputs.property 'nativeTarget', nativeTarget
+    outputs.file new File(venusBuild, 'build.ninja')
+    doFirst {
+        commandLine(['cmake', '-S', rootProject.file('native/venus'), '-B', venusBuild,
+                     '-G', 'Ninja'] + cmakeAndroidTarget())
+    }
+}
+def buildVenus = tasks.register('buildVenus', Exec) {
+    dependsOn configureVenus
+    commandLine 'cmake', '--build', venusBuild, '--parallel', '2'
+}
+def packageVenus = tasks.register('packageVenus', Copy) {
+    dependsOn buildVenus
+    from new File(venusBuild, 'jni')
+    into new File(nativeOutputRoot, 'arm64-v8a')
+}
 tasks.named('preBuild').configure {
-    dependsOn uinputTask, ptyTask, serviceTask, processSignalTask, guestFilesTask, packageGuest, packageGuestLicenses, packageSettings, packageSettingsLicenses, packageCommands, packageShell, packageShellLicenses
+    dependsOn packageVenus
+    dependsOn uinputTask, ptyTask, serviceTask, processSignalTask, screenrecordTask, guestFilesTask, packageGuest, packageGuestLicenses, packageSettings, packageSettingsLicenses, packageCommands, packageShell, packageShellLicenses
 }

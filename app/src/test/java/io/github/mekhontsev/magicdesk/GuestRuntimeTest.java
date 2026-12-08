@@ -16,40 +16,69 @@ public class GuestRuntimeTest {
 
     @Test public void printLibraryNeedsNoAndroidRuntimeAndUsesExecutorHome() throws Exception {
         Path home = temporary.newFolder().toPath();
+        var fake = Files.writeString(home.resolve("libshroot_cli.so"),
+                "#!/bin/sh\nif [ \"$1\" = --library ]; then echo \"$2\"; else echo \"$SHROOT_LIBRARY\"; fi\n");
+        assertTrue(fake.toFile().setExecutable(true));
         for (List<String> args : List.of(List.of("--print-library"),
                 List.of("--library", "custom path", "--print-library"))) {
             var command = new java.util.ArrayList<>(List.of("sh", "-c", GuestRuntimeCommand.BODY, "shroot"));
             command.addAll(args);
             var builder = new ProcessBuilder(command).redirectErrorStream(true);
-            builder.environment().remove("MAGICDESK_GUEST_HOME");
+            builder.environment().remove("SHROOT_LIBRARY");
             builder.environment().remove("MAGICDESK_COMMAND_APK");
+            builder.environment().put("MAGICDESK_GUEST_LIBRARIES", home.toString());
             builder.environment().put("HOME", home.toString());
-            var process = builder.start();
-            String output = new String(process.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
-            assertEquals(output, 0, process.waitFor());
+            String output = FixtureCommand.output(builder, 0, 5000);
             assertEquals((args.size() == 1 ? home.resolve("linux").toString() : "custom path") + "\n", output);
         }
         assertFalse(Files.exists(home.resolve("linux")));
     }
 
-    @Test public void publicCommandAndHelpUseShroot() throws Exception {
-        assertEquals("shroot", GuestLaunchPlan.TOOL);
-        var output = new java.io.ByteArrayOutputStream();
-        var previous = System.out;
-        try (var capture = new java.io.PrintStream(output, true, java.nio.charset.StandardCharsets.UTF_8)) {
-            System.setOut(capture);
-            GuestEnvironmentMain.execute(null, new String[]{"--help"});
-        } finally {
-            System.setOut(previous);
+    @Test public void portableCommandsReachNativeCliWithoutRequotingOrKernelProbe() throws Exception {
+        Path root = temporary.newFolder().toPath();
+        Path prepare = Files.writeString(root.resolve("prepare"),
+                "#!/bin/sh\nprintf 'md_guest=$BUNDLE\\nmd_commands=$BUNDLE\\n'\n");
+        Path cli = Files.writeString(root.resolve("libshroot_cli.so"),
+                "#!/bin/sh\nprintf '%s\\n' \"$SHROOT_LIBRARY\" \"$@\"; exit 37\n");
+        Path bridge = Files.writeString(root.resolve("bridge"), "#!/bin/sh\nshift 2; exec \"$@\"\n");
+        assertTrue(bridge.toFile().setExecutable(true));
+        Files.createSymbolicLink(root.resolve("libshroot_guest_run.so"), cli);
+        assertTrue(prepare.toFile().setExecutable(true));
+        assertTrue(cli.toFile().setExecutable(true));
+        var script = GuestRuntimeCommand.BODY.replace("/system/bin/app_process", prepare.toString());
+        for (var args : List.of(List.of("--help"), List.of("exec", "--help"), List.of("resolve", "work"),
+                List.of("rootfs-formats"), List.of("list"), List.of("inspect", "./a b"),
+                List.of("install", "https://example.invalid/a", "--rootfs", "--name", "a", "--sha256", "ff",
+                        "--ca-file", "--dns", "--replace-resolver", "nameserver ::1\n"),
+                List.of("dns", "--print", "system"), List.of("install", "ref", "--name", "work", "--dns", "system"),
+                List.of("--runtime", "/runtime", "--library", "custom dir", "list"),
+                List.of("--runtime", "/runtime", "login", "work"), List.of("exec", "work", "--", "/bin/true"),
+                List.of("run", "./a b"), List.of("--store", "/prepared", "--", "/bin/true"),
+                List.of("image", "login", "/instance with spaces", "--user", "1000:1000", "--"),
+                List.of("image", "exec", "/instance 'one'", "--", "/bin/echo", "--store", "two words"))) {
+            var command = new java.util.ArrayList<>(List.of("sh", "-c", script, "shroot"));
+            command.addAll(args);
+            var pb = new ProcessBuilder(command);
+            pb.environment().keySet().removeIf(k -> k.startsWith("MAGICDESK_"));
+            pb.environment().put("HOME", root.toString());
+            pb.environment().put("MAGICDESK_COMMAND_BRIDGE", bridge.toString());
+            pb.environment().putAll(java.util.Map.of("BUNDLE", root.toString(), "MAGICDESK_GUEST_LIBRARIES", "/lib",
+                    "SHROOT_LIBRARY", "/selected", "MAGICDESK_COMMAND_APK", "/apk", "MAGICDESK_RUNTIME", "/runtime"));
+            var expected = args.get(0).equals("image") ? args.subList(1, args.size()) : args;
+            assertEquals("/selected\n" + String.join("\n", expected) + "\n", FixtureCommand.output(pb, 37, 5000));
         }
-        String help = output.toString(java.nio.charset.StandardCharsets.UTF_8);
-        assertTrue(help.contains("shroot install "));
-        assertTrue(help.contains("shroot login "));
-        assertTrue(help.contains("shroot exec "));
-        assertTrue(help.contains("shroot backup "));
-        assertTrue(help.contains("SHROOT_MACHINE_ENTRY=0"));
-        assertFalse(help.contains("shroot libc"));
-        assertFalse(help.contains("magicdesk-guest"));
+    }
+
+    @Test public void imageCompatibilityIsLimitedToPublishedShortcutForms() throws Exception {
+        for (var args : List.of(List.of("image"), List.of("image", "login"), List.of("image", "run", "/store"),
+                List.of("image", "exec", "alias"), List.of("image", "login", "./relative"),
+                List.of("image", "exec:/invalid"), List.of("image", "remove", "/store"))) {
+            var command = new java.util.ArrayList<>(List.of("sh", "-c", GuestRuntimeCommand.BODY, "shroot"));
+            command.addAll(args);
+            var pb = new ProcessBuilder(command).redirectErrorStream(true);
+            pb.environment().put("MAGICDESK_GUEST_LIBRARIES", "/unused");
+            assertTrue(FixtureCommand.output(pb, 125, 5000).contains("absolute/instance"));
+        }
     }
 
     @Test public void launchPlanKeepsHostAndGuestPathsAndArgumentsSeparate() {
@@ -62,6 +91,35 @@ public class GuestRuntimeTest {
         for (int uid : List.of(10000, 19999, 110000, 119999)) GuestLaunchPlan.requireIdentity(uid);
         for (int uid : List.of(1000, 9999, 20000, 99000, -1))
             assertThrows(IllegalStateException.class, () -> GuestLaunchPlan.requireIdentity(uid));
+    }
+
+    @Test public void bootPrefersShrootKitAndOnlyFallsBackForAnOlderInstallation() throws Exception {
+        var dir = temporary.newFolder().toPath();
+        var cli = Files.writeString(dir.resolve("shroot"), """
+                #!/bin/sh
+                while [ "$1" != -- ]; do shift; done
+                shift
+                exec "$@"
+                """);
+        assertTrue(cli.toFile().setExecutable(true));
+        var plan = new GuestLaunchPlan(new GuestEnvironment("/store", "", "", true), "/test dir",
+                List.of("/bin/echo", "one two"));
+        var invocation = new GuestSessionOptions("", true).invocation(plan, GuestLaunchPlan.Cli.STANDALONE, "");
+        var pb = new ProcessBuilder("sh", "-ec", invocation).redirectErrorStream(true);
+        pb.environment().put("PATH", dir + ":" + System.getenv("PATH"));
+        assertTrue(FixtureCommand.output(pb, 1, 5000).contains("--resume"));
+
+        var old = Files.writeString(dir.resolve("magicdesk-init"), "#!/bin/sh\necho 'no session support'\n");
+        assertTrue(old.toFile().setExecutable(true));
+        assertTrue(FixtureCommand.output(pb, 1, 5000).contains("--resume"));
+        String args = "printf '%s\\n' \"$1\" \"$3\" \"$4\" \"$5\"\n";
+        Files.writeString(old, "#!/bin/sh\nif [ \"$1\" = --help ]; then echo --session; exit; fi\necho legacy\n" + args);
+        String passed = "--session\n/test dir\n/bin/echo\none two\n";
+        assertEquals("legacy\n" + passed, FixtureCommand.output(pb, 0, 5000));
+
+        var current = Files.writeString(dir.resolve("shrootkit-init"), "#!/bin/sh\necho current\n" + args + "exit 23\n");
+        assertTrue(current.toFile().setExecutable(true));
+        assertEquals("current\n" + passed, FixtureCommand.output(pb, 23, 5000));
     }
 
     @Test public void rejectsIncompleteAndAmbiguousPlans() {
@@ -169,10 +227,7 @@ public class GuestRuntimeTest {
         assertTrue(GuestRuntimeCommand.BODY.contains("md_launch \"$md_guest/libshroot_guest_run.so\" \"$@\""));
         assertTrue(GuestRuntimeCommand.BODY.contains("--shroot \"$md_commands\" \"$@\""));
         assertFalse(GuestRuntimeCommand.BODY.contains("exec /system/bin/app_process"));
-        assertTrue(GuestRuntimeCommand.BODY.contains("--probe >/dev/null || exit $?"));
         assertTrue(GuestRuntimeArtifacts.FILES.contains("libshroot_guest_supervisor.so"));
-        assertTrue(GuestRuntimeCommand.BODY.contains("\"$md_guest/libshroot_guest_supervisor.so\" \"$md_guest/libshroot_guest_bootstrap.so\""));
-        assertFalse(GuestRuntimeCommand.BODY.contains("--probe) exec \"$md_guest/libshroot_guest_bootstrap.so\""));
         assertFalse(GuestRuntimeCommand.BODY.contains("--libc-registry"));
         assertFalse(GuestRuntimeCommand.BODY.contains("SHROOT_LIBC"));
         assertFalse(GuestRuntimeCommand.BODY.contains("SHROOT_MACHINE_ENTRY"));
@@ -193,14 +248,7 @@ public class GuestRuntimeTest {
     @Test public void imageToolIsStagedWithItsRunnerButOnlyExecutionProbesKernel() {
         assertTrue(GuestRuntimeArtifacts.FILES.contains("libshroot_guest_image.so"));
         String script = GuestRuntimeCommand.BODY;
-        int start = script.indexOf("image) shift");
-        int end = script.indexOf("--import) exec", start);
-        assertTrue(start > 0 && end > start);
-        String branch = script.substring(start, end);
-        assertTrue(branch.contains("if [ \"${1-}\" = run ] ||"));
-        assertTrue(branch.contains("--probe >/dev/null || exit $?"));
-        assertTrue(branch.contains("exec \"$md_guest/libshroot_cli.so\" \"$@\""));
-        assertFalse(branch.contains("su "));
+        assertTrue(script.contains("md_cli \"$@\""));
     }
 
     @Test public void graphicalConnectionBelongsToRecipeNotIdentityOrFileEnvironment() {
@@ -235,9 +283,7 @@ public class GuestRuntimeTest {
             builder.environment().put("DISPLAY", ":37");
             builder.environment().put("MAGICDESK_TOOLS", tools.toString());
             builder.environment().put("MAGICDESK_ANDROID_SHELL", "sh");
-            var process = builder.start();
-            String[] arguments = new String(process.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).split("\n");
-            assertEquals(0, process.waitFor());
+            String[] arguments = FixtureCommand.output(builder, 0, 5000).split("\n");
             var expected = new java.util.ArrayList<>(plan.launcherArguments().subList(1, plan.launcherArguments().size()));
             String source = protocol == GraphicalProtocol.X11 ? "/tmp/.X11-unix/X37" : GuestGraphicalConnection.WAYLAND_PATH;
             expected.addAll(List.of(protocol == GraphicalProtocol.X11 ? "--socket-resource-path" : "--socket-path", source, "opaque ' endpoint"));
@@ -247,27 +293,36 @@ public class GuestRuntimeTest {
         }
     }
 
-    @Test public void graphicalFilePreparationLoadsGuestLoginEnvironment() throws Exception {
+    @Test public void graphicalHelpersAreAttachedReadOnlyInTheClientLaunchItself() throws Exception {
         assumeFalse(System.getProperty("os.name").startsWith("Windows"));
         Path tools = temporary.newFolder().toPath();
-        Path stub = Files.writeString(tools.resolve("shroot"), "#!/bin/sh\nprintf '%s\\n' \"$@\"\n");
+        Path log = tools.resolve("calls");
+        Path stub = Files.writeString(tools.resolve("shroot"),
+                "#!/bin/sh\n{ printf 'CALL\\n'; printf '%s\\n' \"$@\"; } >> \"$LOG\"\nprintf '1000:1001'");
         assertTrue(stub.toFile().setExecutable(true));
-        var plan = GuestGraphicalConnection.plan(new GuestEnvironment("/store", "/root", ""),
-                "/root", "application", GraphicalProtocol.WAYLAND);
-        var builder = new ProcessBuilder("sh", "-c",
-                GuestGraphicalConnection.invocation(plan, GraphicalProtocol.WAYLAND, true));
-        builder.environment().put("PATH", tools + ":" + System.getenv("PATH"));
-        builder.environment().put("MAGICDESK_GRAPHICS_ENDPOINT", "endpoint");
-        builder.environment().put("MAGICDESK_GUEST_LIBRARIES", "/host/helpers");
-        builder.environment().put("MAGICDESK_TOOLS", tools.toString());
-        builder.environment().put("MAGICDESK_ANDROID_SHELL", "sh");
-        builder.environment().put("MAGICDESK_GUEST_FILES_SOCKET", "files-socket");
-        builder.environment().put("MAGICDESK_GUEST_FILES_TOKEN", "files-token");
-        var process = builder.start();
-        String output = new String(process.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
-        assertEquals(0, process.waitFor());
-        assertTrue(output.contains("--\n/bin/sh\n-lc\nmkdir -p /tmp/magicdesk-helpers\n"));
-        assertTrue(output.contains("--bind-ro\n/host/helpers\n/tmp/magicdesk-helpers\n"));
+        for (var protocol : GraphicalProtocol.values()) for (boolean boot : List.of(false, true)) {
+            Files.deleteIfExists(log);
+            var plan = GuestGraphicalConnection.plan(new GuestEnvironment("/store", "", "", true),
+                    "/", "application", protocol);
+            var builder = new ProcessBuilder("sh", "-c", GuestGraphicalConnection.invocation(
+                    plan, protocol, true, new GuestSessionOptions("", boot)));
+            builder.environment().putAll(java.util.Map.of("LOG", log.toString(), "DISPLAY", ":1",
+                    "MAGICDESK_GRAPHICS_ENDPOINT", "endpoint", "MAGICDESK_GUEST_LIBRARIES", "/host/with 'space",
+                    "MAGICDESK_TOOLS", tools.toString(), "MAGICDESK_ANDROID_SHELL", "sh",
+                    "MAGICDESK_GUEST_FILES_SOCKET", "files-socket", "MAGICDESK_GUEST_FILES_TOKEN", "files-token"));
+            FixtureCommand.output(builder, 0, 5000);
+            var calls = Files.readString(log).split("CALL\n");
+            assertEquals(boot ? 3 : 2, calls.length);
+            if (boot) {
+                assertTrue(calls[1].contains("id -u"));
+                assertFalse(calls[1].contains("mkdir") || calls[1].contains("--bind"));
+                assertTrue(calls[2].contains("\n1000:1001\n"));
+            }
+            String client = calls[calls.length - 1];
+            assertTrue(client.contains("--bind-ro-create\n/host/with 'space\n/tmp/magicdesk-helpers\n"));
+            assertTrue(client.contains("MAGICDESK_GUEST_FILES_TOKEN=files-token"));
+            assertTrue(client.contains("\napplication\n"));
+        }
     }
 
     @Test public void applicationSessionsRunThroughTheAppearanceHelperWithForwardedPreferences() throws Exception {

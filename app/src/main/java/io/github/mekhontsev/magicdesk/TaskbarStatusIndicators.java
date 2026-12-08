@@ -1,12 +1,15 @@
 package io.github.mekhontsev.magicdesk;
 
 import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
 import android.widget.ImageButton;
 
 /**
  * Network, volume, Bluetooth and mobile-signal tray icons, rendered from the shared
  * {@link SystemControls} model. That model owns every platform observation; these icons
- * only present it and open their Control Center pages.
+ * only present it and open their Control Center pages. Only a status component that the
+ * current layout shows observes it.
  */
 final class TaskbarStatusIndicators implements SystemControls.Listener {
     private final Context mContext;
@@ -19,6 +22,11 @@ final class TaskbarStatusIndicators implements SystemControls.Listener {
     private Runnable mStateChanged;
     private SystemControls.Snapshot mSnapshot;
     private boolean mAttached;
+    private boolean mDeferPresence;
+    private final Handler mMain = new Handler(Looper.getMainLooper());
+    private final Runnable mDeferredPresence = () -> {
+        if (mPresenceChanged != null) mPresenceChanged.run();
+    };
 
     TaskbarStatusIndicators(Context context) {
         mContext = context;
@@ -95,19 +103,32 @@ final class TaskbarStatusIndicators implements SystemControls.Listener {
         mSignalButton = signal;
         mPresenceChanged = presenceChanged;
         mStateChanged = stateChanged;
-        if (!mAttached) {
-            mAttached = true;
+        if (mSnapshot != null) render();
+    }
+
+    /**
+     * Observes the shared model while the status component is on a panel. The current state
+     * arrives at once, within the caller's layout; a change of presence that it reports is
+     * handled after that layout.
+     */
+    void show(boolean shown) {
+        if (shown == mAttached) return;
+        mAttached = shown;
+        if (!shown) {
+            mControls.removeListener(this);
+            return;
+        }
+        mDeferPresence = true;
+        try {
             mControls.addListener(this);
-        } else if (mSnapshot != null) {
-            render();
+        } finally {
+            mDeferPresence = false;
         }
     }
 
     void release() {
-        if (mAttached) {
-            mAttached = false;
-            mControls.removeListener(this);
-        }
+        show(false);
+        mMain.removeCallbacks(mDeferredPresence);
         mNetworkButton = null;
         mVolumeButton = null;
         mBluetoothButton = null;
@@ -126,7 +147,9 @@ final class TaskbarStatusIndicators implements SystemControls.Listener {
         mSnapshot = snapshot;
         render();
         if (mStateChanged != null) mStateChanged.run();
-        if (presence && mPresenceChanged != null) mPresenceChanged.run();
+        if (!presence || mPresenceChanged == null) return;
+        if (mDeferPresence) mMain.post(mDeferredPresence);
+        else mPresenceChanged.run();
     }
 
     private void render() {

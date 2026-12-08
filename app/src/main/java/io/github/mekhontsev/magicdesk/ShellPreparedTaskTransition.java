@@ -25,9 +25,7 @@ final class ShellPreparedTaskTransition {
 
     private enum FullscreenApplication {
         HIDE_SYNC,
-        SHOW_TRANSITION,
-        DETACH_HIDE_SYNC,
-        DETACH_SYNC
+        SHOW_TRANSITION
     }
 
     private ShellPreparedTaskTransition() {
@@ -120,49 +118,6 @@ final class ShellPreparedTaskTransition {
             final Object service,
             final int displayId,
             final int taskId,
-            final Rect bounds) throws ReflectiveOperationException {
-        detachAndShowFreeform(service, displayId, taskId, bounds, null);
-    }
-
-    static void detachAndShowFreeform(
-            final Object service,
-            final int displayId,
-            final int taskId,
-            final Rect bounds,
-            final Object targetParentToken)
-            throws ReflectiveOperationException {
-        detachAndShowFreeform(
-                service,
-                displayId,
-                taskId,
-                bounds,
-                null,
-                targetParentToken);
-    }
-
-    static void detachAndShowFreeform(
-            final Object service,
-            final int displayId,
-            final int taskId,
-            final Rect bounds,
-            final Object sourceParentToken,
-            final Object targetParentToken)
-            throws ReflectiveOperationException {
-        detachAndShowFreeform(
-                service,
-                displayId,
-                taskId,
-                bounds,
-                sourceParentToken,
-                targetParentToken,
-                DesktopTaskDensity.UNCHANGED,
-                null);
-    }
-
-    static void detachAndShowFreeform(
-            final Object service,
-            final int displayId,
-            final int taskId,
             final Rect bounds,
             final Object sourceParentToken,
             final Object targetParentToken,
@@ -227,27 +182,6 @@ final class ShellPreparedTaskTransition {
                 service, transactionClass, transaction);
     }
 
-    static void prepareDetachedFullscreen(
-            final Object service,
-            final int displayId,
-            final int taskId) throws ReflectiveOperationException {
-        prepareDetachedFullscreen(service, displayId, taskId, null);
-    }
-
-    static void prepareDetachedFullscreen(
-            final Object service,
-            final int displayId,
-            final int taskId,
-            final Object targetParentToken)
-            throws ReflectiveOperationException {
-        applyPreparedFullscreen(
-                service,
-                displayId,
-                taskId,
-                FullscreenApplication.DETACH_HIDE_SYNC,
-                targetParentToken);
-    }
-
     static void showPreparedFullscreen(
             final Object service,
             final int displayId,
@@ -257,27 +191,6 @@ final class ShellPreparedTaskTransition {
                 displayId,
                 taskId,
                 FullscreenApplication.SHOW_TRANSITION);
-    }
-
-    static void detachFullscreenParent(
-            final Object service,
-            final int displayId,
-            final int taskId) throws ReflectiveOperationException {
-        detachFullscreenParent(service, displayId, taskId, null);
-    }
-
-    static void detachFullscreenParent(
-            final Object service,
-            final int displayId,
-            final int taskId,
-            final Object targetParentToken)
-            throws ReflectiveOperationException {
-        applyPreparedFullscreen(
-                service,
-                displayId,
-                taskId,
-                FullscreenApplication.DETACH_SYNC,
-                targetParentToken);
     }
 
     static void restorePreparedTask(
@@ -307,22 +220,6 @@ final class ShellPreparedTaskTransition {
                 displayId, ShellWindowTransitionExecutor.SystemTransition.CHANGE,
                 transactionClass, transaction, "restore-prepared-task");
         FrameworkWindowCommitBarrier.awaitSystemTransitions();
-    }
-
-    private static void applyFreeform(
-            final Object service,
-            final int displayId,
-            final int taskId,
-            final Rect bounds,
-            final FreeformApplication application)
-            throws ReflectiveOperationException {
-        applyFreeform(
-                service,
-                displayId,
-                taskId,
-                bounds,
-                application,
-                DesktopTaskDensity.UNCHANGED);
     }
 
     private static void applyFreeform(
@@ -432,26 +329,7 @@ final class ShellPreparedTaskTransition {
             final int taskId,
             final FullscreenApplication application)
             throws ReflectiveOperationException {
-        applyPreparedFullscreen(
-                service,
-                displayId,
-                taskId,
-                application,
-                null);
-    }
-
-    private static void applyPreparedFullscreen(
-            final Object service,
-            final int displayId,
-            final int taskId,
-            final FullscreenApplication application,
-            final Object targetParentToken)
-            throws ReflectiveOperationException {
-        final boolean hidden = application == FullscreenApplication.HIDE_SYNC
-                || application == FullscreenApplication.DETACH_HIDE_SYNC;
-        final boolean detachFromParent =
-                application == FullscreenApplication.DETACH_HIDE_SYNC
-                        || application == FullscreenApplication.DETACH_SYNC;
+        final boolean hidden = application == FullscreenApplication.HIDE_SYNC;
         final Object taskToken = HiddenTaskApi.requireTaskToken(
                 service, displayId, taskId);
         final FrameworkWindowingApi windowing =
@@ -462,16 +340,9 @@ final class ShellPreparedTaskTransition {
                 transaction, taskToken, WINDOWING_MODE_FULLSCREEN);
         windowing.setBounds(transaction, taskToken, new Rect());
         // Preparation preserves density; the destination transition owns it.
-        if (!detachFromParent) {
-            windowing.setForceTranslucent(transaction, taskToken, false);
-        }
+        windowing.setForceTranslucent(transaction, taskToken, false);
         windowing.setHidden(transaction, taskToken, hidden);
-        if (detachFromParent) {
-            windowing.reparent(
-                    transaction, taskToken, targetParentToken, true);
-        } else {
-            windowing.reorder(transaction, taskToken, true, true);
-        }
+        windowing.reorder(transaction, taskToken, true, true);
         TaskCaptionInsetsCommand.addCaptionInsetOperation(
                 transaction,
                 taskToken,

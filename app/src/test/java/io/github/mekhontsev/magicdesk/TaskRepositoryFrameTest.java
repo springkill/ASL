@@ -119,4 +119,56 @@ public final class TaskRepositoryFrameTest {
         assertEquals(2, tasks.size());
         for (final var task : tasks) assertEquals(-1, task.frameTaskId);
     }
+
+    @Test public void aLiveLookupReadsAWindowAsDesktopPresentsIt() throws Exception {
+        RuntimeSourceFixture.verify("""
+                static final String MULTI_WINDOW_MODE = "multi-window";
+                static final class TaskEntry {
+                    final int taskId, displayId, frameTaskId; final String windowingMode;
+                    TaskEntry(int taskId, int displayId, String mode, int frameTaskId) {
+                        this.taskId = taskId; this.displayId = displayId;
+                        this.windowingMode = mode; this.frameTaskId = frameTaskId;
+                    }
+                }
+                static final class FrameworkTaskSnapshot {
+                    final TaskEntry entry;
+                    FrameworkTaskSnapshot(TaskEntry entry) { this.entry = entry; }
+                }
+                static TaskEntry entry(FrameworkTaskSnapshot snapshot) {
+                    return snapshot == null ? null : snapshot.entry;
+                }
+                static TaskEntry live;
+                static List<TaskEntry> folded = List.of();
+                static int inventoryReads;
+                static final class ShellAccess {
+                    static FrameworkTaskSnapshot findLiveTask(int displayId, int taskId) {
+                        return live == null ? null : new FrameworkTaskSnapshot(live);
+                    }
+                    static FrameworkTaskSnapshot[] readTaskInventory(int displayId) {
+                        check(displayId == 3, "read the inventory of another display");
+                        inventoryReads++;
+                        return new FrameworkTaskSnapshot[0];
+                    }
+                }
+                static List<TaskEntry> parseTasks(FrameworkTaskSnapshot[] tasks, int displayId) {
+                    check(displayId == 3, "folded the tasks of another display");
+                    return folded;
+                }
+                public static void verify() throws Exception {
+                    // A freeform window is read as Android reports it, without the inventory.
+                    live = new TaskEntry(42, 3, "freeform", -1);
+                    check(findLiveTask(-1, 42) == live && inventoryReads == 0, "freeform window");
+                    // A framed application is the window that carries its frame.
+                    final TaskEntry window = new TaskEntry(42, 3, MULTI_WINDOW_MODE, 41);
+                    folded = List.of(window);
+                    live = new TaskEntry(42, 3, MULTI_WINDOW_MODE, -1);
+                    check(findLiveTask(-1, 42) == window, "framed application lost its frame");
+                    // A frame task is no window of its own.
+                    live = new TaskEntry(41, 3, MULTI_WINDOW_MODE, -1);
+                    check(findLiveTask(-1, 41) == null, "a frame task was read as a window");
+                    live = null;
+                    check(findLiveTask(-1, 42) == null, "a removed task was found");
+                }
+                """ + RuntimeSourceFixture.methods("TaskRepository", "findLiveTask"));
+    }
 }

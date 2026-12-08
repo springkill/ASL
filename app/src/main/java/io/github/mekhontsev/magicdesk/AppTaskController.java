@@ -28,7 +28,6 @@ final class AppTaskController {
     private interface WindowLaunchOperation {
         WindowedAppLauncher.LaunchResult launch(
                 int displayId,
-                int[] preservedTaskIds,
                 WindowedAppLauncher.TaskReadyCallback taskReadyCallback)
                 throws IOException;
     }
@@ -41,16 +40,6 @@ final class AppTaskController {
         void activateExisting(int displayId, int taskId, int densityDpi)
                 throws IOException;
         String diagnosticKind();
-    }
-
-    private static final class PreparedFullscreenTask {
-        final int taskId;
-        final boolean reused;
-
-        PreparedFullscreenTask(final int taskId, final boolean reused) {
-            this.taskId = taskId;
-            this.reused = reused;
-        }
     }
 
     private interface TaskFocusCompletion {
@@ -104,14 +93,7 @@ final class AppTaskController {
     void backToTask(final TaskRepository.TaskEntry task) {
         clearInteractionStack();
         if (task == null || task.displayId != mActivity.getCurrentDisplayId()) return;
-        MagicDeskRuntime.focusDesktopTask(task.displayId, task.taskId, result -> {
-            if (!result.success) {
-                reportBackResult(result);
-                return;
-            }
-            // Back is delivered only after the normal gateway confirms the captured task's focus.
-            TaskRepository.sendBackToDisplay(task.displayId, this::reportBackResult);
-        });
+        MagicDeskRuntime.backToTask(task.displayId, task.taskId, this::reportBackResult);
     }
 
     private void reportBackResult(final TaskRepository.ActionResult result) {
@@ -271,12 +253,11 @@ final class AppTaskController {
                     AndroidPendingActivityLaunch.create(mActivity, intent);
             launchWindow(
                     name,
-                    (displayId, preservedTaskIds, taskReadyCallback) ->
+                    (displayId, taskReadyCallback) ->
                             WindowedAppLauncher.launchPendingActivity(
                                     pendingIntent,
                                     taskTarget,
                                     displayId,
-                                    preservedTaskIds,
                                     explicitWindowed,
                                     preferredBounds,
                                     instancePolicy,
@@ -373,12 +354,11 @@ final class AppTaskController {
         }
         launchWindow(
                 name,
-                (displayId, preservedTaskIds, taskReadyCallback) ->
+                (displayId, taskReadyCallback) ->
                         WindowedAppLauncher.launchPendingActivity(
                                 pendingIntent,
                                 taskTarget,
                                 displayId,
-                                preservedTaskIds,
                                 decision.explicitWindowed,
                                 decision.bounds,
                                 policy.instancePolicy,
@@ -417,11 +397,10 @@ final class AppTaskController {
                 + " display=" + mActivity.getCurrentDisplayId());
         launchWindow(
                 shortcut.label,
-                (displayId, preservedTaskIds, taskReadyCallback) ->
+                (displayId, taskReadyCallback) ->
                         WindowedAppLauncher.launchShortcut(
                                 shortcut,
                                 displayId,
-                                preservedTaskIds,
                                 explicitWindowed,
                                 preferredBounds,
                                 taskReadyCallback),
@@ -598,10 +577,9 @@ final class AppTaskController {
                                 AppWindowState.Mode.WINDOWED)
                         : null;
         final TaskRepository.TaskEntry existingTask =
-                mActivity.findFirstTask(app);
-        if (instancePolicy == DesktopTaskInstancePolicy.REUSE_EXISTING
-                && preferredTaskId < 0
-                && existingTask != null
+                instancePolicy == DesktopTaskInstancePolicy.REUSE_EXISTING && preferredTaskId < 0
+                        ? mActivity.findFirstTask(app) : null;
+        if (existingTask != null
                 && existingTask.displayId == mActivity.getCurrentDisplayId()
                 && existingTask.isDesktopWindow()) {
             focusTaskWithResult(
@@ -723,12 +701,11 @@ final class AppTaskController {
             final DesktopActivityLaunchResult.Completion completion) {
         launchWindow(
                 label,
-                (displayId, preservedTaskIds, taskReadyCallback) ->
+                (displayId, taskReadyCallback) ->
                         WindowedAppLauncher.launch(
                                 launchIntent,
                                 launchTarget,
                                 displayId,
-                                preservedTaskIds,
                                 explicitWindowed,
                                 preferredBounds,
                                 instancePolicy,
@@ -747,15 +724,13 @@ final class AppTaskController {
             final LaunchFailureAction onFailure,
             final DesktopActivityLaunchResult.Completion completion) {
         mActivity.setTaskbarVisible(true);
-        final List<TaskRepository.TaskEntry> visibleTasks =
-                takeInteractionVisibleTasks();
+        mInteractionVisibleTasks = Collections.emptyList();
         final int displayId = mActivity.getCurrentDisplayId();
         TaskCommandQueue.execute(() -> {
             try {
                 final WindowedAppLauncher.LaunchResult launch =
                         launchOperation.launch(
                         displayId,
-                        getTaskIds(visibleTasks),
                         () -> publishConfirmedLaunchSnapshot(displayId));
                 // Focus convergence needs this queue for task snapshots. Resume
                 // after its acknowledgement rather than blocking the worker.
@@ -783,16 +758,16 @@ final class AppTaskController {
             if (afterLaunch != null) {
                 afterLaunch.run(displayId, launch.taskId, launch.reused);
             }
-            complete(completion, DesktopActivityLaunchResult.observedTask(
-                    launch.taskId, displayId, launch.reused));
-            mActivity.runOnUiThread(() -> {
-                if (!mActivity.isActivityUnavailable()) {
-                    mActivity.refreshTaskSnapshot();
-                }
-            });
         } catch (IOException | RuntimeException error) {
             failWindowLaunch(onFailure, completion, error);
+            return;
         }
+        complete(completion, DesktopActivityLaunchResult.observedTask(launch.taskId, displayId, launch.reused));
+        mActivity.runOnUiThread(() -> {
+            if (!mActivity.isActivityUnavailable() && displayId == mActivity.getCurrentDisplayId()) {
+                mActivity.refreshTaskSnapshot();
+            }
+        });
     }
 
     private void failWindowLaunch(
@@ -890,8 +865,6 @@ final class AppTaskController {
                 + " display=" + mActivity.getCurrentDisplayId());
         final List<TaskRepository.TaskEntry> visibleTasks =
                 takeInteractionVisibleTasks();
-        final int excludedTaskId = findPackageTaskId(
-                visibleTasks, app.packageName);
         final int displayId = mActivity.getCurrentDisplayId();
         final AppWindowStateStore.PendingModeUpdate modeUpdate =
                 rememberMode && remembersWindowState(app)
@@ -899,23 +872,24 @@ final class AppTaskController {
                                 windowStateKey(app),
                                 AppWindowState.Mode.FULLSCREEN)
                         : null;
-        mActivity.setTaskbarVisible(
-                DesktopWorkspaceScene.resolve(visibleTasks, excludedTaskId)
-                        == DesktopWorkspaceScene.FREEFORM);
         TaskCommandQueue.execute(() -> {
+            final ExistingTaskController.ReuseResult reuse;
+            final int taskId;
+            FullscreenLaunch launch = null;
             try {
                 final int densityDpi =
                         DesktopTaskPresentationPolicy.resolveDensityDpi(
                                 app.identity, displayId);
-                MagicDeskRuntime.beginFullscreenTransition(
-                        displayId, visibleTasks, excludedTaskId);
-                final PreparedFullscreenTask prepared =
-                        prepareFullscreenTask(
-                                app,
-                                displayId,
-                                taskSource,
-                                densityDpi);
-                final int taskId = prepared.taskId;
+                launch = beginFullscreenLaunch(app, displayId, taskSource, densityDpi, visibleTasks);
+                reuse = launch.reuse();
+                final boolean keepTaskbar = DesktopWorkspaceScene.resolve(visibleTasks, reuse.taskId)
+                        == DesktopWorkspaceScene.FREEFORM;
+                mActivity.runOnUiThread(() -> {
+                    if (!mActivity.isActivityUnavailable() && mActivity.getCurrentDisplayId() == displayId) {
+                        mActivity.setTaskbarVisible(keepTaskbar);
+                    }
+                });
+                taskId = submitFullscreenLaunch(app, displayId, taskSource, densityDpi, reuse);
                 if (!MagicDeskRuntime.protectExplicitFullscreenTask(
                         displayId, taskId)) {
                     Log.w(TAG, "fullscreen activity handoff guard unavailable"
@@ -924,23 +898,21 @@ final class AppTaskController {
                             + " display=" + displayId);
                 }
                 if (afterLaunch != null) {
-                    afterLaunch.run(displayId, taskId, prepared.reused);
+                    afterLaunch.run(displayId, taskId, reuse.found);
                 }
                 if (modeUpdate != null) {
                     AppWindowStateStore.commitModeUpdate(modeUpdate);
                 }
-                MagicDeskRuntime.finishFullscreenTransition(
-                        displayId, true);
-                complete(completion, DesktopActivityLaunchResult.observedTask(
-                        taskId, displayId, prepared.reused));
             } catch (IOException | RuntimeException error) {
                 AppWindowStateStore.cancelModeUpdate(modeUpdate);
-                MagicDeskRuntime.finishFullscreenTransition(
-                        displayId, false);
+                if (launch != null) launch.finish(false);
                 runIfPresent(onFailure, error);
                 complete(completion, DesktopActivityLaunchResult.failed(error));
                 if (completion == null) reportFullscreenLaunchFailure(app, displayId, error);
+                return;
             }
+            launch.finish(true);
+            complete(completion, DesktopActivityLaunchResult.observedTask(taskId, displayId, reuse.found));
         });
     }
 
@@ -969,45 +941,44 @@ final class AppTaskController {
         });
     }
 
-    private PreparedFullscreenTask prepareFullscreenTask(
+    private record FullscreenLaunch(ExistingTaskController.ReuseResult reuse,
+            DesktopDisplayTaskState.Capture capture) {
+        void finish(boolean success) {
+            if (capture != null) capture.finish(success);
+        }
+    }
+
+    private static FullscreenLaunch beginFullscreenLaunch(
             final AppItem app,
             final int displayId,
             final FullscreenTaskSource taskSource,
-            final int densityDpi) throws IOException {
-        if (ShellAccess.isReady()
-                && taskSource.instancePolicy()
-                        == DesktopTaskInstancePolicy.REUSE_EXISTING) {
-            final ExistingTaskController.ReuseResult reuseResult =
-                    ExistingTaskController.reuseIfExists(
-                            app.profile.userId,
-                            taskSource.launchTarget(),
-                            displayId,
-                            false,
-                            taskSource.preferredTaskId(),
-                            densityDpi);
-            if (reuseResult.found) {
-                if (!MagicDeskRuntime.attachFullscreenTask(
-                        displayId, reuseResult.taskId, densityDpi)) {
-                    throw new IOException(
-                            "could not attach reused fullscreen task"
-                                    + " to its plane");
-                }
-                taskSource.activateExisting(
-                        displayId, reuseResult.taskId, densityDpi);
-                DesktopTaskLaunchDiagnostics.note(
-                        reuseResult.taskId,
-                        reuseResult.originalDisplayId,
-                        displayId,
-                        taskSource.diagnosticKind() + "-reuse");
-                Log.i(TAG, "reused fullscreen package=" + app.packageName);
-                return new PreparedFullscreenTask(
-                        reuseResult.taskId, true);
+            final int densityDpi,
+            final List<TaskRepository.TaskEntry> visibleTasks) throws IOException {
+        final boolean reuseRequested = taskSource.instancePolicy() == DesktopTaskInstancePolicy.REUSE_EXISTING;
+        final ExistingTaskController.ReuseResult reuse = reuseRequested && ShellAccess.isReady()
+                ? ExistingTaskController.reuseFullscreen(app.profile.userId, taskSource.launchTarget(),
+                        displayId, taskSource.preferredTaskId(), densityDpi)
+                : ExistingTaskController.ReuseResult.notFound();
+        if (reuseRequested && taskSource.preferredTaskId() > 0 && !reuse.found) {
+            throw new IOException("preferred task " + taskSource.preferredTaskId()
+                    + " is unavailable for the requested target");
+        }
+        return new FullscreenLaunch(reuse,
+                MagicDeskRuntime.beginFullscreenTransition(displayId, visibleTasks, reuse.taskId));
+    }
+
+    private static int submitFullscreenLaunch(final AppItem app, final int displayId,
+            final FullscreenTaskSource taskSource, final int densityDpi,
+            final ExistingTaskController.ReuseResult reuse) throws IOException {
+        if (reuse.found) {
+            if (!MagicDeskRuntime.attachFullscreenTask(displayId, reuse.taskId, densityDpi)) {
+                throw new IOException("could not attach reused fullscreen task to its plane");
             }
-            if (taskSource.preferredTaskId() > 0) {
-                throw new IOException(
-                        "preferred task " + taskSource.preferredTaskId()
-                                + " is unavailable for the requested target");
-            }
+            taskSource.activateExisting(displayId, reuse.taskId, densityDpi);
+            DesktopTaskLaunchDiagnostics.note(reuse.taskId, reuse.originalDisplayId,
+                    displayId, taskSource.diagnosticKind() + "-reuse");
+            Log.i(TAG, "reused fullscreen package=" + app.packageName);
+            return reuse.taskId;
         }
 
         Log.i(TAG, "fresh fullscreen launch package=" + app.packageName);
@@ -1017,7 +988,7 @@ final class AppTaskController {
                 displayId,
                 displayId,
                 taskSource.diagnosticKind() + "-new");
-        return new PreparedFullscreenTask(taskId, false);
+        return taskId;
     }
 
     private FullscreenTaskSource intentFullscreenTaskSource(
@@ -1561,17 +1532,6 @@ final class AppTaskController {
         });
     }
 
-    private static int findPackageTaskId(
-            final List<TaskRepository.TaskEntry> tasks,
-            final String packageName) {
-        for (final TaskRepository.TaskEntry task : tasks) {
-            if (packageName.equals(task.packageName)) {
-                return task.taskId;
-            }
-        }
-        return -1;
-    }
-
     private List<TaskRepository.TaskEntry>
             captureVisibleFreeformTasks() {
         final List<TaskRepository.TaskEntry> watchedTasks =
@@ -1595,16 +1555,6 @@ final class AppTaskController {
                         : new ArrayList<>(mInteractionVisibleTasks);
         mInteractionVisibleTasks = Collections.emptyList();
         return visibleTasks;
-    }
-
-    private static int[] getTaskIds(
-            final List<TaskRepository.TaskEntry> tasks) {
-        final int[] taskIds =
-                new int[tasks == null ? 0 : tasks.size()];
-        for (int index = 0; index < taskIds.length; index++) {
-            taskIds[index] = tasks.get(index).taskId;
-        }
-        return taskIds;
     }
 
     private static int getFullscreenLaunchFlags() {

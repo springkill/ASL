@@ -6,19 +6,17 @@ import java.util.List;
 final class DesktopShellTasks implements AutoCloseable {
     private final DesktopShellActivity host;
     final ShellTaskCatalog catalog = new ShellTaskCatalog(this::request);
-    private TaskRepository.Snapshot tasks;
 
     DesktopShellTasks(DesktopShellActivity host) { this.host = host; }
 
     void update(TaskRepository.Snapshot snapshot) {
-        tasks = snapshot;
         if (snapshot == null || !snapshot.available) { catalog.update(List.of(), false); return; }
         // Every window Desktop controls, as its window commands do: the title strip must be able
         // to carry the controls of any window that drops Android's caption.
         catalog.update(snapshot.tasks.stream().filter(DesktopManagedTaskPolicy::isControllableApplicationTask).map(task -> {
             var app = LauncherAppRepository.findApplication(host.getLauncherApps(), host.appProfile().application(task));
             // A captionless window, framed or not, has its controls in the strip.
-            return new ShellTaskCatalog.Task(task.taskId, task.userId + ":" + task.packageName + ":" + task.componentName,
+            return new ShellTaskCatalog.Task(task.taskId, identity(task),
                     bounded(TaskTitle.resolve(host, app, task), 512), task.packageName, task.active, task.isFullscreen(), maximized(task),
                     MagicDeskRuntime.isTaskConcealed(host.getCurrentDisplayId(), task.taskId), task.isCaptionlessWindow(),
                     task.frameTaskId, task.frameGeometry());
@@ -27,6 +25,7 @@ final class DesktopShellTasks implements AutoCloseable {
 
     /** A published task, or null when it is unknown. */
     TaskRepository.TaskEntry task(int taskId) {
+        var tasks = host.getTaskSnapshot();
         if (tasks == null || !tasks.available) return null;
         for (var task : tasks.tasks) {
             if (task.taskId == taskId) return task;
@@ -43,6 +42,10 @@ final class DesktopShellTasks implements AutoCloseable {
         return task == null ? null : host.findOrLoadApp(host.getLauncherApps(), task);
     }
 
+    private static String identity(TaskRepository.TaskEntry task) {
+        return task.userId + ":" + task.packageName + ":" + task.componentName;
+    }
+
     private static String bounded(String value, int size) {
         return BoundedText.prefix(value, size);
     }
@@ -55,10 +58,12 @@ final class DesktopShellTasks implements AutoCloseable {
     }
 
     private void request(ShellTaskCatalog.Task target, ShellTaskCatalog.Action action) {
+        var tasks = host.getTaskSnapshot();
         if (tasks == null || !tasks.available) return;
-        var task = tasks.tasks.stream().filter(item -> item.taskId == target.taskId()).findFirst().orElse(null);
+        var task = DesktopShellActivity.findTask(tasks, target.taskId());
         int display = host.getCurrentDisplayId();
-        if (task == null || task.displayId != display || !DesktopRuntimeBridge.hasWorkspace(display)) return;
+        if (task == null || task.displayId != display || !identity(task).equals(target.identity())
+                || !DesktopRuntimeBridge.hasWorkspace(display)) return;
         host.panels().releaseShellKeyboard();
         TaskRepository.ActionCallback completed = result -> {
             if (result == null || !result.success) CompatibilityDiagnostics.record("SHELL-ACTION-001",
@@ -82,5 +87,5 @@ final class DesktopShellTasks implements AutoCloseable {
         }
     }
 
-    @Override public void close() { tasks = null; catalog.close(); }
+    @Override public void close() { catalog.close(); }
 }

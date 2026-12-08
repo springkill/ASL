@@ -185,7 +185,7 @@ public final class CompatibilityDiagnostics {
         final DesktopInputReportSnapshot inputSnapshot =
                 DesktopInputReportSnapshot.capture();
         final DeviceSetupManager.Audit audit =
-                DeviceSetupManager.audit(appContext, SessionProfile.load(appContext));
+                DeviceSetupManager.audit(appContext);
         final CompatibilitySnapshot snapshot =
                 CompatibilitySnapshot.capture(appContext, audit);
         final Instant generatedAt = Instant.ofEpochMilli(System.currentTimeMillis());
@@ -207,13 +207,13 @@ public final class CompatibilityDiagnostics {
         CaptureDiagnostics.appendReport(report, appContext);
         GraphicalDiagnostics.appendReport(report, appContext);
         DesktopSelfTestResult.appendLastResult(report, appContext);
-        CompatibilityOnboardingStore.appendReport(report, appContext);
-        DesktopWindowTransitionDiagnostics.appendReport(report);
+        snapshot.onboarding.appendReport(report);
+        snapshot.windowTransitions.appendReport(report);
         WindowTransitionHealthDiagnostics.appendReport(report, appContext);
         DesktopTaskConfigurationReport.append(report, inputSnapshot);
         appendDisplays(report, appContext);
         appendInputDevices(report);
-        VendorDiscoveryReport.appendSaved(report, appContext);
+        VendorDiscoveryReport.appendSaved(report, appContext.getFilesDir());
         report.append(AndroidActivityCompatibilityHistory.report());
         appendAutomationEvents(report);
         appendEvents(report, appContext);
@@ -277,8 +277,7 @@ public final class CompatibilityDiagnostics {
             final DeviceSetupManager.Audit audit,
             final DesktopInputReportSnapshot inputSnapshot,
             final CompatibilitySnapshot snapshot) {
-        final SessionProfile profile = audit.sessionProfile == null
-                ? SessionProfile.load(context) : audit.sessionProfile;
+        final SessionProfile profile = SessionProfile.load(context);
         report.append("## Runtime profile\n")
                 .append("Platform driver: ")
                 .append(audit.platform.name())
@@ -306,7 +305,8 @@ public final class CompatibilityDiagnostics {
                 .append("Desktop workspaces: ").append(DesktopRuntimeBridge.workspaceTargets()).append('\n')
                 .append("Desktop task observers: ").append(desktopTaskRuntimeDetail()).append('\n')
                 .append("System provisioning: ")
-                .append(audit.configurationReady ? "ready" : "incomplete").append('\n')
+                .append(audit.keepWindowSettings ? "using current Android window settings"
+                        : audit.configurationReady ? "ready" : "incomplete").append('\n')
                 .append("Reboot pending: ").append(audit.rebootRequired).append('\n')
                 .append("Phone rotation: auto=")
                 .append(Settings.System.getInt(
@@ -324,7 +324,7 @@ public final class CompatibilityDiagnostics {
                 .append("\n\n")
                 .append("## Capability checks\n");
         appendCheck(report, "PLATFORM-001", audit.compatibleDevice,
-                "Android 15 platform baseline",
+                "Managed Desktop platform baseline (Android 15 or newer)",
                 audit.platform.name() + "; "
                         + audit.manufacturer + " " + audit.model);
         appendCheck(report, "PROFILE-001",
@@ -343,12 +343,10 @@ public final class CompatibilityDiagnostics {
                                 + (audit.shellState.version >= 0 ? ", launcherApi=" + audit.shellState.version : "")
                                 + ", service uid=" + audit.shellState.uid
                         : audit.runtimeError);
-        appendCheck(report, "WM-FREEFORM-001", audit.freeformEnabled,
-                "Freeform support setting",
-                expectedValue("1", audit.freeformValue));
-        appendCheck(report, "WM-RESIZE-001", audit.resizableEnabled,
-                "Force resizable activities setting",
-                expectedValue("1", audit.resizableValue));
+        appendWindowSetting(report, "WM-FREEFORM-001", "Freeform support setting",
+                audit.freeformValue, audit.keepWindowSettings);
+        appendWindowSetting(report, "WM-RESIZE-001", "Force resizable activities setting",
+                audit.resizableValue, audit.keepWindowSettings);
         report.append("System desktop mode on external displays: ");
         try {
             report.append(SystemDesktopModeSetting.read(context) ? "enabled" : "disabled");
@@ -391,13 +389,6 @@ public final class CompatibilityDiagnostics {
                         : TextUtils.isEmpty(notificationSnapshot.connectionIssueCode)
                                 ? "not connected"
                                 : notificationSnapshot.connectionIssueCode);
-        final boolean taskControl = ShellAccess.isReady();
-        final boolean nativeDesktopRequired =
-                taskControl && audit.configurationReady;
-        final boolean privilegedTransactions =
-                ShellAccess.isReady();
-        final boolean nativeDesktopAvailable =
-                nativeDesktopRequired && audit.desktopShell.canEnterDesktop();
         appendCheck(report, "DESKTOP-SHELL-001",
                 audit.desktopShell.mode() == FrameworkDesktopShellApi.Mode.NATIVE,
                 "System desktop shell", switch (audit.desktopShell.mode()) {
@@ -405,18 +396,8 @@ public final class CompatibilityDiagnostics {
                     case BASIC -> "limited: WMShell advertises no desktopmode provider; freeform fallback only";
                     case UNKNOWN -> "unknown: WMShell desktop support could not be verified";
                 });
-        appendCheck(report, "NATIVE-DESKTOP-001",
-                !nativeDesktopRequired
-                        || nativeDesktopAvailable
-                        || privilegedTransactions,
-                "Desktop task transition backend",
-                nativeDesktopAvailable
-                        ? audit.desktopShell.entryDescription()
-                        : privilegedTransactions
-                                ? "direct WindowContainerTransaction fallback"
-                        : taskControl
-                                ? "privileged transaction backend unavailable"
-                                : "Privileged runtime unavailable");
+        appendTransitionBackend(report, RuntimeCapabilities.allowsDesktop(Build.VERSION.SDK_INT),
+                shellReady, audit.configurationReady, audit.desktopShell);
         final RoleManager roleManager = context.getSystemService(
                 RoleManager.class);
         final boolean homeRoleAvailable = roleManager != null
@@ -448,22 +429,16 @@ public final class CompatibilityDiagnostics {
         final MagicDeskSettings.Values settings = MagicDeskSettings.load();
         final DesktopCompatibilityPolicy requestedCompatibility = settings.compatibilityPolicy(
                 audit.platform.features());
-        final DesktopHomeRoleLease.State lease = DesktopHomeRoleLease.snapshot();
         report.append("Compatibility defaults: ")
                 .append(audit.platform.features().compatibilityDefaults).append('\n')
                 .append("Compatibility overrides: ").append(settings.compatibility).append('\n')
                 .append("Compatibility next session: ").append(requestedCompatibility).append('\n')
                 .append("Compatibility active session: ")
-                .append(lease == null ? "inactive" : lease.compatibility).append('\n');
-        final boolean globalInput = inputSnapshot.runtime.displayId >= 0;
-        appendCheck(report, "SHORTCUTS-001",
-                !globalInput
-                        || MagicDeskRuntime.isFullKeyboardShortcutMode(),
-                "Global keyboard shortcuts",
-                globalInput
-                        ? (MagicDeskRuntime.isFullKeyboardShortcutMode()
-                                ? "running" : "not running")
-                        : "no desktop session");
+                .append(homeLease == null ? "inactive" : homeLease.compatibility).append('\n');
+        final int inputDisplay = inputSnapshot.runtime.displayId;
+        final boolean desktopInput = inputDisplay >= 0 && DesktopRuntimeBridge.hasWorkspace(inputDisplay);
+        appendShortcutCheck(report, inputDisplay, desktopInput,
+                desktopInput && MagicDeskRuntime.isFullKeyboardShortcutMode());
         inputSnapshot.appendReport(report);
         report.append("MagicDesk settings: taskbarAutoHide=")
                 .append(settings.taskbarAutoHide)
@@ -504,6 +479,9 @@ public final class CompatibilityDiagnostics {
         report.append("Linux audio: ").append(LinuxAudio.diagnostics()).append('\n');
         report.append("Linux graphics renderer (new sessions): ")
                 .append(GraphicalPreferences.renderer(context).id).append('\n');
+        report.append("Shroot GPU (new X11 sessions): ")
+                .append(GraphicalPreferences.venus(context) ? "System Vulkan (Venus)" : "distribution profile")
+                .append("\nLast Venus observation: ").append(VenusSession.observation(context)).append('\n');
         report.append("Clipboard runtime: ")
                 .append(ClipboardDiagnostics.describe())
                 .append('\n');
@@ -534,28 +512,13 @@ public final class CompatibilityDiagnostics {
                 .append(", declared=")
                 .append(MagicDeskAppFunctionCatalog.all().length)
                 .append('\n');
-        final boolean shellPointer = ShellAccess.isReady();
-        final boolean mouseBridgeExpected = shellPointer
-                && MagicDeskRuntime.inputDisplayId() > 0;
-        final boolean mouseBridgeReady =
-                MagicDeskRuntime
-                        .isPointerTransportReady();
-        final String mouseBridgeDetail;
-        if (!shellPointer) {
-            mouseBridgeDetail =
-                    "Privileged runtime unavailable";
-        } else if (!mouseBridgeExpected) {
-            mouseBridgeDetail =
-                    "idle; an external desktop is required";
-        } else {
-            mouseBridgeDetail =
-                    mouseBridgeReady ? "running" : "not running";
-        }
+        final boolean mouseBridgeExpected = inputSnapshot.runtime.pointerRelayRequired;
+        final boolean mouseBridgeReady = inputSnapshot.runtime.pointerRelayReady;
         appendCheck(report, "INPUT-MOUSE-001",
-                !mouseBridgeExpected
-                        || mouseBridgeReady,
+                !mouseBridgeExpected || mouseBridgeReady,
                 "Desktop virtual pointer transport",
-                mouseBridgeDetail);
+                !mouseBridgeExpected ? "not required for the selected input target"
+                        : mouseBridgeReady ? "running" : "not running");
         report.append("Shell command access: ")
                 .append(ShellAccess.isReady()).append('\n');
         report.append("Console terminal backend: interactive PTY, TERM=xterm-256color, windows=")
@@ -574,6 +537,27 @@ public final class CompatibilityDiagnostics {
         appendPlatformDetails(
                 report, context, audit.platform);
         report.append('\n');
+    }
+
+    static void appendShortcutCheck(StringBuilder report, int displayId, boolean desktopInput, boolean ready) {
+        appendCheck(report, "SHORTCUTS-001", !desktopInput || ready, "Global keyboard shortcuts",
+                desktopInput ? (ready ? "running" : "not running")
+                        : displayId >= 0 ? "display control without Desktop" : "no input target");
+    }
+
+    static void appendTransitionBackend(StringBuilder report, boolean desktopAllowed,
+            boolean shellReady, boolean configured, FrameworkDesktopShellApi protocol) {
+        final String code = "NATIVE-DESKTOP-001";
+        final String label = "Desktop task transition backend";
+        if (!desktopAllowed || !shellReady || !configured) {
+            appendCheck(report, code, false, label, !desktopAllowed ? "Desktop unavailable"
+                    : !shellReady ? "Privileged runtime unavailable" : "Desktop setup incomplete");
+        } else if (protocol.canEnterDesktop()) {
+            appendCheck(report, code, true, label, "advertised: " + protocol.entryDescription());
+        } else {
+            report.append("INFO [").append(code).append("] ").append(label)
+                    .append(": direct WindowContainerTransaction fallback; see framework runtime for availability\n");
+        }
     }
 
     private static String describeHomeSelection(
@@ -928,6 +912,17 @@ public final class CompatibilityDiagnostics {
                 .append(label).append(": ")
                 .append(cleanSingleLine(detail, 500))
                 .append('\n');
+    }
+
+    private static void appendWindowSetting(StringBuilder report, String code, String label,
+            String actual, boolean keep) {
+        if (keep) {
+            report.append("INFO [").append(code).append("] ").append(label)
+                    .append(": using firmware policy, actual=")
+                    .append(TextUtils.isEmpty(actual) ? "<empty>" : actual).append('\n');
+        } else {
+            appendCheck(report, code, "1".equals(actual), label, expectedValue("1", actual));
+        }
     }
 
     private static String expectedValue(final String expected, final String actual) {

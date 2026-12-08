@@ -44,6 +44,7 @@ final class StartMenuContent {
         void open(StartMenuEntry result, StartDisplaySelector.Target destination,
                 DesktopLaunchPresentation presentation);
         void dismiss();
+        default void clearAppContext(View view) { }
         default void appContext(View view, StartMenuEntry entry, Runnable removeRecent) { }
         /** Desktop Start pins a hosted application, started by {@code recipe}, to its taskbar. */
         default void taskbarPin(ApplicationContextMenu menu, RecentApplicationStore.Entry recipe) { }
@@ -117,7 +118,7 @@ final class StartMenuContent {
         mCatalog = ApplicationCatalog.get(activity);
         mUi = ui;
         mSearchController = new StartSearchController(
-                activity, scope,
+                activity, scope, () -> entries(mMode, true),
                 this::onSearchResultsChanged);
     }
 
@@ -373,6 +374,11 @@ final class StartMenuContent {
         else mCatalog.refreshApplications();
     }
 
+    /** The capture page has no search field to focus. */
+    boolean isUtilityVisible() {
+        return mMode == MENU_CAPTURE;
+    }
+
     void prepare(final boolean focusable) {
         mFocusable = focusable;
         mCatalog.revalidateGuest();
@@ -395,8 +401,7 @@ final class StartMenuContent {
     }
 
     private void updateSearch() {
-        mSearchController.update(mSearchQuery, entries(mMode, true),
-                RecentApplications.entries(mLaunchControls.recentScope()));
+        mSearchController.update(mSearchQuery, RecentApplications.entries(mLaunchControls.recentScope()));
     }
 
     private List<StartMenuEntry> recentEntries() {
@@ -415,6 +420,9 @@ final class StartMenuContent {
         if (search) {
             java.util.Set<String> keys = new java.util.HashSet<>();
             for (StartMenuEntry entry : result) keys.add(entry.stableKey());
+            for (var entry : mCatalog.profileEntries().other()) {
+                if (keys.add(entry.stableKey())) result.add(entry);
+            }
             if (search) for (var application : mCatalog.snapshot().termux().entries()) {
                 StartMenuEntry entry = StartMenuEntry.desktopApplication(application);
                 if (keys.add(entry.stableKey())) result.add(entry);
@@ -479,6 +487,7 @@ final class StartMenuContent {
     }
 
     void pause() {
+        if (!mPrepared) return;
         mPrepared = false;
         mCatalog.unsubscribe(mCatalogListener);
         RecentApplications.unsubscribe(mRecentChanged);
@@ -826,7 +835,7 @@ final class StartMenuContent {
             mMode = mode;
             mPage = 0;
             if (!mFocusable) {
-                mPanel.post(mHost::requestSearchFocus);
+                mHost.requestSearchFocus();
                 return;
             }
             prepare(mFocusable);
@@ -1044,14 +1053,12 @@ final class StartMenuContent {
         row.setFocusable(true);
 
         final ImageView icon = new ImageView(mActivity);
-        bindIcon(icon, result);
         row.addView(icon, new LinearLayout.LayoutParams(dp(mAppearance.iconSizeDp()), dp(mAppearance.iconSizeDp())));
 
         final LinearLayout labels = new LinearLayout(mActivity);
         labels.setOrientation(LinearLayout.VERTICAL);
         labels.setPadding(dp(10), 0, 0, 0);
         final TextView name = new TextView(mActivity);
-        name.setText(result.label);
         UiAppearance.text(name, UiColor.TEXT);
         name.setTextSize(14);
         labels.setDuplicateParentStateEnabled(true);
@@ -1059,7 +1066,6 @@ final class StartMenuContent {
         name.setSingleLine(true);
         name.setEllipsize(TextUtils.TruncateAt.END);
         final TextView detail = new TextView(mActivity);
-        detail.setText(result.detail);
         UiAppearance.text(detail, UiColor.MUTED);
         detail.setTextSize(10);
         detail.setSingleLine(true);
@@ -1080,6 +1086,7 @@ final class StartMenuContent {
         view.setSelected(selected);
         view.setContentDescription(entry.label + ", " + entry.detail);
         view.setOnClickListener(v -> openSearchResult(entry));
+        mHost.clearAppContext(view);
         view.setOnLongClickListener(null); view.setOnContextClickListener(null);
         bindContextMenu(view, entry);
         mHost.automation().register(view, "start.app." + DesktopAutomationUiRegistry.identitySegment(entry.stableKey()),
@@ -1140,7 +1147,15 @@ final class StartMenuContent {
         final RecentLaunchScope scope = mLaunchControls.recentScope();
         final Runnable removeRecent = entry.recent == null ? null : () ->
                 RecentApplications.remove(mActivity, scope, entry.recent, this::recentEditCompleted);
-        if (entry.app != null) mHost.appContext(view, entry, removeRecent);
+        if (entry.app != null && entry.app.profile.serialNumber != AppProfile.current(mActivity).serialNumber) {
+            view.setOnLongClickListener(anchor -> {
+                final var menu = new ApplicationContextMenu(mActivity, anchor, entry.label, false, mHost.automation());
+                menu.add(R.string.action_open, () -> mHost.open(entry, destination(), DesktopLaunchPresentation.automatic()));
+                menu.show();
+                return true;
+            });
+            view.setOnContextClickListener(View::performLongClick);
+        } else if (entry.app != null) mHost.appContext(view, entry, removeRecent);
         else if (entry.desktopApplication != null) {
             var application = entry.desktopApplication;
             if (removeRecent != null || application.shortcut.hasExecLaunch()) {

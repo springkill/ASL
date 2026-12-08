@@ -77,10 +77,12 @@ public final class ExistingTaskDesktopWindowTest {
 
     @Test
     public void reuseReadsTasksAsDesktopPresentsThem() throws Exception {
-        final String read = RuntimeSourceFixture.methods("ExistingTaskController", "readTasks");
+        final String candidates = RuntimeSourceFixture.methods("ExistingTaskController", "findTasks");
+        final String task = RuntimeSourceFixture.methods("ExistingTaskController", "findTask");
         assertTrue("reuse must read folded tasks, in which a framed window is its application"
                         + " and the frame task is no application of its own",
-                read.contains("TaskRepository.parseTasks("));
+                candidates.contains("TaskRepository.parseTasks(")
+                        && task.contains("TaskRepository.findLiveTask("));
     }
 
     private static void verify(final String scenario) throws Exception {
@@ -129,7 +131,7 @@ public final class ExistingTaskDesktopWindowTest {
                 }
                 static final ArrayDeque<TaskRepository.TaskEntry> observed = new ArrayDeque<>();
                 static TaskRepository.TaskEntry current;
-                static TaskRepository.TaskEntry findTask(int taskId) {
+                static TaskRepository.TaskEntry findTask(int displayId, int taskId) {
                     if (!observed.isEmpty()) current = observed.removeFirst();
                     return current;
                 }

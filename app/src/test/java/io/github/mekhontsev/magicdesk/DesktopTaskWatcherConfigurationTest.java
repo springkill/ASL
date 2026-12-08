@@ -137,6 +137,8 @@ public final class DesktopTaskWatcherConfigurationTest {
                     void drain() { while (!pending.isEmpty()) pending.remove().run(); }
                 }
                 static class ShellTaskObserverHandle {
+                    final PhoneTouchpadPreservation phoneTouchpad =
+                            new PhoneTouchpadPreservation(() -> -1, id -> calls.add("touchpad:" + id));
                     boolean fail;
                     void configure(int display, Rect bounds, Rect work, int host,
                             boolean homeRole, DesktopCompatibilityPolicy policy,
@@ -159,6 +161,7 @@ public final class DesktopTaskWatcherConfigurationTest {
                     Fixture watcher = new Fixture();
                 """ + scenario + "}\n" + RuntimeSourceFixture.methods("DesktopTaskWatcher",
                         "configure", "clearConfiguration", "disableExternalTaskMigrationProtection"),
-                "LatestOperationSerializer", "WindowFraming", "WindowFrameGeometry", "ShellBounds");
+                "LatestOperationSerializer", "PhoneTouchpadPreservation", "WindowFraming", "WindowFrameGeometry",
+                "ShellBounds");
     }
 }

@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Process;
+import android.view.Display;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -26,7 +27,7 @@ final class DesktopHomeRoleLease {
 
     private static Storage sStorage = DEFAULT_STORAGE;
     private static Backend sBackend = DEFAULT_BACKEND;
-    private static volatile boolean sPhoneOverviewRoutingActive;
+    private static volatile State sNavigationLease;
 
     private DesktopHomeRoleLease() {
     }
@@ -120,6 +121,13 @@ final class DesktopHomeRoleLease {
             return new State(userId, previousHome, previousSecondaryHome, values, policy,
                     compatibility, phase, closing, homeRole);
         }
+
+        DesktopDisplayTarget phoneHomeForLauncher(int user, String component) {
+            if (!homeRole || phase != Phase.ACTIVE || closingDisplayId == Display.DEFAULT_DISPLAY
+                    || userId != user || previousHome.componentName.isEmpty()
+                    || !previousHome.componentName.equals(component)) return null;
+            return targetForDisplay(Display.DEFAULT_DISPLAY);
+        }
     }
 
     static final class AcquireResult {
@@ -136,9 +144,11 @@ final class DesktopHomeRoleLease {
 
     static final class RestoredHomePresentation {
         final int userId;
+        final boolean restoredRole;
 
-        private RestoredHomePresentation(final int userId) {
-            this.userId = userId;
+        private RestoredHomePresentation(final State state) {
+            userId = state.userId;
+            restoredRole = state.homeRole;
         }
     }
 
@@ -223,7 +233,7 @@ final class DesktopHomeRoleLease {
         }
         final State state = new State(sBackend.currentUserId(), AndroidHomeSelection.none(), "",
                 List.of(target), policy, compatibility, Phase.PREPARED, -1, false);
-        sStorage.write(state);
+        persist(state);
         return new AcquireResult(true, state, target);
     }
 
@@ -253,13 +263,13 @@ final class DesktopHomeRoleLease {
                     final List<DesktopDisplayTarget> targets = new ArrayList<>(existing.targets);
                     targets.add(target);
                     final State joined = existing.withTargets(targets, -1);
-                    sStorage.write(joined);
+                    persist(joined);
                     try {
                         if (joined.homeRole) { sBackend.selectHomeSurface(surfacesFor(joined)); }
                         return new AcquireResult(true, joined, target);
                     } catch (IOException error) {
                         try {
-                            sStorage.write(existing);
+                            persist(existing);
                             if (existing.homeRole) { sBackend.selectHomeSurface(surfacesFor(existing)); }
                         }
                         catch (IOException restoreError) { error.addSuppressed(restoreError); }
@@ -321,7 +331,7 @@ final class DesktopHomeRoleLease {
                     policy,
                     compatibility,
                     Phase.PREPARED);
-            sStorage.write(prepared);
+            persist(prepared);
             try {
                 sBackend.selectHomeSurface(surfacesFor(prepared));
                 return new AcquireResult(true, prepared, target);
@@ -358,7 +368,7 @@ final class DesktopHomeRoleLease {
                     beginRelease(state);
                     restoreRole(state);
                 } else {
-                    sStorage.write(state.withTargets(state.targets, target.workspaceDisplayId));
+                    persist(state.withTargets(state.targets, target.workspaceDisplayId));
                 }
             }
         }
@@ -379,10 +389,9 @@ final class DesktopHomeRoleLease {
             if (state.phase != Phase.RELEASING) {
                 throw new IOException("HOME release has not started");
             }
-            finishRelease(state);
             // Closing the last workspace returns to primary HOME even when
             // this session never borrowed the role (or secondary HOME).
-            return new RestoredHomePresentation(state.userId);
+            return finishRelease(state);
         }
     }
 
@@ -394,7 +403,7 @@ final class DesktopHomeRoleLease {
         synchronized (LOCK) {
             sBackend.presentHome(
                     presentation.userId,
-                    sBackend.getHomePackage(presentation.userId));
+                    presentation.restoredRole ? sBackend.getHomePackage(presentation.userId) : "");
         }
     }
 
@@ -438,15 +447,14 @@ final class DesktopHomeRoleLease {
         synchronized (LOCK) {
             final State state = sStorage.read();
             if (state == null) {
-                sPhoneOverviewRoutingActive = false;
+                sNavigationLease = null;
                 sBackend.disableHomeSurfaces();
                 return false;
             }
-            final String holder = state.homeRole ? sBackend.getHomePackage(state.userId) : "";
             if (state.phase == Phase.ACTIVE
                     && sessionAlive
-                    && (!state.homeRole || MAGICDESK_PACKAGE.equals(holder))) {
-                sPhoneOverviewRoutingActive = state.homeRole;
+                    && (!state.homeRole || MAGICDESK_PACKAGE.equals(sBackend.getHomePackage(state.userId)))) {
+                publishNavigation(state);
                 if (state.homeRole) { sBackend.selectHomeSurface(surfacesFor(state)); }
                 return false;
             }
@@ -457,14 +465,14 @@ final class DesktopHomeRoleLease {
 
     static boolean markStartupRelinquished() throws IOException {
         synchronized (LOCK) {
-            sPhoneOverviewRoutingActive = false;
+            sNavigationLease = null;
             final State state = sStorage.read();
             if (state == null) {
                 return false;
             }
             // HOME is relinquished immediately by disabling our components. Keep
             // only recovery intent, never a recoverable Desktop, until shell is ready.
-            sStorage.write(state.withTargets(state.targets, -1).withPhase(Phase.STARTUP_RELINQUISHED));
+            persist(state.withTargets(state.targets, -1).withPhase(Phase.STARTUP_RELINQUISHED));
             return true;
         }
     }
@@ -493,14 +501,25 @@ final class DesktopHomeRoleLease {
     }
 
     static boolean isPhoneOverviewRoutingActive() {
-        return sPhoneOverviewRoutingActive;
+        return sNavigationLease != null;
+    }
+
+    static State navigationLease() { return sNavigationLease; }
+
+    private static void persist(State state) throws IOException {
+        sStorage.write(state);
+        publishNavigation(state);
+    }
+
+    private static void publishNavigation(State state) {
+        sNavigationLease = state.homeRole && state.phase == Phase.ACTIVE ? state : null;
     }
 
     static void useForTests(
             final Storage storage,
             final Backend backend) {
         synchronized (LOCK) {
-            sPhoneOverviewRoutingActive = false;
+            sNavigationLease = null;
             sStorage = storage == null ? DEFAULT_STORAGE : storage;
             sBackend = backend == null ? DEFAULT_BACKEND : backend;
         }
@@ -534,8 +553,7 @@ final class DesktopHomeRoleLease {
                 }
                 if (prepared.homeRole && prepared.phase == Phase.PREPARED) { claim(prepared); }
                 final State active = prepared.withPhase(Phase.ACTIVE);
-                sStorage.write(active);
-                sPhoneOverviewRoutingActive = active.homeRole;
+                persist(active);
                 if (active.homeRole && preparation.target.isDefaultWorkspace()) {
                     sBackend.presentHome(active.userId, MAGICDESK_PACKAGE);
                 }
@@ -570,22 +588,24 @@ final class DesktopHomeRoleLease {
         final State next = state.withTargets(remaining, -1);
         // Retain the closing membership until component selection succeeds.
         // Recovery can retry this boundary without resurrecting the workspace.
-        sStorage.write(state.withTargets(state.targets, target.workspaceDisplayId));
+        persist(state.withTargets(state.targets, target.workspaceDisplayId));
         if (next.homeRole) { sBackend.selectHomeSurface(surfacesFor(next)); }
-        sStorage.write(next);
+        persist(next);
     }
 
     private static void restoreOrAbandon(final State state)
             throws IOException {
         beginRelease(state);
         final RestoredHomePresentation presentation = finishRelease(state);
-        if (state.phase != Phase.STARTUP_RELINQUISHED) { presentRestoredHome(presentation); }
+        if (state.homeRole && state.phase != Phase.STARTUP_RELINQUISHED) {
+            presentRestoredHome(presentation);
+        }
     }
 
     private static void beginRelease(final State state) throws IOException {
-        sPhoneOverviewRoutingActive = false;
+        sNavigationLease = null;
         if (state.phase != Phase.RELEASING && state.phase != Phase.STARTUP_RELINQUISHED) {
-            sStorage.write(state.withPhase(Phase.RELEASING));
+            persist(state.withPhase(Phase.RELEASING));
         }
     }
 
@@ -638,13 +658,13 @@ final class DesktopHomeRoleLease {
             throw restoreError;
         }
         sStorage.clear();
-        return state.homeRole ? new RestoredHomePresentation(state.userId) : null;
+        return new RestoredHomePresentation(state);
     }
 
     private static void restorePreparedLease(
             final State state,
             final IOException acquisitionError) {
-        sPhoneOverviewRoutingActive = false;
+        sNavigationLease = null;
         try {
             beginRelease(state);
             finishRelease(state);
@@ -798,7 +818,8 @@ final class DesktopHomeRoleLease {
                             + Integer.toHexString(HOME_ACTIVITY_FLAGS)
                             + " -a android.intent.action.MAIN"
                             + " -c android.intent.category.HOME"
-                            + (MAGICDESK_PACKAGE.equals(packageName) ? " --ez " + EXTRA_PRESENT_ONLY + " true" : "")
+                            // An unscoped HOME request can also resolve to our regular launcher.
+                            + " --ez " + EXTRA_PRESENT_ONLY + " true"
                             + packageArgument);
         }
     }

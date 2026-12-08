@@ -65,7 +65,7 @@ public final class FramedWindowRawModeTest {
                     return new DesktopAutomationResult(false, "TASK_NOT_FOUND");
                 }
                 TaskRepository.TaskEntry task;
-                TaskRepository.TaskEntry findTask(int taskId) { return task; }
+                TaskRepository.TaskEntry findActionTask(int taskId) { return task; }
                 """ + RuntimeSourceFixture.methods("DesktopAutomationController", "setRawWindowMode") + """
                 public static void verify() throws Exception {
                     Fixture automation = new Fixture();

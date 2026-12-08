@@ -7,14 +7,13 @@ import io.github.mekhontsev.magicdesk.wayland.WaylandServer;
 import io.github.mekhontsev.magicdesk.wayland.WaylandBroker;
 import java.io.Closeable;
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.LinkedHashMap;
 
 /** Selected client identity and an unprivileged compositor, with independent process ownership. */
 final class WaylandExecution {
-    final String id = HostedSessionIds.create("wayland-");
+    final String id = "wayland-" + java.util.UUID.randomUUID();
     final String token;
     final CommandExecution commands;
     final int serverUid;
@@ -59,28 +58,14 @@ final class WaylandExecution {
         random.nextBytes(secret);
         token = java.util.HexFormat.of().formatHex(secret);
         String parent = commands.termux == null ? context.getCacheDir() + "/w" : commands.home + "/.cache/w";
-        byte[] directoryId = new byte[16];
-        random.nextBytes(directoryId);
-        directory = runtimeDirectory(parent, directoryId, needsBroker());
-    }
-
-    static String runtimeDirectory(String parent, byte[] id, boolean broker) {
-        // Keep the full random identifier while leaving room for the broker socket suffix.
-        String path = parent + "/" + java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(id);
-        String endpoint = broker ? "/wayland-2147483647" : "/wayland-0";
-        if ((path + endpoint).getBytes(java.nio.charset.StandardCharsets.UTF_8).length >= 108)
-            throw new IllegalArgumentException("Wayland runtime directory exceeds Unix socket path limit");
-        return path;
+        directory = HostedSocketDirectory.checked(HostedSocketDirectory.create(parent, random),
+                needsBroker() ? "/wayland-2147483647" : "/wayland-0");
     }
 
     Closeable startServer(CommandExecution.Completion completion) throws IOException {
-        services = LinuxLaunchServices.prepare(context, commands, id, fileEnvironment);
-        try {
-            Closeable server = startServerProcess((code, output, error) -> {
-                services.close(); completion.complete(code, output, error);
-            });
-            return () -> { try { server.close(); } finally { services.close(); } };
-        } catch (IOException | RuntimeException error) { services.close(); throw error; }
+        services = LinuxLaunchServices.prepare(context, commands, id, fileEnvironment,
+                hasRoutedEndpoint() ? GraphicalProtocol.WAYLAND : null);
+        return services.start(this::startServerProcess, completion);
     }
 
     private Closeable startServerProcess(CommandExecution.Completion completion) throws IOException {
@@ -117,16 +102,10 @@ final class WaylandExecution {
             return commands.start(command, "", id, null, completion);
         }
         Path path = Path.of(directory);
-        Files.createDirectories(path.getParent());
-        Files.createDirectory(path);
-        try {
+        return HostedServerProcess.start(arguments, environment, path, id, () -> {
             android.system.Os.chmod(path.getParent().toString(), 0700);
             android.system.Os.chmod(directory, 0700);
-            return HostedServerProcess.start(arguments, environment, path, id, completion);
-        } catch (IOException | android.system.ErrnoException | RuntimeException error) {
-            FileTreeDeletion.deleteIfExists(path);
-            throw new IOException("Cannot start Wayland compositor", error);
-        }
+        }, completion);
     }
 
     Closeable startClient(WaylandClientLaunch handoff, String command, String workingDirectory,

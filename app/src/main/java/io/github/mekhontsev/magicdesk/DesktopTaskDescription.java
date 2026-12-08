@@ -51,13 +51,13 @@ final class DesktopTaskDescription {
             decor.addOnLayoutChangeListener((view, left, top, right, bottom,
                     oldLeft, oldTop, oldRight, oldBottom) -> {
                 refresh(activity);
-                if (activity instanceof HostedWindowPresentation.ContentHost) DisplayTaskRecents.requestRefresh();
+                if (activity instanceof HostedWindowPresentation.ContentHost) DisplayTaskRecents.hostChanged();
             });
         }
         boolean changed = !identity.equals(state.identity);
         state.identity = identity;
         refresh(activity);
-        if (changed && activity instanceof HostedWindowPresentation.ContentHost) DisplayTaskRecents.requestRefresh();
+        if (changed && activity instanceof HostedWindowPresentation.ContentHost) DisplayTaskRecents.hostChanged();
     }
 
     static void refresh() {
@@ -67,7 +67,7 @@ final class DesktopTaskDescription {
     static void forget(Activity activity) {
         TASKS.remove(activity);
         DisplayTaskRecents.forget(activity);
-        if (activity instanceof HostedWindowPresentation.ContentHost) DisplayTaskRecents.requestRefresh();
+        if (activity instanceof HostedWindowPresentation.ContentHost) DisplayTaskRecents.hostChanged();
     }
 
     private static Identity effectiveIdentity(Activity activity, Identity fallback) {
@@ -97,7 +97,7 @@ final class DesktopTaskDescription {
         }
         DisplayTaskRecents.update(activity);
         Identity identity = effectiveIdentity(activity, state.identity);
-        ShellAppearance.Palette palette = AppearanceStore.resolved(activity).theme().palette();
+        ShellAppearance.Palette palette = AppearanceStore.presented(activity).palette();
         int primary = palette.color(UiColor.PANEL);
         int background = palette.color(UiColor.BACKGROUND);
         int caption = WindowCaptionStyle.appearance(WindowCaptionStyle.get(activity), background);

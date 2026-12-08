@@ -6,6 +6,7 @@ import pathlib
 import queue
 import select
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -20,8 +21,8 @@ TOKEN = "ab" * 32
 
 
 @contextlib.contextmanager
-def preferences(initial=1):
-    name = "md-appearance-test-" + uuid.uuid4().hex
+def preferences(initial=1, *, name_bytes=0):
+    name = ("md-appearance-test-" + uuid.uuid4().hex).ljust(name_bytes, "x")
     server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     server.bind("\0" + name)
     server.listen(4)
@@ -44,7 +45,8 @@ def preferences(initial=1):
                 peers.put(peer)
         except OSError:
             pass
-    threading.Thread(target=accept, daemon=True).start()
+    worker = threading.Thread(target=accept, daemon=True)
+    worker.start()
     env = dict(os.environ, MAGICDESK_APPEARANCE_SOCKET=name,
                MAGICDESK_APPEARANCE_TOKEN=TOKEN, WAYLAND_DISPLAY="wayland-test")
     env.pop("DBUS_SESSION_BUS_ADDRESS", None)
@@ -52,7 +54,9 @@ def preferences(initial=1):
     try:
         yield env, peers
     finally:
+        server.shutdown(socket.SHUT_RDWR)
         server.close()
+        worker.join()
         while not peers.empty():
             peers.get_nowait().close()
 
@@ -360,7 +364,7 @@ class PortalTest(unittest.TestCase):
         return self.read(p)
 
     def test_settings_protocol_live_change_and_lifetime(self):
-        with preferences() as (env, peers), self.running(env) as p:
+        with preferences(name_bytes=107) as (env, peers), self.running(env) as p:
             self.assertEqual({"portal": None}, self.read(p))
             peer = peers.get(timeout=5)
             try:
@@ -596,6 +600,31 @@ assert subprocess.run([browser, "file:///etc/passwd"], timeout=8).returncode == 
                            env=env, capture_output=True, timeout=8)
         self.assertEqual(0, p.returncode, p.stderr)
         self.assertNotIn(b"no session bus", p.stderr)
+
+    def test_stalled_provider_cannot_prevent_application_launch(self):
+        with preferences() as (env, _), socket.socket(socket.AF_UNIX) as bus:
+            address = "md-stalled-bus-" + uuid.uuid4().hex
+            bus.bind("\0" + address)
+            bus.listen(1)
+            bus.settimeout(5)
+            env["DBUS_SESSION_BUS_ADDRESS"] = "unix:abstract=" + address
+            launcher = ("import os,signal,sys;signal.signal(signal.SIGTERM,signal.SIG_IGN);"
+                        "os.execv(sys.argv[1],sys.argv[1:])")
+            with subprocess.Popen([sys.executable, "-c", launcher, str(HELPER), "--",
+                                   sys.executable, "-c", "print('launched')"],
+                                  env=env, start_new_session=True, stdout=subprocess.PIPE) as p:
+                try:
+                    connection, _ = bus.accept()
+                    with connection:
+                        self.assertEqual(b"launched\n", p.communicate(timeout=9)[0])
+                        self.assertEqual(0, p.returncode)
+                        connection.settimeout(1)
+                        while connection.recv(4096):
+                            pass  # Drain the authentication request up to worker EOF.
+                finally:
+                    if p.poll() is None:
+                        os.killpg(p.pid, signal.SIGKILL)
+                        p.wait()
 
     def test_application_portal_policy_is_never_overridden(self):
         for policy in ("0", "1"):

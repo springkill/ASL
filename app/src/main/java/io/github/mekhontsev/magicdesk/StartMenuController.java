@@ -17,6 +17,7 @@ final class StartMenuController implements StartMenuContent.Host {
     private final DesktopUiFactory mUi;
     private final StartMenuContent mContent;
     private LinearLayout mPanel;
+    private long mFocusRequest;
 
     StartMenuController(final DesktopShellActivity activity, final DesktopUiFactory ui) {
         mActivity = activity;
@@ -30,10 +31,18 @@ final class StartMenuController implements StartMenuContent.Host {
         return mPanel;
     }
 
-    void render() { mContent.render(); }
+    void render() { if (requested()) mContent.render(); }
+    void release() {
+        ++mFocusRequest;
+        mPanel = null;
+        mContent.release();
+    }
     /** Every dismissal, including outside clicks and launches, ends the search. */
-    void onHidden() { mContent.clearSearch(); }
-    void release() { mContent.release(); }
+    void onHidden() {
+        ++mFocusRequest;
+        mContent.pause();
+        mContent.clearSearch();
+    }
     boolean ownsPanel(final View panel) { return panel != null && panel == mPanel; }
 
     boolean isVisible() {
@@ -53,12 +62,12 @@ final class StartMenuController implements StartMenuContent.Host {
 
     void setVisible(final boolean visible) { setVisible(visible, true); }
     void setVisible(final boolean visible, final boolean focusable) {
+        ++mFocusRequest;
         final DesktopPanelWindowController panels = mActivity.panels();
         if (panels == null || mPanel == null) {
             return;
         }
         if (!visible) {
-            mContent.pause();
             panels.hide(mPanel);
             return;
         }
@@ -70,13 +79,12 @@ final class StartMenuController implements StartMenuContent.Host {
         if (!panels.show(mPanel, panels.besideComponent(ShellComposition.Kind.START,
                 width, height, false, margin, 0), focusable,
                 "MagicDesk Start")) {
+            mContent.pause();
             mActivity.setErrorStatus(
                     "PANEL-001", mActivity.getString(R.string.status_desktop_panel_unavailable));
             return;
         }
-        if (mPanel.hasWindowFocus()) {
-            mContent.focusSearch();
-        }
+        if (focusable) mContent.focusSearch();
     }
 
     private int getWidth(final Rect area) {
@@ -98,20 +106,27 @@ final class StartMenuController implements StartMenuContent.Host {
     }
     @Override public DesktopAutomationUiRegistry automation() { return mActivity.automationUi(); }
     @Override public void dismiss() { mActivity.hideTopPanel(); }
-    @Override public void requestSearchFocus() { setVisible(true, true); }
+    @Override public void requestSearchFocus() {
+        if (!requested()) return;
+        final long request = ++mFocusRequest;
+        // Promoting the popup can reattach its Window; finish the current click first.
+        mPanel.post(() -> {
+            if (request == mFocusRequest && requested() && !mContent.isUtilityVisible()) setVisible(true, true);
+        });
+    }
     @Override public boolean mouseTouch(final MotionEvent event) {
         return mActivity.handleDesktopMouseTouchEvent(event, true);
     }
     @Override public boolean mouseMotion(final MotionEvent event) {
         return mActivity.handleDesktopMouseGenericEvent(event, true);
     }
+    @Override public void clearAppContext(View view) { mActivity.contextMenus().unregisterTarget(view); }
     @Override public void appContext(final View view, final StartMenuEntry entry, final Runnable removeRecent) {
-        mActivity.registerStartContextTarget(view, entry.app, mContent::destination, mContent::presentation, removeRecent);
+        mActivity.contextMenus().registerStartTarget(view, entry.app, mContent::destination, mContent::presentation, removeRecent);
     }
     @Override public void taskbarPin(final ApplicationContextMenu menu, final RecentApplicationStore.Entry recipe) {
-        final boolean pinned = mActivity.getPinnedApps()
-                .contains(GraphicalApplicationLaunch.reference(mActivity, recipe));
-        menu.add(pinned ? R.string.action_unpin : R.string.action_pin, () -> mActivity.togglePinned(recipe));
+        final boolean pinned = DesktopPreferences.isPinned(GraphicalApplicationLaunch.reference(mActivity, recipe));
+        menu.add(pinned ? R.string.action_unpin : R.string.action_pin, () -> mActivity.setPinned(recipe, !pinned));
     }
     @Override public void fileActions(final ApplicationContextMenu menu, final DesktopFile file) {
         menu.add(R.string.action_rename, () -> mActivity.renameDesktopFile(file));
@@ -119,7 +134,7 @@ final class StartMenuController implements StartMenuContent.Host {
         menu.add(R.string.file_manager_properties, () -> mActivity.showDesktopFileProperties(file));
     }
     @Override public void populateCapture(final LinearLayout parent, final int spacing) {
-        mActivity.populateCaptureControls(parent, spacing);
+        new DisplayCapturePanelController(mActivity, mUi).populate(parent, spacing);
     }
 
     @Override public List<StartMenuEntry> tools() {
@@ -150,18 +165,19 @@ final class StartMenuController implements StartMenuContent.Host {
 
     @Override public void open(final StartMenuEntry result, final StartDisplaySelector.Target destination,
             final DesktopLaunchPresentation presentation) {
-        if (result.action == null) {
-            StartEntryLauncher.open(mActivity, result, destination,
-                    presentation, () -> !mActivity.isActivityUnavailable(),
-                    mActivity::hideAllPanels, error -> android.widget.Toast.makeText(mActivity,
-                            ShellAccess.usefulMessage(error), android.widget.Toast.LENGTH_LONG).show());
-            return;
-        }
         if (result.action == StartMenuEntry.Action.CAPTURE_SETTINGS) {
             mContent.showSection(MENU_CAPTURE);
             return;
         }
+        // Release the panel's input lease before queuing the operation that needs focus.
         mActivity.hideAllPanels();
+        if (result.action == null) {
+            StartEntryLauncher.open(mActivity, result, destination,
+                    presentation, () -> !mActivity.isActivityUnavailable(),
+                    () -> { }, error -> android.widget.Toast.makeText(mActivity,
+                            ShellAccess.usefulMessage(error), android.widget.Toast.LENGTH_LONG).show());
+            return;
+        }
         if (result.action == StartMenuEntry.Action.TERMUX_CONSOLE) {
             mActivity.openTermuxConsole();
         } else if (result.action == StartMenuEntry.Action.SHOW_DESKTOP) {

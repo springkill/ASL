@@ -2,7 +2,6 @@ package io.github.mekhontsev.magicdesk;
 
 import android.content.Intent;
 import android.os.BatteryManager;
-import android.provider.Settings;
 import android.view.DragAndDropPermissions;
 import android.view.DragEvent;
 import android.view.Display;
@@ -48,6 +47,8 @@ final class TaskbarController {
     private final EnumMap<Kind, View> mComponents = new EnumMap<>(Kind.class);
     private final EnumMap<Kind, Integer> mNaturalWidths = new EnumMap<>(Kind.class);
     private TextClock mClock;
+    private ShellComposition.Clock mClockPresentation;
+    private java.util.Locale mClockLocale;
     private final TaskbarStatusIndicators mStatusIndicators;
     private boolean mPhoneActionVisible;
     private Button mStartButton;
@@ -55,6 +56,7 @@ final class TaskbarController {
     private FrameLayout mTaskViewport;
     private boolean mTasksVertical;
     private TextView mKeyboardLayout;
+    private ImageView mKeyboardSymbol;
     private final InputMethodMenuController mInputMethodMenu;
     private final TaskbarOverflowController mOverflow;
     private TextView mBatteryStatus;
@@ -74,7 +76,7 @@ final class TaskbarController {
     private ImageButton mPhoneScreenButton;
     private Intent mLastBatteryIntent;
     private boolean mChargeSeparationEnabled;
-    private final List<Integer> mTaskOrder = new ArrayList<>();
+    private final LinkedHashMap<Integer, TaskRepository.TaskEntry> mOrderedTasks = new LinkedHashMap<>();
     private int mItemCount;
     private final Runnable mAppearanceChanged = this::applyAppearance;
 
@@ -265,20 +267,27 @@ final class TaskbarController {
         mKeyboardLayout.setTypeface(
                 android.graphics.Typeface.DEFAULT_BOLD);
         mKeyboardLayout.setGravity(Gravity.CENTER);
-        mKeyboardLayout.setClickable(true);
-        mKeyboardLayout.setFocusable(true);
-        UiAppearance.component(mKeyboardLayout, ShellControls.Role.PANEL_BUTTON);
-        mKeyboardLayout.setOnClickListener(mInputMethodMenu::toggle);
-        mKeyboardLayout.setEnabled(
+        final FrameLayout layoutButton = new FrameLayout(mActivity);
+        layoutButton.setClickable(true);
+        layoutButton.setFocusable(true);
+        mKeyboardLayout.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        layoutButton.addView(mKeyboardLayout, new FrameLayout.LayoutParams(-1, -1));
+        mKeyboardSymbol = new ImageView(mActivity);
+        UiAppearance.icon(mKeyboardSymbol, R.drawable.ic_keyboard, UiColor.TEXT);
+        mKeyboardSymbol.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        layoutButton.addView(mKeyboardSymbol, new FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER));
+        UiAppearance.component(layoutButton, ShellControls.Role.PANEL_BUTTON);
+        layoutButton.setOnClickListener(mInputMethodMenu::toggle);
+        layoutButton.setEnabled(
                 ShellAccess.isReady());
-        addComponent(taskbar, Kind.KEYBOARD_LAYOUT, mKeyboardLayout, new LinearLayout.LayoutParams(
+        addComponent(taskbar, Kind.KEYBOARD_LAYOUT, layoutButton, new LinearLayout.LayoutParams(
                 desktopDp(48, 38),
                 LinearLayout.LayoutParams.MATCH_PARENT));
         if (mActivity.isCompactDesktopPreview()) {
-            mKeyboardLayout.setVisibility(View.GONE);
+            layoutButton.setVisibility(View.GONE);
         }
         mActivity.registerAutomationUiElement(
-                mKeyboardLayout, "taskbar.keyboard_layout", "button",
+                layoutButton, "taskbar.keyboard_layout", "button",
                 mActivity.getString(R.string.keyboard_layout_description,
                         ""));
 
@@ -302,7 +311,7 @@ final class TaskbarController {
         final ImageButton volume = statusButton(R.drawable.ic_volume, R.string.appearance_volume,
                 "taskbar.volume", ControlCenterController.Page.VOLUME);
         volume.setOnGenericMotionListener((view, event) -> {
-            if (event.getAction() != android.view.MotionEvent.ACTION_SCROLL) return false;
+            if (event.getActionMasked() != android.view.MotionEvent.ACTION_SCROLL) return false;
             final float delta = event.getAxisValue(android.view.MotionEvent.AXIS_VSCROLL);
             mStatusIndicators.adjustVolume(delta > 0 ? 1 : delta < 0 ? -1 : 0);
             return delta != 0;
@@ -354,6 +363,7 @@ final class TaskbarController {
 
         final TextClock clock = new TextClock(mActivity);
         mClock = clock;
+        mClockPresentation = null;
         applyClockFormat(ShellComposition.Clock.TIME);
         UiAppearance.text(clock, UiColor.TEXT);
         clock.setTextSize(mActivity.isCompactDesktopPreview() ? 12 : 16);
@@ -386,6 +396,9 @@ final class TaskbarController {
     /** TextClock picks the 12- or 24-hour pattern from Android's setting; both follow the locale. */
     private void applyClockFormat(ShellComposition.Clock format) {
         final java.util.Locale locale = mActivity.getResources().getConfiguration().getLocales().get(0);
+        if (format == mClockPresentation && locale.equals(mClockLocale)) return;
+        mClockPresentation = format;
+        mClockLocale = locale;
         final boolean stacked = format == ShellComposition.Clock.STACKED;
         mClock.setSingleLine(!stacked);
         mClock.setMaxLines(stacked ? 2 : 1);
@@ -408,30 +421,29 @@ final class TaskbarController {
     }
 
     void release() {
-        AppearanceStore.unlisten(mAppearanceChanged);
-        LinuxTray.unlisten(mLinuxTrayChanged);
         mLinuxItems.clear();
         mLinuxButtons.clear();
         mLinuxImages.clear();
-        mStatusIndicators.release();
-        mContentRequests.close();
         mCreated = false;
         mPanels.clear();
+        mOrderedTasks.clear();
         mComponents.clear(); mNaturalWidths.clear(); mClock = null;
+        mClockPresentation = null;
         mStartButton = null;
         mPins = null;
         mTaskViewport = null;
-        mOverflow.release();
         mKeyboardLayout = null;
-        mInputMethodMenu.release();
+        mKeyboardSymbol = null;
         mBatteryStatus = null;
         mStatusCluster = null;
         mStatusViews.clear();
-        mTray.release();
         mTrayItems.clear();
         mTrayOverflow = null;
         mControlCenterButton = null;
         mPhoneScreenButton = null;
+        ResourceCleanup.run(() -> AppearanceStore.unlisten(mAppearanceChanged),
+                () -> LinuxTray.unlisten(mLinuxTrayChanged), mContentRequests::close,
+                mOverflow::release, mInputMethodMenu::release, mStatusIndicators::release, mTray::release);
     }
 
     void setVisible(final boolean visible) {
@@ -447,11 +459,18 @@ final class TaskbarController {
         }
     }
 
+    private long mRenderedPinRevision;
+
+    void refreshPublishedPins(long revision, List<AppItem> apps) {
+        if (revision != mRenderedPinRevision) renderPins(apps);
+    }
+
     void renderPins(final List<AppItem> apps) {
         if (mPins == null) {
             return;
         }
         mPins.removeAllViews();
+        mRenderedPinRevision = DesktopStateStore.publication().pins();
         final List<TaskbarOverflowController.Entry> items =
                 collectTaskbarItems(apps);
         if (mItemCount != items.size()) {
@@ -513,9 +532,20 @@ final class TaskbarController {
             mActivity.registerAutomationUiElement(panel.root, i == 0 ? "taskbar" : "shell.panel." + definition.id(),
                     "taskbar", definition.id());
         }
+        updateStatusSubscriptions();
         renderPins(mActivity.getLauncherApps());
         if (mLastBatteryIntent != null) updateBattery(mLastBatteryIntent);
         mActivity.onTaskbarContentChanged();
+    }
+
+    /** Only a status component on a panel observes Android's state. */
+    private void updateStatusSubscriptions() {
+        if (mCreated) mStatusIndicators.show(componentOnPanel(Kind.STATUS));
+    }
+
+    private boolean componentOnPanel(Kind kind) {
+        var view = mComponents.get(kind);
+        return view.getParent() != null && view.getVisibility() == View.VISIBLE;
     }
 
     private ShellPanelMetrics metrics(ShellPanel panel) { return ShellPanelMetrics.resolve(panel.style(), mActivity.isCompactDesktopPreview()); }
@@ -670,7 +700,10 @@ final class TaskbarController {
         Boolean vertical;
         PanelView() {
             root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-                if (r - l != or - ol || b - t != ob - ot) allocate();
+                if (r - l != or - ol || b - t != ob - ot) {
+                    allocate();
+                    updateStatusSubscriptions();
+                }
             });
         }
         void update(ShellPanel value) {
@@ -717,7 +750,6 @@ final class TaskbarController {
                 if (item.type() == Kind.TASKS && mTasksVertical != axis) {
                     mTasksVertical = axis;
                     mPins.setOrientation(axis ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
-                    renderPins(mActivity.getLauncherApps());
                 }
             }
             // Retain Views and their service bindings; reorder only changed positions.
@@ -771,7 +803,7 @@ final class TaskbarController {
         final List<TaskbarOverflowController.Entry> items = new ArrayList<>();
         final List<AppItem> availableApps = apps == null
                 ? new ArrayList<>() : apps;
-        final List<AppReference> pinnedApps = mActivity.getPinnedApps();
+        final List<AppReference> pinnedApps = DesktopPreferences.taskbarApps();
         final Map<String, RecentApplicationStore.Entry> recipes = DesktopPreferences.taskbarRecipes();
         final Set<Integer> renderedTaskIds = new HashSet<>();
         final List<TaskRepository.TaskEntry> orderedTasks =
@@ -825,61 +857,35 @@ final class TaskbarController {
         }
     }
 
-    List<AppReference> getPinnedApps() {
-        return DesktopPreferences.taskbarApps();
-    }
-
     /**
-     * Pins or unpins an application. Pinning a hosted application requires its {@code recipe};
+     * Pins or unpins an application. Pinning a hosted application stores its {@code recipe};
      * one without a recipe cannot be pinned.
      */
-    void togglePinned(final AppReference reference, final RecentApplicationStore.Entry recipe) {
+    void setPinned(final AppReference reference, final RecentApplicationStore.Entry recipe,
+            final boolean pinned) {
         if (reference == null) {
             return;
         }
-        final List<AppReference> pinned = getPinnedApps();
-        if (!pinned.remove(reference)) {
-            pinned.add(reference);
+        if (!DesktopPreferences.setPinned(reference, recipe, pinned)) {
+            mActivity.setFailureStatus(R.string.settings_save_failed);
+            return;
         }
-        DesktopPreferences.saveTaskbarApps(pinned, recipe == null ? List.of() : List.of(recipe));
         renderPins(mActivity.getLauncherApps());
-        mActivity.renderStartMenuContent();
     }
 
     private List<TaskRepository.TaskEntry> getOrderedTaskbarTasks() {
-        final List<TaskRepository.TaskEntry> liveTasks = new ArrayList<>();
         final Set<Integer> liveTaskIds = new HashSet<>();
         for (final TaskRepository.TaskEntry task :
                 mActivity.getTaskSnapshot().tasks) {
             if (!mActivity.isTaskbarTask(task)) {
                 continue;
             }
-            liveTasks.add(task);
-            liveTaskIds.add(Integer.valueOf(task.taskId));
+            liveTaskIds.add(task.taskId);
+            mOrderedTasks.put(task.taskId, task);
         }
 
-        for (int index = mTaskOrder.size() - 1; index >= 0; index--) {
-            if (!liveTaskIds.contains(mTaskOrder.get(index))) {
-                mTaskOrder.remove(index);
-            }
-        }
-        for (final TaskRepository.TaskEntry task : liveTasks) {
-            final Integer taskId = Integer.valueOf(task.taskId);
-            if (!mTaskOrder.contains(taskId)) {
-                mTaskOrder.add(taskId);
-            }
-        }
-
-        final List<TaskRepository.TaskEntry> orderedTasks = new ArrayList<>();
-        for (final Integer taskId : mTaskOrder) {
-            for (final TaskRepository.TaskEntry task : liveTasks) {
-                if (task.taskId == taskId.intValue()) {
-                    orderedTasks.add(task);
-                    break;
-                }
-            }
-        }
-        return orderedTasks;
+        mOrderedTasks.keySet().retainAll(liveTaskIds);
+        return new ArrayList<>(mOrderedTasks.values());
     }
 
     private static List<TaskRepository.TaskEntry> findTasks(
@@ -898,31 +904,16 @@ final class TaskbarController {
         if (mKeyboardLayout == null) {
             return;
         }
-        String layoutLabel = Settings.Global.getString(
-                mActivity.getContentResolver(),
-                DesktopShellActivity.HARDWARE_LAYOUT_LABEL_STATE);
-        final boolean known = layoutLabel != null && !layoutLabel.isEmpty();
-        final String layoutName = Settings.Global.getString(
-                mActivity.getContentResolver(),
-                DesktopShellActivity.HARDWARE_LAYOUT_NAME_STATE);
-        if (known) {
-            mKeyboardLayout.setText(layoutLabel);
-        } else {
-            // No hardware layout reported yet: show the keyboard symbol rather than placeholder text.
-            final var symbol = UiAppearance.symbol(mActivity, R.drawable.ic_keyboard, UiColor.TEXT);
-            final int size = dp(20);
-            symbol.setBounds(0, 0, size, size);
-            final var text = new android.text.SpannableString(" ");
-            text.setSpan(new android.text.style.ImageSpan(symbol, android.text.style.DynamicDrawableSpan.ALIGN_CENTER),
-                    0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            mKeyboardLayout.setText(text);
-        }
-        final String description = mActivity.getString(
-                R.string.keyboard_layout_description,
-                layoutName != null && !layoutName.isEmpty() ? layoutName
-                        : known ? layoutLabel : mActivity.getString(R.string.appearance_keyboard_layout));
-        mKeyboardLayout.setContentDescription(description);
-        mKeyboardLayout.setTooltipText(description);
+        final var selection = HardwareKeyboardLayoutController.current();
+        final String label = selection.code();
+        mKeyboardLayout.setText(label);
+        mKeyboardSymbol.setVisibility(label.isEmpty() ? View.VISIBLE : View.GONE);
+        final String name = selection.name().isEmpty() ? label : selection.name();
+        final String description = name.isEmpty() ? mActivity.getString(R.string.appearance_keyboard_layout)
+                : mActivity.getString(R.string.keyboard_layout_description, name);
+        View button = mComponents.get(Kind.KEYBOARD_LAYOUT);
+        button.setContentDescription(description);
+        button.setTooltipText(description);
     }
 
     void updatePhoneScreen(
@@ -1189,7 +1180,7 @@ final class TaskbarController {
                 mContentRequests,
                 mActivity,
                 content,
-                app.launchTarget,
+                app.identity,
                 presentation,
                 displayId,
                 () -> {

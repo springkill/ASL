@@ -14,12 +14,12 @@
 ## Workspace Boundaries
 
 Each logical display has its own workspace, task observer, transition gateway
-and fullscreen-plane ownership. Multiple workspaces share the package-wide HOME
-lease but not task ordering or fullscreen state. Taskbar, Alt+Tab and automation
+and fullscreen-plane ownership. Multiple workspaces share residency and any
+acquired HOME lease, but not task ordering or fullscreen state. Taskbar, Alt+Tab and automation
 select an explicit workspace; keyboard shortcuts use the independent input
 selection. Closing a workspace does not close another or release its planes.
 Unassigned HOME displays use the shared ordinary Start host without a Desktop
-observer. The last workspace releases HOME. An optional viewer can present an
+observer. The last workspace releases HOME if it was acquired. An optional viewer can present an
 owned virtual workspace on another display. Switching or detaching that viewer
 does not change task ownership or these workspace bindings; see
 [Display presentations](architecture-displays.md#display-presentations).
@@ -42,7 +42,7 @@ Home/Recents interception apply only to sessions that acquired HOME.
 
 ## System HOME Instances
 
-The shared HOME lease also selects MagicDesk's `SECONDARY_HOME` handler for its
+Acquiring the shared HOME role also selects MagicDesk's `SECONDARY_HOME` handler for its
 first workspace. The last release restores the captured handler, or Android's
 configured system secondary launcher when necessary, before disabling HOME
 components. Preferred-handler selection does not change the display targeted
@@ -76,6 +76,14 @@ Application roots and their windowing modes are unchanged.
 Phone HOME navigation reveals a hidden taskbar through the UI gateway. Typed
 task-area identity classifies these delegates as infrastructure, not fullscreen apps
 that would cover the desktop or disable the taskbar.
+
+If firmware starts the previous system launcher explicitly in the phone's
+chrome area ([ColorOS reproduction](https://github.com/mekhontsev/magicdesk/issues/42)),
+MagicDesk uses the task's actual display, area, user and HOME
+component to route navigation to the phone workspace. Only that misplaced
+task is kept hidden and non-focusable. Its HOME slot stays occupied; no
+system-wide launch is cancelled. Independent desktops, other profiles and
+launchers in the standard workspace are not redirected.
 
 ## Fullscreen Transactions
 
@@ -246,6 +254,13 @@ request to hide system bars does not guarantee that its client discards a stale
 caption source. Capture and refresh that source through the existing plane-entry
 operation, without retrying or rebuilding the Activity, which can discard
 transient state such as the browser's HTML Fullscreen API session.
+Command acceptance is not fullscreen confirmation. The existing task observer
+confirms the entry only in fullscreen mode. If the task moves to PiP or reports
+a mode that Desktop cannot manage, MagicDesk relinquishes the request without
+resizing or focusing it. Each entry holds its own workspace capture: overlapping
+entries retain the newest selected stack until all captures finish. A failed
+newest entry uses the current visible stack instead. Completion from a closed
+workspace cannot release a new workspace's capture.
 Launch presentation treats that request as compatible with a window:
 `DesktopLaunchPolicy.prefersWindowed` opens an immersive application windowed on
 a Desktop display, so a text editor or image viewer is not forced onto a
@@ -296,8 +311,8 @@ clears the preference without changing application order or plane priority.
 The desktop chrome task releases panel focus the same way.
 
 The same topology is used on phone, simulated, wired, and wireless targets.
-`PhoneHomeActivity` remains primary HOME in Android's default task area;
-ordinary freeform tasks share the standard root workspace, while fullscreen
+When HOME is borrowed, `PhoneHomeActivity` remains primary HOME in Android's default task area.
+With either host, ordinary freeform tasks share the standard root workspace, while fullscreen
 tasks use independent planes under that workspace. Display chrome uses one
 transparent STANDARD task in a root-level organizer area, a sibling of the
 standard task workspace. Both the area and its task use `MULTI_WINDOW` and
@@ -338,12 +353,14 @@ while it inherits fullscreen is insufficient.
 standard workspace. HOME-relative layer assignment uses Android's HOME layer
 zero. An independent STANDARD host instead uses its position among native
 workspace siblings, including empty separators and collapsed fullscreen areas.
-That base comes from one complete typed root snapshot at the explicit surface
-commit, not a background poll. Concealed planes remain below the workspace.
-Plane visibility and lifecycle retain the same owner in both cases.
-Chrome retains no organizer leash and requires no manual
-layer assignment. Area-capable WCT operations configure its mode, priority,
-and orientation policy once; task-only operations still target the host task.
+That base comes from one complete root-order query at the explicit surface
+commit. It reads task and area IDs, not application geometry or Activity state.
+Concealed planes remain below the workspace. Plane visibility and lifecycle
+retain the same owner in both cases.
+Chrome does not receive a manual layer assignment. Its owner retains the
+organizer surface for the optional trusted-input grant, not for raising chrome.
+Area-capable WCT operations configure its mode, priority and orientation
+policy once; task-only operations still target the host task.
 Launches, mode transitions, and workspace commands do not append a chrome
 commit. A failed plane
 surface commit is not reported as a successful window operation. This adds no
@@ -385,7 +402,7 @@ one opened during that transition. Releasing Alt while its snapshot is still
 loading commits after the load without showing the picker. Activation retains
 the same serialized command and input-focus confirmation as other entry points.
 The app process emits a typed `DesktopWorkspaceCommand`: `ACTIVATE`, `DEMOTE`,
-`PRESENT_DESKTOP`, `RESTORE_WORKSPACE`, or `RESTORE_SESSION`. `ACTIVATE` accepts
+`PRESENT_DESKTOP`, `PRESENT_WORKSPACE`, `RESTORE_WORKSPACE`, or `RESTORE_SESSION`. `ACTIVATE` accepts
 exactly one task; other operations carry an explicit back-to-front plan.
 `ShellDesktopWorkspaceCoordinator` serializes those
 commands for the configured display, completes the live fullscreen and mixed
@@ -401,7 +418,10 @@ Observed focus is owned by framework focus events and acknowledged workspace
 commands, not by asynchronous task snapshots. Shortcut selection uses that
 identity; a missing, hidden or ineligible target does not redirect the command
 to another application. Snapshot-based selection is used only while no focus
-identity is known. A `shortcut_target` event records the resolved command target.
+identity is known. Window commands target freeform tasks or, for actions that
+support it, fullscreen tasks. PiP and unknown modes do not qualify. Restore
+uses the same selection; an empty result does not initiate another task query.
+A `shortcut_target` event records the resolved command target.
 Observation-driven input repair carries the revision of the focus event that
 authorized it. Focus loss, replacement, chrome focus and explicit transfers
 invalidate that revision. Launch and workspace-command scopes drain in-flight
@@ -413,10 +433,12 @@ event waits without attempting input repair for the departing task.
 Outside explicit transfers, repair checks current framework focus before changing
 hierarchy. Snapshots cannot revive an invalidated repair. No timer delays a new
 transfer or grants a stale observation permission to change the foreground.
-The app-side order is built only from the shell-published desktop ownership
-snapshot, and the shell rejects a target outside that ownership before any raw
-focus fallback. This is significant on display 0, where phone tasks and the
-desktop workspace share one physical display.
+The app builds its order from shell-published desktop membership. The shell
+rechecks membership after draining in-flight focus repair: a departed target
+aborts selection, and a raw reorder may include only admitted peers. This
+matters on display 0, where phone and desktop tasks share a display. Raw task
+records and tokens can be shared while building one transaction, not across
+a wait, plane acquisition or submission.
 
 Once a task has entered fullscreen, activation raises that task and its
 existing ordering plane in one atomic WCT and does not change any task's mode,
@@ -473,6 +495,9 @@ generations before commit, requests one framework task sample, and waits for
 both generations to advance. It then reads InputDispatcher once. A missing
 input target receives the ownership-appropriate one-shot repair and one more
 event-driven commit confirmation only while that display still owns input.
+A focused system dialog is not a missing input target: it neither confirms
+application focus nor triggers a repair. Hidden and mirrored input-window rows
+cannot establish task focus; truncated dispatcher output is unavailable.
 If the user has moved to another display, or the active input display is
 unknown, reconciliation must not turn the missing desktop window into a
 focus-stealing reorder or host relayout. `WindowInfosListener` is the primary commit
@@ -499,7 +524,10 @@ desktop hosts share this rule, including independent applications and chrome.
 While a workspace focus command awaits its input acknowledgement, its existing
 pending target owns host focusability. Intermediate snapshots and relayout
 callbacks must not restore the preceding target; observed focus resumes after
-the command completes or fails.
+the command completes or fails. A sample reporting only a concealed task or
+structural anchor as focused is not a new input selection. Keep the committed
+host eligibility until a selectable task is observed; interactive chrome still
+owns its own input.
 
 An unsuccessful explicit input-focus commit retains one bounded diagnostic
 snapshot: target/display, InputDispatcher focus identities and the top task
@@ -510,7 +538,11 @@ It neither extends the timeout nor treats a visible surface as successful focus.
 ## Native Caption Maximize
 
 WMShell's native maximize/restore toggle compares task bounds with its own
-display stable bounds. MagicDesk's taskbar-aware bounds correction does not
+display stable bounds. On the phone, HOME positions panels using window insets;
+WMShell can instead measure the status bar from the display's framework
+dimension and cutout. The viewport keeps these two top edges distinct: only
+native caption recognition uses the latter. A dedicated desktop retains its
+full output for native caption geometry. MagicDesk's taskbar-aware bounds correction does not
 update that native notion of maximization. On RM11 Android 16 HDMI, a native
 double-click expands a 1920x1016 freeform task to 1920x1080, then our correction
 returns it to 1920x1016. The next double-click maximizes again instead of
@@ -693,12 +725,14 @@ crop in place.
 A cold fullscreen launch has no existing surface to migrate. MagicDesk reserves
 an anchored plane before starting the Activity and passes that plane through
 `ActivityOptions.setLaunchTaskDisplayArea` together with fullscreen mode and
-`ACTIVITY_TYPE_STANDARD`. The first task callback therefore exposes the final
-parent, type, and mode; there is no intermediate freeform root and no
-post-launch reparent. Intent and shortcut launches share this path. If the
-observed topology violates that launch contract, rollback can remove only a
-task confirmed by the task-created callback and absent from the global
-pre-launch task snapshot; an existing or moved task is preserved.
+`ACTIVITY_TYPE_STANDARD`; there is no planned intermediate freeform root or
+post-launch reparent. For windowed and fullscreen launches, a task callback is
+an ID hint, not proof of a profile or display. Before claiming or placing the
+task, MagicDesk confirms its profile, Activity identity, type and display from
+framework task state. An ambiguous match is not claimed. Rollback may remove
+only a confirmed task that was absent from the global pre-launch snapshot, had
+a creation callback and still matches the target. An existing or moved task is
+preserved.
 
 The desktop session owns viewport orientation. Every fullscreen plane ignores
 child orientation requests, allowing Android to rotate or letterbox application
@@ -723,7 +757,9 @@ existing WCT, transition type, ordering, and surface-producing behavior.
 
 Owned desktop display teardown passes one bounded quiescence gate. It waits for
 WindowManager transition performance sessions on that display and requires a
-stable idle interval before removing the display. Compatibility reports flag
+stable idle interval before removing the display. Only a complete list matching
+the framework's declared session count is evidence; missing, truncated or
+malformed data cannot establish that a display is idle. Compatibility reports flag
 sessions that refer to missing display IDs. The self-test records pre-existing
 stale sessions as a warning and uses their counts as a baseline; cleanup fails
 if the test creates any additional stale session, including a duplicate with
@@ -892,7 +928,10 @@ callback-only. A newly created anchor launches behind the current foreground
 task, so its structural `OPEN` cannot race the application's fullscreen entry
 or steal focus. Session teardown removes all owned planes and anchors; if
 display removal has already migrated an anchor to display 0, ownership is
-verified by both saved task ID and component before that task is removed. A
+verified by both saved task ID and component before that task is removed.
+After confirmed plane deletion, teardown checks Recents (including excluded
+tasks) for owned anchors absent from the running hierarchy. It never removes
+a Recents-only anchor on the assumption that its plane has closed. A
 phone task follows the same standard-workspace restore. An explicit fullscreen
 close hands focus to a surviving fullscreen sibling before removing the old
 task; an ordinary freeform close follows Android's task lifecycle. Its restore

@@ -9,7 +9,7 @@ public final class TaskGeometrySubmissionTest {
                 place(10);
                 check(nativeCalls == 1 && transitionCalls == 0 && transactions == 0,
                         "native resize acquired a WCT");
-                check(events.equals(List.of("read:10", "plan:10", "native:10")),
+                check(events.equals(List.of("read:10", "native:10")),
                         "native path gained waits: " + events);
                 """);
     }
@@ -79,7 +79,7 @@ public final class TaskGeometrySubmissionTest {
                 events.clear(); transactions = 0; transitionCalls = 0; barriers = 0;
                 placeFramed(10);
                 check(nativeCalls == 1 && transitionCalls == 0 && transactions == 0
-                        && events.equals(List.of("read:10", "plan:10", "native:10")),
+                        && events.equals(List.of("read:10", "native:10")),
                         "an unframed window lost Android's own resize: " + events);
                 """);
     }
@@ -216,7 +216,11 @@ public final class TaskGeometrySubmissionTest {
                 static class HiddenTaskApi {
                     static Object getService() { return service; }
                     static Object requireTaskToken(Object s, int display, int id) {
-                        return requireTask(s, display, id);
+                        return getTaskToken(requireTask(s, display, id));
+                    }
+                    record DisplayTasks(Object s, int display) {
+                        Object require(int id) { return requireTask(s, display, id); }
+                        Object token(int id) { return require(id); }
                     }
                     static Object requireWindowRootToken(Object s, int display, int id) {
                         final Object task = requireTask(s, display, id);
@@ -230,8 +234,8 @@ public final class TaskGeometrySubmissionTest {
                     }
                     static int getTaskWindowingMode(Object task) { return task.equals(nonFreeform) ? 1 : 5; }
                     static Object getTaskToken(Object task) { return task; }
-                    static void resizeTaskBounds(Object s, int display, int id, Rect bounds) {
-                        check(s == service && display == 7 && bounds.bottom == 678, "native target changed");
+                    static void resizeTaskBounds(Object s, Object id, Rect bounds) {
+                        check(s == service && bounds.bottom == 678, "native target changed");
                         nativeCalls++; events.add("native:" + id);
                     }
                 }
@@ -324,7 +328,7 @@ public final class TaskGeometrySubmissionTest {
                 static void placeFramed(int... ids) throws Exception {
                     resizeBounds(service, 7, ids, boundsOf(ids), FRAMES);
                 }
-                """ + RuntimeSourceFixture.methods("TaskWindowingCommand", "validateGeometry", "resizeBounds", "submitGeometry", "minimize")
+                """ + RuntimeSourceFixture.methods("TaskWindowingCommand", "validateGeometry", "resizeBounds", "requireFreeform", "submitGeometry", "minimize")
                 + RuntimeSourceFixture.nestedClass("TaskWindowingCommand", "FramedWindows")
                 + RuntimeSourceFixture.methods("ShellPreparedTaskTransition", "restorePreparedTask")
                 + "public static void verify() throws Exception { " + scenario + " }");

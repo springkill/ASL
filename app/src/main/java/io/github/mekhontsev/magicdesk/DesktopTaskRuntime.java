@@ -100,22 +100,16 @@ interface DesktopTaskRuntime {
             TaskRepository.TaskEntry task,
             TaskRepository.ActionCallback callback);
 
-    boolean forceStopApplication(
-            AppIdentity application,
-            TaskRepository.ActionCallback callback);
-
     List<TaskRepository.TaskEntry> getVisibleFreeformTasks(int displayId);
 
     List<TaskRepository.TaskEntry> getLastVisibleFreeformTasks(int displayId);
 
     Boolean hasVisibleAppTaskSnapshot(int displayId);
 
-    void beginFullscreenTransition(
+    DesktopDisplayTaskState.Capture beginFullscreenTransition(
             int displayId,
             List<TaskRepository.TaskEntry> visibleTasks,
             int excludedTaskId);
-
-    void finishFullscreenTransition(int displayId, boolean success);
 
     void forgetVisibleFreeformTasks(int displayId);
 
@@ -176,11 +170,9 @@ interface DesktopTaskRuntime {
 
     boolean protectExplicitFullscreenTask(int displayId, int taskId);
 
-    void expectTouchpadDisplacement();
+    java.io.Closeable preservePhoneTouchpad();
 
-    void finishTouchpadPreservation();
-
-    void setPhoneTouchpadRequested(boolean requested);
+    void syncPhoneTouchpadRequest(int displayId);
 
     void configureDesktopActivityInput(int displayId, IBinder activityToken);
 
@@ -196,11 +188,13 @@ interface DesktopTaskRuntime {
     /** Reports whether the phone Desktop's tray is shown, so SystemUI's copy can step aside. */
     void setPhoneTrayVisible(int displayId, boolean visible);
 
-    void disableExternalTaskMigrationProtection();
+    boolean disableExternalTaskMigrationProtection();
 
     boolean dismissTransientActivity();
 
     boolean sendSystemBack();
+
+    void backToTask(int displayId, int taskId, TaskRepository.ActionCallback callback);
 
     boolean startSelfTestTaskStackGuard(
             int displayId, int hostTaskId, String stage);

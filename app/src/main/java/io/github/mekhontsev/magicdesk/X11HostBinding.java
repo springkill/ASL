@@ -1,12 +1,11 @@
 package io.github.mekhontsev.magicdesk;
 
-import android.app.Activity;
 import io.github.mekhontsev.magicdesk.x11.X11Session;
 import io.github.mekhontsev.magicdesk.x11.X11WindowManagement;
 
 /** One Android host's borrowed resources. Session, density, clipboard and fullscreen keep their own policies. */
 final class X11HostBinding implements X11Sessions.Listener {
-    private final Activity activity;
+    private final HostedViewerActivity activity;
     private final HostedSurfaceView surface;
     private final X11Sessions.Session session;
     private final boolean application;
@@ -22,9 +21,8 @@ final class X11HostBinding implements X11Sessions.Listener {
     private X11WindowManagement.Request fullscreenRequest;
     private long window;
     private boolean closed;
-    private final Runnable stopDisplayModes;
 
-    X11HostBinding(Activity activity, HostedSurfaceView surface, X11Sessions.Session session,
+    X11HostBinding(HostedViewerActivity activity, HostedSurfaceView surface, X11Sessions.Session session,
             long window, boolean application, Runnable changed) {
         this.activity = activity;
         this.surface = surface;
@@ -33,21 +31,22 @@ final class X11HostBinding implements X11Sessions.Listener {
         this.application = application;
         this.changed = changed;
         session.listen(this);
-        session.host(activity.getTaskId(), window, activity.hasWindowFocus());
-        // A whole desktop presents continuously; run it at the panel's fastest mode.
-        if (!application) HostedRefreshRate.preferFastest(activity);
-        stopDisplayModes = HostedRefreshRate.observe(activity, this::updateDensity);
-        updateDensity();
+        try {
+            session.presentation.updateClient(activity, window, activity.hasWindowFocus());
+            updateDensity();
+        } catch (RuntimeException | Error failure) {
+            ResourceCleanup.rollback(failure, () -> close(false));
+            throw failure;
+        }
     }
 
     void refresh(long window, boolean present) {
         if (closed) return;
         if (this.window != window) {
-            releaseWindowControl();
-            releaseOutput();
+            ResourceCleanup.run(this::releaseWindowControl, this::releaseOutput);
         }
         this.window = window;
-        session.host(activity.getTaskId(), window, activity.hasWindowFocus());
+        session.presentation.updateClient(activity, window, activity.hasWindowFocus());
         if (present && output == null) {
             try {
                 output = session.openOutput(window);
@@ -69,21 +68,22 @@ final class X11HostBinding implements X11Sessions.Listener {
                         updateExchangeFocus();
                     }
                     @Override public void unmounted() {
-                        if (dependentExchange != null) dependentExchange.close();
+                        var previous = dependentExchange;
                         dependentExchange = null;
+                        if (previous != null) previous.close();
                     }
                     @Override public void released() { dependentOutput = null; }
                     @Override public void focus(boolean focused, boolean dependent) {
                         if (output == null) return;
                         if (focused) output.focus();
                         else if (dependentOutput != null) output.blurFamily();
-                        session.host(activity.getTaskId(), X11HostBinding.this.window, focused);
+                        session.presentation.updateClient(activity, X11HostBinding.this.window, focused);
                         updateExchangeFocus();
                     }
                 });
                 surface.requestFocus();
-            } catch (RuntimeException error) {
-                releaseOutput();
+            } catch (RuntimeException | Error error) {
+                ResourceCleanup.rollback(error, this::releaseOutput);
                 throw error;
             }
         } else if (!present && output != null) releaseOutput();
@@ -127,26 +127,31 @@ final class X11HostBinding implements X11Sessions.Listener {
     void rejectImmersive() { if (!closed && fullscreen != null) fullscreen.reject(); }
 
     private void releaseWindowControl() {
-        if (taskRequests != null) taskRequests.close();
+        if (taskRequests == null && commands == null && fullscreen == null) {
+            session.releaseWindowControl(this);
+            return;
+        }
+        var requests = taskRequests;
+        var windowCommands = commands;
+        var immersive = fullscreen;
         taskRequests = null;
-        if (commands != null) commands.close();
         commands = null;
-        if (fullscreen != null) fullscreen.close();
         fullscreen = null;
         fullscreenRequest = null;
-        session.releaseWindowControl(this);
+        ResourceCleanup.run(() -> { if (requests != null) requests.close(); },
+                () -> { if (windowCommands != null) windowCommands.close(); },
+                () -> { if (immersive != null) immersive.close(); }, () -> session.releaseWindowControl(this));
     }
 
     void updateDensity() {
-        if (closed || HostedStartupWindow.temporary(activity)) return;
-        session.hostDensity(this, HostedUiScale.resolve(activity), activity.hasWindowFocus());
-        if (activity.hasWindowFocus()) session.hostRefreshRate(HostedRefreshRate.current(activity));
+        if (!closed && !HostedStartupWindow.temporary(activity)) session.hostDensity(this,
+                HostedUiScale.resolve(activity), activity.getDisplay().getDisplayId(), activity.hasWindowFocus());
     }
 
     void focusChanged(boolean focused) {
         if (closed) return;
         updateDensity();
-        if (family != null) family.focusChanged(); else session.host(activity.getTaskId(), window, focused);
+        if (family != null) family.focusChanged(); else session.presentation.updateClient(activity, window, focused);
         if (commands != null) commands.focusChanged();
         if (taskRequests != null) taskRequests.observe();
     }
@@ -167,19 +172,20 @@ final class X11HostBinding implements X11Sessions.Listener {
     void visible(boolean visible) { if (taskRequests != null) taskRequests.visible(visible); }
 
     private void releaseExchange() {
-        if (exchange != null) exchange.close();
+        var previous = exchange;
         exchange = null;
+        if (previous != null) previous.close();
     }
 
     private void releaseOutput() {
-        if (family != null) family.close();
+        var previousFamily = family;
+        var previousOutput = output;
         family = null;
-        dependentOutput = null;
-        releaseExchange();
-        surface.release();
-        // Also covers a bind that failed before the SurfaceView could take ownership.
-        if (output != null) output.close();
         output = null;
+        dependentOutput = null;
+        // Also covers a bind that failed before the SurfaceView could take ownership.
+        ResourceCleanup.run(() -> { if (previousFamily != null) previousFamily.close(); }, this::releaseExchange,
+                surface::release, () -> { if (previousOutput != null) previousOutput.close(); });
     }
 
     @Override public void onChanged() { if (!closed) changed.run(); }
@@ -200,7 +206,7 @@ final class X11HostBinding implements X11Sessions.Listener {
     }
 
     boolean requestClose(boolean force) {
-        if (closed) return false;
+        if (closed || !session.presentation.ownsHost(activity)) return false;
         if (window != 0 && session.windows().stream().anyMatch(item -> item.id() == window)) {
             session.closeWindow(window, force);
             return true;
@@ -217,15 +223,19 @@ final class X11HostBinding implements X11Sessions.Listener {
         if (finishing) {
             try { clientCloseRequested = requestClose(false); }
             catch (IllegalStateException ignored) { /* Disconnected session has no live close channel. */ }
+            catch (RuntimeException | Error failure) {
+                ResourceCleanup.rollback(failure, () -> retire(false));
+                throw failure;
+            }
         }
+        retire(clientCloseRequested);
+    }
+
+    private void retire(boolean clientCloseRequested) {
+        if (closed) return;
         closed = true;
-        releaseWindowControl();
-        releaseExchange();
-        session.unlisten(this);
-        stopDisplayModes.run();
-        session.releaseDensity(this);
-        session.releaseHost(activity.getTaskId());
-        releaseOutput();
-        session.presentation.hostRemoved(activity, window, clientCloseRequested);
+        ResourceCleanup.run(this::releaseWindowControl, this::releaseExchange, () -> session.unlisten(this),
+                () -> session.releaseDensity(this), this::releaseOutput,
+                () -> session.presentation.hostRemoved(activity, window, clientCloseRequested));
     }
 }

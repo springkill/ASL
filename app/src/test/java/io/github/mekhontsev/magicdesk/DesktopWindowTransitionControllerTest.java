@@ -50,7 +50,7 @@ public final class DesktopWindowTransitionControllerTest {
         final String load = RuntimeSourceFixture.methods("DesktopWindowTransitionController",
                 "maximizeCaptionFullscreen");
         assertTrue(load.contains("DesktopOperations.isSessionTransitionInProgress()"));
-        assertTrue(load.contains("mRuntimeState.selectDesktopTaskSnapshot(snapshot)"));
+        assertTrue(load.contains("MagicDeskRuntime.selectDesktopTaskSnapshot(displayId, snapshot)"));
         final String geometry = RuntimeSourceFixture.methods("DesktopWindowTransitionController",
                 "observeFreeformGeometry");
         assertTrue(geometry.indexOf("observeFreeformBounds(task.bounds)")
@@ -60,6 +60,62 @@ public final class DesktopWindowTransitionControllerTest {
                 < shell.indexOf("mFullscreenTaskArea.onWindowingModeChanged("));
         assertTrue(RuntimeSourceFixture.methods("DesktopTaskController", "onWindowingModeChanged")
                 .contains("systemFullscreenEntry);"));
+    }
+
+    @Test
+    public void appEntryOvertakenByPipDoesNotOwnFullscreenOrRestorePip() {
+        final var states = new DesktopTaskRuntimeRegistry();
+        final var state = states.state(42);
+        state.updateImmersiveObservation(true, true);
+        state.setAppRequestedFullscreen(true);
+        state.beginFullscreenTransition();
+        final var controller = controller(states);
+        final var pip = observed("2");
+        controller.reconcileImmersiveRequests(java.util.List.of(pip), java.util.List.of(), false);
+        assertFalse(state.isFullscreenTransition());
+        assertFalse(state.isAppRequestedFullscreen());
+        state.updateImmersiveObservation(false, true);
+        controller.reconcileImmersiveRequests(java.util.List.of(pip), java.util.List.of(), false);
+    }
+
+    @Test
+    public void onlyFullscreenObservationConfirmsEntryAndLateSnapCannotOwnReplacement() {
+        final var states = new DesktopTaskRuntimeRegistry();
+        final var state = states.state(42);
+        final var controller = controller(states);
+        state.updateImmersiveObservation(true, true);
+        state.setAppRequestedFullscreen(true);
+        state.beginFullscreenTransition();
+        controller.reconcileImmersiveRequests(java.util.List.of(observed("freeform")), java.util.List.of(), false);
+        assertTrue(state.isFullscreenEntryTransition());
+        controller.reconcileImmersiveRequests(java.util.List.of(observed("fullscreen")), java.util.List.of(), false);
+        assertFalse(state.isFullscreenTransition());
+        assertTrue(state.isAppRequestedFullscreen());
+        final var snap = state.beginFullscreenRestoreTransition();
+        state.setPendingSnapBounds(new Rect());
+        controller.reconcileImmersiveRequests(java.util.List.of(observed("2")), java.util.List.of(), false);
+        org.junit.Assert.assertNull(state.pendingSnapBounds());
+        state.beginFullscreenTransition();
+        assertFalse(snap.finish(true));
+        assertTrue(state.isFullscreenEntryTransition());
+    }
+
+    private static TaskRepository.TaskEntry observed(String mode) {
+        return new TaskRepository.TaskEntry(42, 42, 7, "example.video",
+                "example.video/.Main", "example.video/.Main", mode, new Rect(), false, true, true);
+    }
+
+    private static DesktopWindowTransitionController controller(DesktopTaskRuntimeRegistry states) {
+        final var runtime = new DesktopWindowTransitionController.RuntimeState() {
+            public int displayId() { return 7; }
+            public boolean isRunning() { return true; }
+            public void focusTask(int id) { throw new AssertionError("unexpected focus"); }
+            public void demoteTask(int id) { throw new AssertionError("unexpected demotion"); }
+            public void scheduleRefresh() {}
+            public Boolean hostsWindowControls() { return null; }
+        };
+        return new DesktopWindowTransitionController(null, null, null,
+                new DesktopDisplayTaskState(() -> {}), states, runtime, null);
     }
 
     @Test
@@ -332,9 +388,12 @@ public final class DesktopWindowTransitionControllerTest {
 
     @Test
     public void captionEntriesFollowTheSnapshotBeforeTheChrome() throws Exception {
+        // The chrome follows the snapshot through the workspace publication owner.
         assertBefore(RuntimeSourceFixture.methods("DesktopTaskController", "applySnapshot"),
                 "mWindowTransitions.observeCaptionFullscreenEntries(workspace.tasks)",
-                "DesktopRuntimeBridge.syncTaskbarWithSnapshot(mDisplayId, snapshot)");
+                "publishWorkspaceTasks(snapshot, workspace)");
+        assertTrue(RuntimeSourceFixture.methods("DesktopTaskController", "publishWorkspaceTasks")
+                .contains("DesktopRuntimeBridge.syncTaskbarWithSnapshot(mDisplayId, display, workspace)"));
         final String sync = RuntimeSourceFixture.methods("DesktopTaskSnapshotController", "sync");
         assertTrue(sync.contains("MagicDeskRuntime.windowingTasks("));
         // Every path on which Desktop does not window the entry ends it.

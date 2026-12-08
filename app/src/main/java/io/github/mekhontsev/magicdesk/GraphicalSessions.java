@@ -146,13 +146,13 @@ final class GraphicalSessions {
     static void listen(Runnable listener) { LISTENERS.addIfAbsent(listener); }
     static void unlisten(Runnable listener) { LISTENERS.remove(listener); }
     static void changed(String sessionId, String operation) {
-        for (var listener : LISTENERS) listener.run();
         try {
             DesktopAutomationEventJournal.record("graphics", operation, true, "", new org.json.JSONObject().put("sessionId", sessionId));
         } catch (org.json.JSONException error) { throw new IllegalStateException(error); }
+        finally { ResourceCleanup.all(LISTENERS, Runnable::run, null); }
     }
-    static void closeAll() { X11Sessions.closeAll(); WaylandSessions.closeAll(); }
-    static void prepareForExit() { X11Sessions.prepareForExit(); WaylandSessions.prepareForExit(); }
+    static void closeAll() { ResourceCleanup.run(X11Sessions::closeAll, WaylandSessions::closeAll); }
+    static void prepareForExit() { ResourceCleanup.run(X11Sessions::prepareForExit, WaylandSessions::prepareForExit); }
 
     private static final class X11 implements Session {
         final X11Sessions.Session session;
@@ -183,7 +183,8 @@ final class GraphicalSessions {
         public boolean application() { return session.application; }
         public boolean canIntegrateShell() { return !session.application; }
         public AutoCloseable bindShell(DesktopShellActivity host, java.util.function.Consumer<String> ended) {
-            var binding = session.bindShell(host.panels().shellScope(), host.getResources().getDisplayMetrics().densityDpi, ended);
+            var binding = session.bindShell(host.panels().shellScope(), host.getCurrentDisplayId(),
+                    host.getResources().getDisplayMetrics().densityDpi, ended);
             binding.origin(id());
             try {
                 binding.host(host.shellSurfaceHost(surface -> new X11SurfaceOutput(binding.openOutput(surface.id()))),

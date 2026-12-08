@@ -17,6 +17,21 @@ static bool has_extension(VkExtensionProperties *properties, uint32_t count, con
     for (unsigned i = 0; i < count; ++i) if (!strcmp(properties[i].extensionName, name)) return true;
     return false;
 }
+bool mdg_vk_graphics_family(PFN_vkGetPhysicalDeviceQueueFamilyProperties get, VkPhysicalDevice device, uint32_t *family) {
+    uint32_t capacity = 0;
+    get(device, &capacity, NULL);
+    if (!capacity) return false;
+    VkQueueFamilyProperties *queues = calloc(capacity, sizeof(*queues));
+    if (!queues) return false;
+    uint32_t count = capacity, i = 0;
+    get(device, &count, queues);
+    if (count > capacity) count = 0;
+    while (i < count && !(queues[i].queueCount && (queues[i].queueFlags & VK_QUEUE_GRAPHICS_BIT))) ++i;
+    free(queues);
+    if (i == count) return false;
+    *family = i;
+    return true;
+}
 static uint32_t memory_type(Gpu *gpu, uint32_t mask, VkMemoryPropertyFlags flags) {
     for (unsigned i = 0; i < gpu->memory.memoryTypeCount; ++i)
         if ((mask & (1u << i)) && (gpu->memory.memoryTypes[i].propertyFlags & flags) == flags) return i;
@@ -139,12 +154,14 @@ bool mdg_vk_create(MdgDevice *device) {
         GetPhysicalDeviceProperties(physical[i], &properties);
         if (properties.apiVersion < VK_API_VERSION_1_1) continue;
         uint32_t extensions_count = 0;
-        if (EnumerateDeviceExtensionProperties(physical[i], NULL, &extensions_count, NULL)) continue;
+        if (EnumerateDeviceExtensionProperties(physical[i], NULL, &extensions_count, NULL) || !extensions_count) continue;
         VkExtensionProperties *extensions = calloc(extensions_count, sizeof(*extensions));
         if (!extensions) continue;
-        bool supported = EnumerateDeviceExtensionProperties(physical[i], NULL, &extensions_count, extensions) == VK_SUCCESS;
-        for (unsigned e = 0; e < sizeof(required) / sizeof(*required); ++e)
-            supported &= has_extension(extensions, extensions_count, required[e]);
+        uint32_t allocated = extensions_count;
+        VkResult filled = EnumerateDeviceExtensionProperties(physical[i], NULL, &extensions_count, extensions);
+        bool supported = (filled == VK_SUCCESS || filled == VK_INCOMPLETE) && extensions_count <= allocated;
+        for (unsigned e = 0; supported && e < sizeof(required) / sizeof(*required); ++e)
+            supported = has_extension(extensions, extensions_count, required[e]);
         bool dmabuf = supported && has_extension(extensions, extensions_count, VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME) &&
             has_extension(extensions, extensions_count, VK_EXT_EXTERNAL_MEMORY_DMA_BUF_EXTENSION_NAME);
         free(extensions);
@@ -163,11 +180,8 @@ bool mdg_vk_create(MdgDevice *device) {
         GetPhysicalDeviceExternalSemaphoreProperties(physical[i], &sync, &support);
         if ((support.externalSemaphoreFeatures & (VK_EXTERNAL_SEMAPHORE_FEATURE_IMPORTABLE_BIT | VK_EXTERNAL_SEMAPHORE_FEATURE_EXPORTABLE_BIT)) !=
             (VK_EXTERNAL_SEMAPHORE_FEATURE_IMPORTABLE_BIT | VK_EXTERNAL_SEMAPHORE_FEATURE_EXPORTABLE_BIT)) continue;
-        VkQueueFamilyProperties queues[32]; uint32_t queues_count = 32;
-        GetPhysicalDeviceQueueFamilyProperties(physical[i], &queues_count, queues);
-        unsigned family = 0;
-        while (family < queues_count && !(queues[family].queueFlags & VK_QUEUE_GRAPHICS_BIT)) ++family;
-        if (family == queues_count) continue;
+        uint32_t family;
+        if (!mdg_vk_graphics_family(GetPhysicalDeviceQueueFamilyProperties, physical[i], &family)) continue;
         float priority = 1;
         VkDeviceQueueCreateInfo queue = {.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,
             .queueFamilyIndex = family, .queueCount = 1, .pQueuePriorities = &priority};
@@ -438,12 +452,7 @@ bool mdg_vk_submit(MdgPass *pass) {
     gpu->CmdSetViewport(native->command, 0, 1, &viewport);
     for (unsigned i = 0; i < pass->count; ++i) {
         const MdgCommand *command = &pass->commands[i]; const MdgDraw *draw = &command->draw;
-        int left = draw->clip.x > 0 ? draw->clip.x : 0, top = draw->clip.y > 0 ? draw->clip.y : 0;
-        int64_t right = (int64_t)draw->clip.x + draw->clip.width, bottom = (int64_t)draw->clip.y + draw->clip.height;
-        if (right > pass->target->width) right = pass->target->width;
-        if (bottom > pass->target->height) bottom = pass->target->height;
-        if (right <= left || bottom <= top) continue;
-        VkRect2D clip = {{left, top}, {(uint32_t)(right - left), (uint32_t)(bottom - top)}};
+        VkRect2D clip = {{draw->clip.x, draw->clip.y}, {(uint32_t)draw->clip.width, (uint32_t)draw->clip.height}};
         gpu->CmdSetScissor(native->command, 0, 1, &clip);
         gpu->CmdBindPipeline(native->command, VK_PIPELINE_BIND_POINT_GRAPHICS, gpu->pipelines[target->format_index][draw->blend]);
         float push[16] = {
@@ -475,9 +484,6 @@ bool mdg_vk_submit(MdgPass *pass) {
         VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, 0, false, true);
     if (gpu->EndCommandBuffer(native->command)) return false;
     images[image_count++] = pass->target;
-    /* Bridged images are refreshed by Turnip; their fence then orders this read. */
-    for (unsigned i = 0; i < image_count; ++i)
-        if (images[i]->bridge && !mdg_bridge_refresh(images[i])) return false;
     unsigned wait_count = 0;
     VkPipelineStageFlags stages[MDG_MAX_DRAWS + 1];
     for (unsigned i = 0; i < image_count; ++i) {
@@ -510,7 +516,6 @@ bool mdg_vk_submit(MdgPass *pass) {
     mdg_image_set_fence(pass->target, fd);
     if (!mdg_image_fence(pass->target, &pass->completion)) { gpu->lost = true; return false; }
     for (unsigned i = 0; i < image_count; ++i) {
-        if (images[i]->bridge) mdg_bridge_read(images[i], fd);
         if (images[i]->dmabuf_fd >= 0 && !mdg_dmabuf_release(images[i], fd)) {
             gpu->lost = true;
             return false;
@@ -537,6 +542,7 @@ void mdg_vk_pass_destroy(MdgPass *pass) {
         // Teardown runs on the graphics owner, never under a UI/session mutex.
         gpu->WaitForFences(gpu->device, 1, &native->fence, true, UINT64_MAX);
     }
+    if (native->command) gpu->FreeCommandBuffers(gpu->device, gpu->pool, 1, &native->command);
     upload_destroy(gpu, native);
     if (native->descriptors) gpu->DestroyDescriptorPool(gpu->device, native->descriptors, NULL);
     for (unsigned i = 0; i < native->waits; ++i) gpu->DestroySemaphore(gpu->device, native->wait[i], NULL);

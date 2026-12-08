@@ -7,6 +7,7 @@ import android.widget.Toast;
 import java.io.IOException;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /** UI actions use each resource owner's existing lifecycle, never package-wide substitutes. */
 final class TaskManagerActions {
@@ -21,20 +22,16 @@ final class TaskManagerActions {
     void open(TaskManagerApplications.Entry entry) {
         if (!entry.windows().isEmpty()) { chooseWindow(entry, WindowAction.OPEN); return; }
         try {
-            final var target = ToolLaunchTarget.resolve("auto", activity.getDisplay().getDisplayId(),
-                    DesktopRuntimeBridge.workspaceDisplayIds());
+            final var target = DesktopRuntimeBridge.resolveToolTarget("auto", activity.getDisplay().getDisplayId());
             if (entry.target() instanceof TaskManagerApplications.Terminal terminal) {
                 final var live = ConsoleTerminalRegistry.status(terminal.session().id);
                 if (live == null) throw new IOException("Terminal session has ended");
                 TerminalSessions.open(activity, CommandConsoleActivity.attachIntent(activity, live), target, null, this::result);
             } else if (entry.target() instanceof TaskManagerApplications.Tmux tmux) {
-                TmuxSessionProvider.list(activity, (snapshot, error) -> activity.runOnUiThread(() -> {
+                TmuxSessionProvider.resolve(activity, tmux.session(), (selected, error) -> activity.runOnUiThread(() -> {
                     if (activity.isDestroyed() || activity.isFinishing()) return;
-                    final var live = snapshot == null ? null : snapshot.find(tmux.session().id);
-                    if (error != null || live == null || live.createdSeconds != tmux.session().createdSeconds) {
-                        result(error != null ? error : new IOException("tmux session has ended")); return;
-                    }
-                    TerminalSessions.open(activity, TerminalSessions.tmuxIntent(activity, live, snapshot), target, null, this::result);
+                    if (error != null) { result(error); return; }
+                    TerminalSessions.open(activity, TerminalSessions.tmuxIntent(activity, selected), target, null, this::result);
                 }));
             } else if (entry.target() instanceof TaskManagerApplications.Graphics graphics) openGraphics(graphics.sessionId());
         } catch (IOException | RuntimeException error) { result(error); }
@@ -52,11 +49,7 @@ final class TaskManagerActions {
             add(menu, R.string.task_manager_logs, () -> BuiltInWindowLauncher.launch(activity,
                     AppLogViewerActivity.createIntent(activity, app.task().packageName, entry.title()),
                     AppLogViewerActivity.launchTarget(), this::result));
-            if (!activity.getPackageName().equals(app.task().packageName))
-                add(menu, R.string.task_manager_force_stop, () -> confirm(R.string.task_manager_force_stop,
-                        activity.getString(R.string.task_manager_force_stop_message, entry.title()),
-                        () -> MagicDeskRuntime.forceStopApplication(AppProfile.current(activity).application(app.task()),
-                                this::taskResult)));
+            addAppStop(menu, () -> AppProfile.current(activity).application(app.task()));
         } else if (entry.target() instanceof TaskManagerApplications.Terminal terminal
                 && !terminal.session().tmuxSessionId.isEmpty()) {
             add(menu, R.string.terminal_detach, () -> confirm(R.string.terminal_detach,
@@ -149,7 +142,7 @@ final class TaskManagerActions {
                 final var live = ApplicationTaskPlacement.requireLive(task);
                 if (ApplicationTaskPlacement.isManaged(live))
                     MagicDeskRuntime.focusDesktopTask(live.displayId, live.taskId, this::taskResult);
-                else ApplicationTaskPlacement.controlIndependent(live, null, false, this::taskResult);
+                else ApplicationTaskPlacement.showIndependent(live, null, this::taskResult);
             } catch (IOException | RuntimeException error) { result(error); }
         });
     }
@@ -164,7 +157,33 @@ final class TaskManagerActions {
             add(menu, R.string.task_manager_end_process, () -> signal(process, false));
             add(menu, R.string.task_manager_kill_process, () -> signal(process, true));
         }
+        addAppStop(menu, () -> TaskManagerApplications.processApplication(activity, process.uid));
         menu.show();
+    }
+
+    private void addAppStop(PopupMenu menu, Supplier<AppIdentity> owner) {
+        if (!ShellAccess.isReady()) return;
+        final AppIdentity app = owner.get();
+        if (app == null || activity.getPackageName().equals(app.packageName)) return;
+        add(menu, R.string.action_force_stop, () -> confirm(R.string.action_force_stop,
+                activity.getString(R.string.task_manager_force_stop_message, appStopSubject(app)), () -> {
+                    if (!app.equals(owner.get())) {
+                        result(new IOException(activity.getString(R.string.task_manager_app_changed)));
+                        return;
+                    }
+                    MagicDeskRuntime.forceStopApplication(app, this::taskResult);
+                }));
+    }
+
+    private String appStopSubject(AppIdentity app) {
+        final var packages = activity.getPackageManager();
+        try {
+            final String label = packages.getApplicationInfo(app.packageName, 0).loadLabel(packages).toString();
+            if (!label.isBlank() && !app.packageName.equals(label)) return label + " (" + app.packageName + ")";
+        } catch (android.content.pm.PackageManager.NameNotFoundException | SecurityException unavailable) {
+            // The package identity remains explicit even without a visible label.
+        }
+        return app.packageName;
     }
 
     private void signal(SystemProcessSnapshot process, boolean force) {

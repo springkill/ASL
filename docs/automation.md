@@ -37,6 +37,8 @@ and shared background opacity and blur, with optional
 per-panel overrides, Start composition, media and AGSL wallpaper resources, motion
 and opt-in device-signal bindings. Optional `workspaceKey` selects a stable workspace
 identity, not a display ID or live residency ID; omission selects global defaults.
+Use `workspace:phone` or `workspace:` followed by the workspace target's nonempty
+`output.profileKey`, as described in the [appearance reference](appearance.md#automation).
 Workspace documents are sparse patches over global defaults, with whole-array
 replacement. Resetting a workspace removes its override. Read results include
 the effective/committed documents, patches, known override keys and preview ID.
@@ -241,45 +243,27 @@ confinement boundary against an authorized shell.
 
 New MagicDesk Console and Termux Console shells provide `magicdesk` in `PATH`.
 It also works in child shell scripts and MagicDesk-launched background commands.
-The ordinary Console uses Android's shell; Termux is optional. The CLI needs
+The [User and Shell consoles](getting-started.md#user-and-shell-console-commands)
+use MagicDesk's bundled mksh; Termux is optional. The CLI needs
 neither Python nor an enabled MCP server or MCP token setup. Application commands
 use the inherited local channel, not a network MCP connection.
 
-### Local Downloads
+### HTTP Requests
 
-The Android CLI provides a local operation independent of the command channel,
-running app, Desktop and Shroot:
-
-```sh
-magicdesk download [--sha256 HASH] URL FILE
-```
-
-It streams HTTP(S) directly under the calling UID, verifies TLS certificates,
-follows bounded redirects without HTTPS downgrades, and optionally checks a
-64-digit SHA-256 digest. The destination's parent must exist. A private temporary
-file in that directory is atomically renamed over the destination only after
-complete receipt and verification; a failed transfer leaves the destination
-unchanged. Connect/read timeouts fail the transfer, with no automatic retry.
-Progress and errors use stderr; stdin and stdout remain untouched. Exit status
-is 0 after publication, 1 for a transfer/file error, and 2 for invalid arguments.
-Normal termination cleans up the temporary file; a forcibly killed process can
-leave a `.magicdesk-download-*.part` file, never a partial destination.
-
-For an interactive installer, save the script before invoking it:
+User and Shell consoles include `curl` for HTTP and HTTPS. It runs as the
+calling UID without an app command channel. It verifies HTTPS against Android's
+system CA directory; use `--cacert FILE` for a private CA. This build supports
+HTTP/1.1, including JSON requests, but not HTTP/2 or multipart form uploads.
+Run `curl -V` for its protocols and features. Termux and Linux guests keep their own tools.
 
 ```sh
-magicdesk download https://raw.githubusercontent.com/mekhontsev/magicdesk/main/scripts/install_linux.sh ~/install_linux.sh
-sh ~/install_linux.sh
+curl -I https://example.org/
+curl -fsS http://127.0.0.1:8080/health
 ```
 
-Run the script only after the download succeeds. The maintained
-[Linux installer](shroot.md#linux-installer) uses this stable URL; release
-tags also retain their exact scripts. The downloader itself never executes
-downloaded content. In shell consoles, `~` is
-`/data/local/tmp/magicdesk`; root uses its separate
-`/data/local/tmp/magicdesk/root`. Termux keeps its own home. This local
-subcommand belongs to the Android `app_process` entry point, not the delegated
-Linux command client or MCP catalog.
+The [Linux installer](shroot.md#linux-installer) verifies recipe archives
+before replacing their cached copies. A plain `curl -o FILE` does not provide
+that guarantee.
 
 ### Application Commands
 
@@ -299,8 +283,10 @@ Application command names and argument names match the shared catalog exactly. B
 options accept `--includeReport`, `--includeReport=true` or
 `--includeReport false`. Objects and arrays use JSON. `--args -` reads one JSON
 object from stdin; it cannot be mixed with named arguments. `COMMAND --schema`
-prints the command descriptor. `--dry-run` validates and prints a request without
-executing it. The Android Java entry point can inspect help/schema offline;
+prints the command descriptor. `--dry-run` checks the request against that
+schema, including nested fields and mutually exclusive targets, without executing
+it. It does not establish that a session exists or permission will be granted.
+The Android Java entry point can inspect help/schema offline;
 the small Linux client gets them from the running app's shared parser.
 
 Stdout contains the shared `success`, `message`, `data`, `error` JSON result;
@@ -639,8 +625,9 @@ Inspection never starts Desktop or adds another framework task observer.
 They wait on existing catalog, host and workspace events, not periodic queries.
 Window absence means destruction or the end of its exact owning session, not
 unmapping. Session absence also has its own condition. Omit `windowId` from `graphics_window_present` to await the first
-mapped client without guessing its identity. An optional positive `parentWindowId`
-restricts this presence wait to directly related catalog windows in the same
+mapped client without guessing its identity. Set `parentWindowId=0` to wait
+for a mapped window with no parent, even if a child maps first. A positive
+`parentWindowId` restricts this presence wait to directly related catalog windows in the same
 session, for example a file dialog whose ID is not yet known. It uses the shared
 published parent relationship, not toolkit widgets or recursive descendants;
 an optional `windowId` further restricts the match. It observes only the shared
@@ -862,8 +849,9 @@ keyboard addressing. Commands neither acquire focus nor redirect keys.
   peer and remains `ready=false`. Task IDs, display IDs,
   window bounds and density do not change.
 - `close_task(taskId)` closes the Viewer window through normal task controls.
-  For an X11 client host it instead requests `WM_DELETE_WINDOW` and leaves the
-  host present for save/cancel confirmation. Only observed `task_absent` means
+  For a hosted application it requests a client close (`WM_DELETE_WINDOW` for X11,
+  a close request on the Wayland toplevel). The client can ask to save or decline.
+  Only observed `task_absent` means
   that window has closed; acceptance is not a promise that a client will agree.
   Direct system-caption removal may replace an X11 host with a new Android task
   while its client remains alive. Track its `sessionId`/X window ID and inspect
@@ -879,11 +867,12 @@ keyboard addressing. Commands neither acquire focus nor redirect keys.
   An already absent task retains `close_task`'s task-not-found result; callers
   can treat observed absence as their completed close condition.
 - `force_stop_app` takes exactly one of `appIdentity` or `taskId`. An Android
-  identity remains package-wide. A task selects its hosted X11 client when
-  present, otherwise its Android package. X11 disconnect is equivalent to a
-  client kill, not a save request: all windows sharing the connection can vanish.
-  A whole-X11-desktop host selects the entire session. Other clients/sessions
-  are not stopped. This action retains the `input_tests` permission.
+  identity remains package-wide. A task with a hosted client targets that
+  X11 or Wayland client instead of stopping the Android host package. Forced
+  disconnect is not a save request: all windows sharing that connection can
+  vanish. A whole-X11-desktop host selects its entire session; closing a whole
+  Wayland desktop viewer detaches it without ending the session. This action
+  requires `input_tests` permission.
 - `control_display(displayId)` explicitly routes phone-attached physical mice
   and keyboards and enables the phone touchpad for an external display. Use
   `-1` to release input and restore prior routing. Completion confirms routing,
@@ -956,7 +945,9 @@ magicdesk list_displays
 magicdesk close_task --taskId 123
 ```
 
-Replace 123 with the returned Viewer's `taskId`. A launch observation timeout does
+Use `close_task` only for a registered Activity Viewer, replacing 123 with its
+reported `taskId`. A presentation window has no task to close; use **Stop
+showing** on the output instead. A launch observation timeout does
 not cancel it. Re-list presentations before retrying, particularly in mirror
 mode, where another launch intentionally creates another window.
 
@@ -1316,7 +1307,9 @@ These commands work without Desktop on Android 14+. Android UI access and inject
 input require a ready privileged service, not root or a new accessibility service.
 Inspection and waits select exactly one Android `displayId` (including 0),
 `taskId`, or connected Linux `sessionId`. Native Termux Linux automation does not
-require Shizuku. Gestures and key chords still require an explicit Android `displayId`.
+require Shizuku. Gestures and key chords address either an explicit Android
+`displayId` or an [offscreen graphical output](#graphics-without-an-android-screen)
+by `graphicsSessionId`. An AT-SPI `sessionId` is not an input destination.
 Prefer the existing semantic MagicDesk controls for Start, taskbar and menus.
 
 | Tool | Contract |
@@ -1330,7 +1323,7 @@ Prefer the existing semantic MagicDesk controls for Start, taskbar and menus.
 | `ui.release` | Release Android observation, or observation for the supplied Linux `sessionId`; cancel its pending UI waits. Does not stop applications. |
 | `ui.prepare` | Explicitly activate Linux accessibility status; requires `linux_accessibility`. |
 | `linux.launch` | Launch exact argv and optional environment in a connected Linux session; requires `shell`. |
-| `input.gesture` | Explicit-display touch tap, long press, swipe or drag through bounded point lists. |
+| `input.gesture` | Touch gesture on the selected Android display, or primary-pointer gesture on a selected offscreen output. |
 | `input.key_chord` | Press ordered Android key names, release them in reverse order, including on failure. |
 | `device.keep_awake` | Acquire or renew bounded display work. Phone mode needs no shell; owned virtual-display mode requires shell, not Desktop. |
 | `device.set_black_screen` | With `enabled=true`, bring Control Panel to the phone foreground and apply its black, minimum-brightness, touch-blocking keep-awake mode. Requires `control`, an awake unlocked phone and Android launch permission, not shell or Desktop. Success confirms window focus and applied policy. `enabled=false` only removes the mode, without foregrounding anything. A volume-button press and release exits and returns to the previously foreground app, unless entered from the panel or restored after an update. `get_state.runtime.blackScreenEnabled` reports current state. |
@@ -1496,8 +1489,10 @@ actions rather than assuming every toolkit names equivalent controls alike.
 Common actions are `click`, `focus`, `set_text` and `select_text` when advertised.
 Accessible properties are read individually with `Properties.Get`; observation
 does not require a toolkit's `GetAll` implementation, which is unsafe in some
-bridges. `accessibleId` comes from the optional `Accessible.GetAccessibleId`
-method. Unsupported IDs remain empty; connection errors are still reported.
+bridges. `accessibleId` reads the optional `AccessibleId` property. If the
+toolkit does not expose that property, MagicDesk tries the Qt-style
+`GetAccessibleId` method. Unsupported IDs remain empty; connection errors are
+still reported.
 
 Traversal is bounded to 4096 candidates, depth 40 and 256 returned nodes.
 `ui.inspect` has no total traversal deadline while applications keep answering.
@@ -1599,8 +1594,10 @@ usable in typed calls and released with `dbus.release(fd=...)`, not host paths.
 Frames are limited to 1 MiB, 16384 values, depth 32 and 64 retained FDs.
 
 `dbus.subscribe(rule=...)` retains a match rule and returns a subscription ID
-and sequence. `dbus.events(after=..., wait=true)` observes the shared connection
-event stream, tagged by bus; it is not filtered per subscription. Retention is
+and a cursor from before the rule was submitted. Pass that cursor to
+`dbus.events(after=..., wait=true)` to include signals delivered before the
+subscription reply. The stream belongs to the connection: events are tagged by
+bus and may also match other subscriptions. Retention is
 256 events/1 MiB and `overflow` requires resynchronization. Release each rule
 with `dbus.release(subscriptionId=...)`; at most 32 explicit rules are retained.
 Disconnect closes all descriptors, subscriptions and dependent console streams.
@@ -1623,23 +1620,36 @@ shell-writable; arbitrary private application files do not become accessible.
 SHA-256. `files.download_chunk` reads bounded ranges, detecting changed file
 identity, size or modification time. The client must verify the final digest
 and call `files.download_finish`; it can also finish an abandoned download.
-At most 16 active transfers exist. Finished receipts are pruned when needed;
-unfinished uploads require explicit abort. There is no periodic cleanup worker.
+The journal has 16 slots. When admitting a new transfer, it can prune finished
+receipts and reclaim transfers left idle for a day. Successful chunks and resume
+requests renew active transfers. Reclaiming an upload removes only its verified
+temporary file; reclaiming a download never deletes its source. Use explicit
+abort or finish for immediate cleanup. There is no periodic cleanup worker.
 Transfers currently address filesystem paths, not arbitrary content-provider URIs.
 
 `app.update(path, sha256, updateId)` replaces only MagicDesk with a same-signer
 APK of an equal or greater version code. It requires a closed desktop and no
 active self-test. It neither uninstalls the package nor clears application data.
-The `update` permission is separate from upload permissions. Android's
+With `path`, the source APK remains unchanged. Alternatively, pass `uploadId`
+instead of `path` after sending all bytes but before `files.upload_commit`.
+This requires both `update` and `files_write`. MagicDesk opens the verified
+upload, unlinks its temporary file, and stages the APK from that descriptor.
+The upload receipt becomes `consumed`; its proposed destination is never touched.
+An installer rejection does not republish the temporary file. Android's
 `PackageInstaller` owns the committed installation and reports its result to the
 independent privileged worker, which writes a durable receipt before starting the
 new automation runtime. `app.update_status(updateId)` returns that exact operation's
 state; a lost response during replacement is not evidence of installation
 failure and must not cause a new update request.
+An interruption before submission is reported as `failed`. After submission,
+an uncertain installer outcome is not retried. A partial power acknowledgement
+does not erase an already confirmed installation.
 The receipt's `powerRestore` is `not_requested`, `pending`, `restored`, or
 `failed`, with `powerRestoreError` on failure. Installation success and power
 restoration are separate outcomes; wait for restoration to leave `pending`
-before continuing an unattended workflow.
+before continuing an unattended workflow. `runtimeStartError` means the APK
+was installed but its automation runtime could not be restarted, independently
+of whether power restoration was requested.
 
 The host client uploads/downloads binary data directly, without filling the AI
 conversation with base64. Its `update` command closes desktop through production
@@ -1656,7 +1666,7 @@ For a network listener, add `--endpoint http://PRIVATE_IP:PORT/mcp` and
 `--allow-plaintext-network` only on the approved LAN/VPN. `--transfer-id` resumes
 uploads/downloads; `--update-id` resumes observation of an update. Expiring the
 client deadline leaves the operation's outcome pending, not cancelled.
-The uploaded source APK remains at the returned path; Android owns its separate
+The client uses an unpublished upload. Android owns its separate
 installer staging session. An installer requesting user intervention is reported
 as `user_action_required`, never silently bypassed or auto-approved.
 
@@ -1901,6 +1911,9 @@ These values are captured once after
 the selected poster commits; readiness does not require active animation.
 Theme resources, including shaders, use `source=custom`; the source field does
 not distinguish a theme resource from the shared Desktop media file.
+For the phone's Android wallpaper, `source=android` and `mediaKind=system`
+mean the transparent desktop frame committed. Android owns the wallpaper layer;
+there are no bitmap or fit fields, and this is not a readback of that layer.
 `wallpaper_playback` reports `playing`, `paused` or `fallback` with the display
 and media kind. Playback is per output and obeys scoped `motion.wallpaper`,
 visibility, display power and reduced-motion policy.
@@ -1921,6 +1934,11 @@ active/inactive, task present/absent/mode/focus/bounds, pointer readiness,
 application ready/crashed/not-responding state, blocking system-dialog
 visibility, MagicDesk UI visibility, taskbar, wallpaper, and self-test
 completion.
+
+`ui_visible` and `taskbar_visible` report `uiAvailable=false` and
+`visible=null` if the Desktop host cannot be observed. That does not satisfy
+a wait for a hidden element. The touchpad and Control Panel are phone UI;
+omit `displayId` or select the phone when waiting for them.
 
 `ui_element_state` waits for exact visibility and optional enabled, focused,
 or selected state by semantic id. `popup_state` waits for popup visibility and
