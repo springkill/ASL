@@ -32,7 +32,13 @@ final class SettingsView {
         void setDisableAdaptiveBrightness(boolean enabled);
 
         void setOpenTouchpadAutomatically(boolean enabled);
+        void setStartDesktopOnExternalDisplay(boolean enabled);
+        void addPhoneDesktopShortcut();
+        void addPhoneDesktopTile();
         void setKeyboardOnAppDisplay(boolean enabled);
+        void setPointerCrossesDisplays(boolean enabled);
+        void setRetainShortcutFilter(boolean enabled);
+        void configureDisplayArrangement();
 
         void setCompatibilityOption(DesktopCompatibilityPolicy.Option option, boolean enabled);
         void setProjectionDesktopOption(boolean enabled);
@@ -77,6 +83,12 @@ final class SettingsView {
 
         void openDeviceSetup();
 
+        void openControlPanel();
+
+        void openWirelessSettings();
+
+        void showKeyboardShortcuts();
+
         void openApplicationSettings();
 
         void openDiagnostics();
@@ -100,7 +112,12 @@ final class SettingsView {
     private TextView mHomeDestination;
     private Switch mDisableAdaptiveBrightness;
     private Switch mOpenTouchpadAutomatically;
+    private Switch mStartDesktopOnExternalDisplay;
+    private View mPhoneDesktopShortcut;
+    private View mPhoneDesktopTile;
     private Switch mKeyboardOnAppDisplay;
+    private Switch mPointerCrossesDisplays;
+    private Switch mRetainShortcutFilter;
     private final java.util.EnumMap<DesktopCompatibilityPolicy.Option, Switch> mCompatibility =
             new java.util.EnumMap<>(DesktopCompatibilityPolicy.Option.class);
     private Switch mOpenFilesWithSingleClick;
@@ -209,8 +226,26 @@ final class SettingsView {
         mKeyboardOnAppDisplay.setOnCheckedChangeListener((button, checked) -> {
             if (!mRendering) mActions.setKeyboardOnAppDisplay(checked);
         });
+        addAction(content, R.drawable.ic_display, R.string.display_arrangement_title,
+                mActions::configureDisplayArrangement);
+        mPointerCrossesDisplays = addSwitch(content, R.string.settings_pointer_crosses_displays);
+        mPointerCrossesDisplays.setOnCheckedChangeListener((button, checked) -> {
+            if (!mRendering) mActions.setPointerCrossesDisplays(checked);
+        });
+        mRetainShortcutFilter = addSwitch(content, R.string.settings_retain_shortcut_filter);
+        mRetainShortcutFilter.setOnCheckedChangeListener((button, checked) -> {
+            if (!mRendering) mActions.setRetainShortcutFilter(checked);
+        });
 
         addSection(content, R.string.settings_section_session);
+        mStartDesktopOnExternalDisplay = addSwitch(content, R.string.settings_start_desktop_on_external_display);
+        mStartDesktopOnExternalDisplay.setOnCheckedChangeListener((button, checked) -> {
+            if (!mRendering) mActions.setStartDesktopOnExternalDisplay(checked);
+        });
+        mPhoneDesktopShortcut = addAction(content, R.drawable.ic_display,
+                R.string.settings_add_phone_desktop_shortcut, mActions::addPhoneDesktopShortcut);
+        mPhoneDesktopTile = addAction(content, R.drawable.ic_display,
+                R.string.settings_add_phone_desktop_tile, mActions::addPhoneDesktopTile);
         mOpenTouchpadAutomatically = addSwitch(
                 content, R.string.settings_open_touchpad_automatically);
         mOpenTouchpadAutomatically.setOnCheckedChangeListener(
@@ -391,6 +426,18 @@ final class SettingsView {
                 R.string.action_device_setup,
                 mActions::openDeviceSetup);
         addAction(content,
+                R.drawable.ic_phone_screen_on,
+                R.string.action_open_control_panel,
+                mActions::openControlPanel);
+        addAction(content,
+                R.drawable.ic_network_wifi,
+                R.string.action_wireless_settings,
+                mActions::openWirelessSettings);
+        addAction(content,
+                R.drawable.ic_keyboard,
+                R.string.shortcuts_title,
+                mActions::showKeyboardShortcuts);
+        addAction(content,
                 R.drawable.ic_file_properties,
                 R.string.action_diagnostics,
                 mActions::openDiagnostics);
@@ -451,11 +498,13 @@ final class SettingsView {
         mDesktopSettingsStatus.setText(!RuntimeCapabilities.supportsDesktop(android.os.Build.VERSION.SDK_INT)
                 ? R.string.capability_android_15_required : !RuntimeLimits.active().desktopAllowed()
                 ? R.string.limit_desktop_disabled : R.string.capability_access_required);
-        for (final Switch control : new Switch[] {mTaskbarAutoHide,
+        for (final Switch control : new Switch[] {mTaskbarAutoHide, mStartDesktopOnExternalDisplay,
                 mOpenTouchpadAutomatically, mKeepDesktopAwake, mKeepScreenOn,
                 mPhoneFullscreenByDefault, mRequestHomeRole, mDisableAdaptiveBrightness}) {
             control.setEnabled(mDesktopSettingsAvailable);
         }
+        mPhoneDesktopShortcut.setEnabled(mDesktopSettingsAvailable);
+        mPhoneDesktopTile.setEnabled(mDesktopSettingsAvailable);
         mOpenFilesWithSingleClick.setEnabled(settings != null);
         final boolean launcherRegistered = LauncherHomeActivity.registered(mActivity);
         mHomeLauncher.setChecked(launcherRegistered);
@@ -481,7 +530,10 @@ final class SettingsView {
             mTaskbarAutoHide.setChecked(settings.taskbarAutoHide);
             mOpenFilesWithSingleClick.setChecked(settings.openFilesWithSingleClick);
             mKeyboardOnAppDisplay.setChecked(settings.keyboardOnAppDisplay);
+            mPointerCrossesDisplays.setChecked(settings.pointerCrossesDisplays);
+            mRetainShortcutFilter.setChecked(settings.retainShortcutFilter);
             mOpenTouchpadAutomatically.setChecked(settings.openTouchpadAutomatically);
+            mStartDesktopOnExternalDisplay.setChecked(settings.startDesktopOnExternalDisplay);
             final DesktopCompatibilityPolicy compatibility = settings.compatibilityPolicy(
                     PlatformDrivers.current().features());
             for (final DesktopCompatibilityPolicy.Option option : mCompatibility.keySet()) {
@@ -613,6 +665,7 @@ final class SettingsView {
             case PHONE_TASK_RECOVERY -> R.string.settings_compat_phone_recovery;
             case STALE_RECENTS_CLEANUP -> R.string.settings_compat_stale_recents;
             case RECENTS_TO_HOME -> R.string.settings_compat_recents_home;
+            case WINDOW_FRAMES -> R.string.settings_compat_window_frames;
         };
     }
 

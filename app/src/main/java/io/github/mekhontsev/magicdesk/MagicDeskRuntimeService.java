@@ -34,6 +34,7 @@ public final class MagicDeskRuntimeService extends Service
     private RuntimeDisplayInputCoordinator mDisplayInput;
     private RuntimeDesktopTaskCoordinator mDesktopTaskRuntime;
     private RuntimeDisplayCoordinator mDisplayCoordinator;
+    private ExternalDisplayDesktopAutoStart mDisplayAutoStart;
     private boolean mToolsRequested;
     private DesktopSessionWakeLock mSessionWakeLock;
     private DesktopAdaptiveBrightnessController mAdaptiveBrightness;
@@ -85,6 +86,8 @@ public final class MagicDeskRuntimeService extends Service
     @Override
     public void refreshDesktopTasks() {
         postIfAlive(() -> {
+            // A host registered, closed or vanished; the phone's may have.
+            PhoneDesktopMode.refreshTile(this);
             if (mDesktopSession == null) return;
             mDesktopSession.refreshOwnership();
             updateDesktopTasks();
@@ -94,6 +97,7 @@ public final class MagicDeskRuntimeService extends Service
     @Override
     public void desktopTransitionFinished() {
         postIfAlive(() -> {
+            PhoneDesktopMode.refreshTile(this);
             // Removing an independent display also finishes a transition, but
             // must neither require nor initialize the optional Desktop runtime.
             if (mDesktopSession == null) return;
@@ -359,6 +363,11 @@ public final class MagicDeskRuntimeService extends Service
     }
 
     @Override
+    public boolean toggleStart(final int displayId) {
+        return !mDestroyed && DesktopRuntimeBridge.toggleStart(displayId);
+    }
+
+    @Override
     public boolean toggleNotificationCenter(final int displayId) {
         return !mDestroyed
                 && DesktopRuntimeBridge.toggleNotificationCenter(displayId);
@@ -455,10 +464,13 @@ public final class MagicDeskRuntimeService extends Service
         mHandler = new Handler(Looper.getMainLooper());
         mSessionWakeLock = new DesktopSessionWakeLock(this);
         mMcpRuntime = new MagicDeskMcpRuntime(this);
+        mDisplayAutoStart = new ExternalDisplayDesktopAutoStart(this, mHandler);
         mDisplayCoordinator = new RuntimeDisplayCoordinator(
                 this, mHandler, this::handleDisplayStateChanged);
         mDisplayCoordinator.start();
         MagicDeskRuntime.attach(this);
+        // A runtime that died with the phone Desktop left the tile showing it.
+        PhoneDesktopMode.refreshTile(this);
         ShellAccess.addStateListener(mShellStateListener);
         createNotificationChannel();
         startForeground(NOTIFICATION_ID, buildNotification());
@@ -607,6 +619,7 @@ public final class MagicDeskRuntimeService extends Service
         if (mDisplayCoordinator != null) {
             mDisplayCoordinator.stop();
         }
+        if (mDisplayAutoStart != null) mDisplayAutoStart.destroy();
         destroyDesktopRuntime();
         if (mDisplayInput != null) {
             mDisplayInput.destroy();
@@ -662,7 +675,13 @@ public final class MagicDeskRuntimeService extends Service
     }
 
     private void handleDisplayStateChanged(
-            final int displayId, final boolean displayRemoved) {
+            final int displayId, final RuntimeDisplayCoordinator.Change change) {
+        final boolean displayRemoved = change == RuntimeDisplayCoordinator.Change.REMOVED;
+        if (change == RuntimeDisplayCoordinator.Change.ADDED) {
+            mDisplayAutoStart.onDisplayAdded(displayId);
+        } else if (displayRemoved) {
+            mDisplayAutoStart.onDisplayRemoved(displayId);
+        }
         if (mDesktopSession != null) {
             mDesktopSession.handleDisplayStateChanged(
                     displayId, displayRemoved);
@@ -722,6 +741,7 @@ public final class MagicDeskRuntimeService extends Service
     private void handleDesktopOwnershipRefreshed(
             final boolean changed) {
         DesktopSystemTheme.refresh();
+        DesktopDisplayDensity.refresh();
         mDisplayInput.reconcileRuntime();
         updateAdaptiveBrightness();
         if (!changed) {

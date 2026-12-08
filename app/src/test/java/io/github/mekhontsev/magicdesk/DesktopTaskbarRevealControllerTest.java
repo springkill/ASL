@@ -110,6 +110,50 @@ public final class DesktopTaskbarRevealControllerTest {
     }
 
     @Test
+    public void autoHideKeepsStatusBandsWhileFullscreenConcealsThem() throws Exception {
+        RuntimeSourceFixture.verify("""
+                enum Presentation { EDGE, VISIBLE }
+                static final int EDGE_STRIP_HEIGHT_PX = 1;
+                boolean mPolicyVisible, mAutoHide, mAutomaticHold, mInteractionHold, mTouchEdgeEnabled;
+                int mTouchEdgeHeight = 24;
+                static class ShellSurface { enum Layer { BACKGROUND, BOTTOM, TOP, OVERLAY } }
+                static class RevealState { boolean revealed; boolean isRevealed() { return revealed; } }
+                RevealState mPointerState = new RevealState(), mTouchState = new RevealState();
+                static class ShellPresentation { void update(Set<ShellSurface.Layer> layers) { } }
+                static class TaskbarController { }
+                static class DesktopTaskbarHost {
+                    String state = "unset";
+                    void setPresented(boolean presented) { check(presented, "panels unpresented"); }
+                    void setEdgeHidden(boolean hidden, boolean bands, int height) { state = hidden + "/" + bands; }
+                }
+                static class Activity {
+                    final ShellPresentation presentation = new ShellPresentation();
+                    final TaskbarController taskbar = new TaskbarController();
+                    final DesktopTaskbarHost host = new DesktopTaskbarHost();
+                    ShellPresentation shellPresentation() { return presentation; }
+                    TaskbarController taskbar() { return taskbar; }
+                    DesktopTaskbarHost taskbarHost() { return host; }
+                }
+                final Activity mActivity = new Activity();
+                public static void verify() {
+                    for (int flags = 0; flags < 8; flags++) {
+                        Fixture f = new Fixture();
+                        f.mPolicyVisible = (flags & 1) != 0;
+                        f.mAutoHide = (flags & 2) != 0;
+                        f.mPointerState.revealed = (flags & 4) != 0;
+                        f.applyPresentation();
+                        boolean shown = f.mPointerState.revealed || f.mPolicyVisible && !f.mAutoHide;
+                        // Auto-hide keeps status bands; fullscreen policy conceals them as well.
+                        String expected = shown ? "false/false" : f.mPolicyVisible ? "true/false" : "true/true";
+                        check(f.mActivity.host.state.equals(expected), flags + ": " + f.mActivity.host.state);
+                    }
+                }
+                """ + RuntimeSourceFixture.methods("DesktopTaskbarRevealController", "applyPresentation",
+                        "currentPresentation", "isExplicitlyRevealed", "resolvePresentation",
+                        "resolveShellLayers", "edgeThickness"));
+    }
+
+    @Test
     public void fullscreenRetainsRevealWithEitherAutoHidePreference() {
         for (final boolean autoHide : new boolean[] { false, true }) {
             assertEquals(EDGE, resolvePresentation(

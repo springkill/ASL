@@ -30,7 +30,6 @@ final class ShellDesktopWorkspaceCoordinator {
     }
 
     private static final String TAG = "MagicDeskWorkspace";
-    private static final int WINDOWING_MODE_FREEFORM = 5;
 
     private final Object mService;
     private final ShellFullscreenTaskArea mFullscreenTaskArea;
@@ -142,8 +141,9 @@ final class ShellDesktopWorkspaceCoordinator {
         if (focusResult == ShellFullscreenTaskArea.FocusResult.NOT_HANDLED) {
             final Object targetTask = HiddenTaskApi.requireTask(
                     mService, command.displayId, targetTaskId);
-            if (HiddenTaskApi.getTaskWindowingMode(targetTask)
-                    == WINDOWING_MODE_FREEFORM) {
+            // The target is a Desktop task: a window takes its place in the window order.
+            if (ShellDesktopTaskOwnership.isWindowMode(
+                    HiddenTaskApi.getTaskWindowingMode(targetTask))) {
                 TaskWindowingCommand.focusTasks(
                         mService, command.displayId, physicalOrder);
             } else {

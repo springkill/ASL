@@ -17,11 +17,15 @@ import android.view.MotionEvent;
 import android.view.ViewConfiguration;
 
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 /** Exercises native input windows, pointer behavior, and task focus. */
 final class DesktopSelfTestInputSuite {
@@ -34,7 +38,12 @@ final class DesktopSelfTestInputSuite {
     private static final int SNAP_LEFT_CENTER_FROM_MENU_RIGHT_DP = 96;
     private static final int SNAP_RIGHT_CENTER_FROM_MENU_RIGHT_DP = 44;
     private static final int SNAP_BUTTON_CENTER_FROM_MENU_TOP_DP = 46;
-    private static final int WINDOWING_MODE_FREEFORM = 5;
+    private static final String FRAME_SIDE_BY_SIDE_LABEL =
+            "Verify side-by-side placement through title bars";
+    private static final String FRAME_FOCUS_MOUSE_LABEL =
+            "Switch mouse focus after title bar placement";
+    private static final String FRAME_FOCUS_DESKTOP_LABEL =
+            "Restore focus after title bar placement";
 
     private enum InputCoordinateSpace {
         DISPLAY,
@@ -85,18 +94,22 @@ final class DesktopSelfTestInputSuite {
         verifyCaptionStructure(
                 result,
                 "CAPTION-001",
-                "Verify native caption structure",
+                "Verify caption structure",
+                displayId,
                 taskId,
                 bounds);
         verifyCaptionSurface(
                 result,
                 "CAPTION-SURFACE-001",
-                "Verify native caption surface",
-                taskId);
+                "Verify caption surface",
+                displayId,
+                taskId,
+                bounds);
         verifyCaptionRendering(
                 result,
                 "CAPTION-003",
-                "Verify native caption rendering",
+                "Verify caption rendering",
+                displayId,
                 captureSource,
                 taskId,
                 bounds,
@@ -121,41 +134,72 @@ final class DesktopSelfTestInputSuite {
         verifyResizeCursor(result, displayId, taskId, geometry);
     }
 
+    /**
+     * Verifies the caption of {@code taskId}'s window at window {@code bounds}: the title bar and
+     * border of its frame while Desktop frames the windows of {@code displayId}, otherwise
+     * Android's caption.
+     */
     static void verifyCaptionStructure(
             final DesktopSelfTestResult result,
             final String code,
             final String label,
+            final int displayId,
             final int taskId,
             final Rect bounds) {
         check(result, code, label, () ->
-                awaitCaptionStructure(taskId, bounds));
+                awaitCaptionStructure(displayId, taskId, bounds));
     }
 
     static void verifyCaptionSurface(
             final DesktopSelfTestResult result,
             final String code,
             final String label,
-            final int taskId) {
-        check(result, code, label, () -> waitForVisibleCaptionSurface(taskId));
+            final int displayId,
+            final int taskId,
+            final Rect bounds) {
+        check(result, code, label, () -> {
+            final WindowFrameGeometry frame = windowFrame(displayId);
+            return frame != null
+                    ? waitForVisibleFrameSurfaces(bounds, frame)
+                    : waitForVisibleCaptionSurface(taskId);
+        });
     }
 
     static void verifyCaptionRendering(
             final DesktopSelfTestResult result,
             final String code,
             final String label,
+            final int displayId,
             final DisplayCaptureSource captureSource,
             final int taskId,
             final Rect bounds,
             final CaptionReference reference) {
         DesktopSelfTestHostObserver.stage(code);
+        final WindowFrameGeometry frame;
+        try {
+            frame = windowFrame(displayId);
+            if (frame != null && !insideFrameTitleBar(reference.crop, bounds, frame)) {
+                throw new IOException("caption sample " + reference.crop.toShortString()
+                        + " is outside the title bar " + frame + " of "
+                        + DesktopSelfTestGeometry.format(bounds));
+            }
+        } catch (IOException error) {
+            result.add(DesktopSelfTestResult.State.FAIL,
+                    code, label, usefulMessage(error));
+            return;
+        }
         final long deadline = SystemClock.uptimeMillis()
                 + STEP_TIMEOUT_MILLIS;
         String lastDetail = "caption remained visually uniform";
         do {
             final ShellAccess.CommandResult response;
             try {
-                response = ShellAccess.executeCommand(
-                        TaskCaptionRenderCommand.createCommand(
+                // A frame's title bar is MagicDesk's own window, which the structure check
+                // placed; Android's caption is sampled where its caption source says it is.
+                response = ShellAccess.executeCommand(frame != null
+                        ? TaskCaptionRenderCommand.createReferenceCommand(
+                                captureSource, reference.crop)
+                        : TaskCaptionRenderCommand.createCommand(
                                 captureSource,
                                 taskId,
                                 bounds,
@@ -201,11 +245,33 @@ final class DesktopSelfTestInputSuite {
                 code, label, lastDetail);
     }
 
+    /**
+     * Where the rendering checks sample the caption of a window at {@code windowBounds}: the
+     * middle of its frame's title bar while Desktop frames the windows of {@code displayId},
+     * otherwise the controls of Android's caption.
+     */
+    static Rect captionRenderSample(
+            final int displayId,
+            final Rect windowBounds,
+            final DesktopSelfTestGeometry geometry) throws IOException {
+        final WindowFrameGeometry frame = windowFrame(displayId);
+        return frame != null
+                ? geometry.frameTitleRenderSample(windowBounds, frame.title(), frame.border())
+                : geometry.captionRenderSample(windowBounds);
+    }
+
     static CaptionReference captureCaptionReference(
+            final int displayId,
             final DisplayCaptureSource captureSource,
             final Rect windowBounds,
             final DesktopSelfTestGeometry geometry) {
-        final Rect crop = geometry.captionRenderSample(windowBounds);
+        final Rect crop;
+        try {
+            crop = captionRenderSample(displayId, windowBounds, geometry);
+        } catch (IOException | IllegalArgumentException error) {
+            return CaptionReference.unavailable(
+                    geometry.captionRenderSample(windowBounds), usefulMessage(error));
+        }
         try {
             final ShellAccess.CommandResult response =
                     ShellAccess.executeCommand(
@@ -226,10 +292,17 @@ final class DesktopSelfTestInputSuite {
     }
 
     static CaptionReference alignCaptionReference(
+            final int displayId,
             final CaptionReference reference,
             final Rect windowBounds,
             final DesktopSelfTestGeometry geometry) {
-        final Rect crop = geometry.captionRenderSample(windowBounds);
+        final Rect crop;
+        try {
+            crop = captionRenderSample(displayId, windowBounds, geometry);
+        } catch (IOException | IllegalArgumentException error) {
+            return CaptionReference.unavailable(
+                    geometry.captionRenderSample(windowBounds), usefulMessage(error));
+        }
         if (reference != null && crop.equals(reference.crop)) {
             return reference;
         }
@@ -242,9 +315,11 @@ final class DesktopSelfTestInputSuite {
             final int displayId,
             final int taskId) throws IOException {
         focusTaskThroughDesktop(displayId, taskId);
+        final DesktopSelfTestTasks.WindowPresentation presentation =
+                DesktopSelfTestTasks.WindowPresentation.of(displayId);
         waitForTask(displayId, FIXTURE_CLASS,
                 entry -> entry.taskId == taskId
-                        && "freeform".equals(entry.windowingMode));
+                        && presentation.presents(entry));
         waitForFrontTask(displayId, taskId);
         waitForTaskInputFocus(displayId, taskId);
         return "task=" + taskId;
@@ -287,8 +362,16 @@ final class DesktopSelfTestInputSuite {
         }
     }
 
+    /**
+     * Waits until {@code taskId}'s window at window {@code bounds} has its caption: the session's
+     * frame while Desktop frames the windows of {@code displayId}, otherwise Android's caption.
+     */
     static String awaitCaptionStructure(
-            final int taskId, final Rect bounds) throws IOException {
+            final int displayId, final int taskId, final Rect bounds) throws IOException {
+        final WindowFrameGeometry frame = windowFrame(displayId);
+        if (frame != null) {
+            return awaitFrameStructure(displayId, taskId, bounds, frame);
+        }
         final long deadline = SystemClock.uptimeMillis()
                 + STEP_TIMEOUT_MILLIS;
         IOException lastFailure = null;
@@ -309,6 +392,102 @@ final class DesktopSelfTestInputSuite {
         throw lastFailure == null
                 ? new IOException("caption structure is unavailable")
                 : lastFailure;
+    }
+
+    /**
+     * The frame with which Desktop frames the windows of {@code displayId}, or null while it
+     * frames none and Android captions them.
+     */
+    private static WindowFrameGeometry windowFrame(final int displayId) throws IOException {
+        return DesktopSelfTestTasks.WindowPresentation.windowFrame(displayId);
+    }
+
+    /**
+     * Waits until the window of {@code taskId} at {@code bounds} has the session's {@code frame}:
+     * its application in a window root with its frame task, which fills the window, and the
+     * application inside the frame's title bar and border.
+     */
+    private static String awaitFrameStructure(
+            final int displayId,
+            final int taskId,
+            final Rect bounds,
+            final WindowFrameGeometry frame) throws IOException {
+        if (frame.title() <= 0) {
+            throw new IOException("the session's window frame has no title bar: " + frame);
+        }
+        final TaskStackParser.Entry task = waitForTask(displayId, taskId,
+                entry -> entry.isFramedWindow()
+                        && entry.rootTaskId != entry.taskId
+                        && TaskRepository.MULTI_WINDOW_MODE.equals(entry.windowingMode)
+                        && DesktopSelfTestGeometry.matches(entry.bounds, bounds)
+                        && frame.equals(entry.frameGeometry()));
+        return "root=" + task.rootTaskId
+                + ", frame-task=" + task.frameTaskId
+                + ", window=" + DesktopSelfTestGeometry.format(task.bounds)
+                + ", content=" + DesktopSelfTestGeometry.format(task.contentBounds)
+                + ", title=" + frame.title()
+                + ", border=" + frame.border();
+    }
+
+    /**
+     * Waits until SurfaceFlinger composes the frame of the window at {@code bounds}: its title
+     * bar window across the window's top and its border windows beside and below the application.
+     */
+    private static String waitForVisibleFrameSurfaces(
+            final Rect bounds,
+            final WindowFrameGeometry frame) throws IOException {
+        final ShellBounds window = shellBounds(bounds);
+        final List<ShellBounds> windows = new ArrayList<>();
+        windows.add(frame.titleBar(window));
+        windows.addAll(frame.borders(window));
+        final long deadline = SystemClock.uptimeMillis()
+                + STEP_TIMEOUT_MILLIS;
+        Map<ShellBounds, TaskCaptionSurfaceCommand.State> states = Map.of();
+        do {
+            final ShellAccess.CommandResult response =
+                    ShellAccess.executeCommand(
+                            TaskCaptionSurfaceCommand.createFrameCommand(windows));
+            if (response.exitCode != 0) {
+                throw new IOException(response.output.trim());
+            }
+            states = TaskCaptionSurfaceCommand.parseFrameResult(
+                    response.output, windows);
+            if (!states.containsValue(TaskCaptionSurfaceCommand.State.HIDDEN)
+                    && !states.containsValue(TaskCaptionSurfaceCommand.State.ABSENT)) {
+                return "title-bar=" + format(windows.get(0))
+                        + ", borders=" + (windows.size() - 1) + ", surfaces=visible";
+            }
+            BoundedStateAwaiter.pause(BoundedStateAwaiter.Reason.INPUT_FOCUS,
+                    POLL_MILLIS);
+        } while (SystemClock.uptimeMillis() < deadline);
+        final StringBuilder detail = new StringBuilder("frame surfaces are not all visible:");
+        for (final Map.Entry<ShellBounds, TaskCaptionSurfaceCommand.State> state
+                : states.entrySet()) {
+            detail.append(' ').append(format(state.getKey()))
+                    .append('=').append(state.getValue().label);
+        }
+        throw new IOException(detail.toString());
+    }
+
+    /** Whether {@code sample} lies inside the title bar of {@code frame} at {@code bounds}. */
+    private static boolean insideFrameTitleBar(
+            final Rect sample,
+            final Rect bounds,
+            final WindowFrameGeometry frame) {
+        final ShellBounds titleBar = frame.titleBar(shellBounds(bounds));
+        return sample != null
+                && sample.right > sample.left && sample.bottom > sample.top
+                && sample.left >= titleBar.left() && sample.top >= titleBar.top()
+                && sample.right <= titleBar.right() && sample.bottom <= titleBar.bottom();
+    }
+
+    private static ShellBounds shellBounds(final Rect bounds) {
+        return new ShellBounds(bounds.left, bounds.top, bounds.right, bounds.bottom);
+    }
+
+    private static String format(final ShellBounds bounds) {
+        return "[" + bounds.left() + "," + bounds.top() + "]["
+                + bounds.right() + "," + bounds.bottom() + "]";
     }
 
     private static String waitForVisibleCaptionSurface(
@@ -336,79 +515,128 @@ final class DesktopSelfTestInputSuite {
                 + " for task " + taskId);
     }
 
+    /**
+     * Verifies the input windows of {@code taskId}'s caption: the title bar and border windows
+     * of its frame while Desktop frames the windows of {@code displayId}, otherwise the caption
+     * and resize windows of Android's caption.
+     */
     private static void verifyNativeInputWindows(
             final DesktopSelfTestResult result,
             final int displayId,
             final int taskId,
             final Rect bounds,
             final DesktopSelfTestGeometry geometry) {
+        final String captionLabel = "Verify caption input window";
+        final String resizeLabel = "Verify resize input window";
+        final WindowFrameGeometry frame;
+        final int frameTaskId;
         final String dump;
         try {
+            frame = windowFrame(displayId);
+            frameTaskId = frame == null ? -1 : waitForTask(displayId, taskId,
+                    entry -> entry.isFramedWindow()
+                            && DesktopSelfTestGeometry.matches(entry.bounds, bounds))
+                    .frameTaskId;
             dump = FrameworkInputSnapshotSource.readRemote();
         } catch (IOException error) {
             final String detail = usefulMessage(error);
             result.add(DesktopSelfTestResult.State.FAIL,
-                    "INPUT-002", "Verify native caption input window", detail);
+                    "INPUT-002", captionLabel, detail);
             result.add(DesktopSelfTestResult.State.FAIL,
-                    "INPUT-003", "Verify native resize input window", detail);
+                    "INPUT-003", resizeLabel, detail);
             return;
         }
-        check(result, "INPUT-002", "Verify native caption input window", () ->
-                inspectCaptionInputWindow(
-                        dump, displayId, taskId, bounds, geometry));
-        check(result, "INPUT-003", "Verify native resize input window", () ->
-                inspectResizeInputWindow(
-                        dump, displayId, taskId, bounds, geometry));
+        if (frame == null) {
+            check(result, "INPUT-002", captionLabel, () ->
+                    inspectCaptionInputWindow(
+                            dump, displayId, taskId, bounds, geometry));
+            check(result, "INPUT-003", resizeLabel, () ->
+                    inspectResizeInputWindow(
+                            dump, displayId, taskId, bounds, geometry));
+            return;
+        }
+        final ShellBounds window = shellBounds(bounds);
+        check(result, "INPUT-002", captionLabel, () ->
+                inspectFrameInputWindows(dump, displayId, frameTaskId, window,
+                        List.of(frame.titleBar(window)),
+                        WindowFrameActivity::isFrameComponentName, "title bar", geometry));
+        final List<ShellBounds> borders = frame.borders(window);
+        if (borders.isEmpty()) {
+            result.add(DesktopSelfTestResult.State.NOT_TESTED,
+                    "INPUT-003", resizeLabel,
+                    "the session's window frame " + frame + " has no border");
+            return;
+        }
+        check(result, "INPUT-003", resizeLabel, () ->
+                inspectFrameInputWindows(dump, displayId, frameTaskId, window, borders,
+                        WindowFrameEdges.WINDOW_TITLE::equals, "border", geometry));
     }
 
+    /**
+     * Verifies that a frame resolves the resize cursor beside its window, as Android's caption
+     * does outside it: the right border of a framed window, or the resize band right of a window
+     * under Android's caption.
+     */
     private static void verifyResizeCursor(
             final DesktopSelfTestResult result,
             final int displayId,
             final int taskId,
             final DesktopSelfTestGeometry geometry) {
+        final String label = "Show mouse resize cursor";
+        final WindowFrameGeometry frame;
         final TaskStackParser.Entry task;
         try {
+            frame = windowFrame(displayId);
+            final DesktopSelfTestTasks.WindowPresentation presentation =
+                    DesktopSelfTestTasks.WindowPresentation.of(displayId);
             task = waitForTask(displayId, FIXTURE_CLASS,
                     entry -> entry.taskId == taskId
-                            && "freeform".equals(entry.windowingMode)
+                            && presentation.floating(entry)
                             && entry.visible
                             && !entry.bounds.isEmpty());
         } catch (IOException error) {
             result.add(DesktopSelfTestResult.State.FAIL,
-                    "INPUT-004", "Show native mouse resize cursor",
-                    usefulMessage(error));
+                    "INPUT-004", label, usefulMessage(error));
+            return;
+        }
+        if (frame != null && frame.border() == 0) {
+            result.add(DesktopSelfTestResult.State.NOT_TESTED,
+                    "INPUT-004", label,
+                    "the session's window frame " + frame + " has no border to resize from");
             return;
         }
         final int centerX = (task.bounds.left + task.bounds.right) / 2;
         final int centerY = (task.bounds.top + task.bounds.bottom) / 2;
-        try (DesktopCursorTraceProbe probe = DesktopCursorTraceProbe.open()) {
+        // A frame's border lies inside the window; Android's resize band lies outside it.
+        final int edgeX = frame != null
+                ? task.bounds.right - 1 - frame.border() / 2
+                : task.bounds.right + geometry.scaleFrom160Dpi(RESIZE_EDGE_OUTSET_PX);
+        try (DesktopCursorTraceProbe probe = DesktopCursorTraceProbe.open(frame != null)) {
             requirePointerHover(displayId, centerX, centerY);
-            requirePointerHover(displayId,
-                    task.bounds.right
-                            + geometry.scaleFrom160Dpi(
-                                    RESIZE_EDGE_OUTSET_PX),
-                    centerY);
+            requirePointerHover(displayId, edgeX, centerY);
             BoundedStateAwaiter.pause(BoundedStateAwaiter.Reason.INPUT_FOCUS,
                     POLL_MILLIS);
             final String transition = probe.readPointerTransition();
             if (transition == null) {
                 result.add(DesktopSelfTestResult.State.NOT_TESTED,
-                        "INPUT-004", "Show native mouse resize cursor",
+                        "INPUT-004", label,
                         "the selected display exposes no visual cursor state and "
-                                + "WMShell did not expose a transition trace");
+                                + (frame != null ? "the window frame"
+                                        : "WMShell")
+                                + " did not expose a cursor trace");
             } else if (!DesktopCursorTraceProbe.isPointerType(
                     transition,
                     DesktopCursorTraceProbe.HORIZONTAL_RESIZE_POINTER_TYPE)) {
                 result.add(DesktopSelfTestResult.State.FAIL,
-                        "INPUT-004", "Show native mouse resize cursor",
+                        "INPUT-004", label,
                         "unexpected cursor transition: " + transition);
             } else {
                 result.add(DesktopSelfTestResult.State.PASS,
-                    "INPUT-004", "Show native mouse resize cursor", transition);
+                    "INPUT-004", label, transition + ", hover=" + edgeX + "," + centerY);
             }
         } catch (IOException | RuntimeException error) {
             result.add(DesktopSelfTestResult.State.NOT_TESTED,
-                    "INPUT-004", "Show native mouse resize cursor",
+                    "INPUT-004", label,
                     usefulMessage(error));
         }
     }
@@ -579,6 +807,7 @@ final class DesktopSelfTestInputSuite {
                         secondTaskId,
                         pair.firstBounds,
                         pair.secondBounds,
+                        pair.presentation,
                         "0"));
         check(result,
                 "MAXIMIZED-ALT-TAB-003",
@@ -591,6 +820,7 @@ final class DesktopSelfTestInputSuite {
                         firstTaskId,
                         pair.secondBounds,
                         pair.firstBounds,
+                        pair.presentation,
                         "1"));
     }
 
@@ -604,7 +834,9 @@ final class DesktopSelfTestInputSuite {
         // without reliably removing Nubia's WMShell tiling membership. On an
         // ordinary task the native caption button changes the child to
         // fullscreen, so it is not a valid way to prepare this freeform focus
-        // scenario either.
+        // scenario either. While the title strip hosts window controls, a
+        // window filling the work area is captionless rather than floating.
+        final MaximizedPresentation presentation = MaximizedPresentation.of(displayId);
         setWindowedBounds(
                 displayId,
                 firstTaskId,
@@ -620,7 +852,8 @@ final class DesktopSelfTestInputSuite {
                 displayId,
                 firstTaskId,
                 secondTaskId,
-                geometry);
+                geometry,
+                presentation);
     }
 
     private static void waitForWmShellTransitionsIdle() throws IOException {
@@ -643,7 +876,8 @@ final class DesktopSelfTestInputSuite {
             final int displayId,
             final int firstTaskId,
             final int secondTaskId,
-            final DesktopSelfTestGeometry geometry) throws IOException {
+            final DesktopSelfTestGeometry geometry,
+            final MaximizedPresentation presentation) throws IOException {
         final long deadline = SystemClock.uptimeMillis()
                 + STEP_TIMEOUT_MILLIS;
         MaximizedTaskPair previous = null;
@@ -652,7 +886,8 @@ final class DesktopSelfTestInputSuite {
                     displayId,
                     firstTaskId,
                     secondTaskId,
-                    geometry);
+                    geometry,
+                    presentation);
             if (current != null && current.sameBounds(previous)) {
                 return current;
             }
@@ -661,7 +896,7 @@ final class DesktopSelfTestInputSuite {
                     POLL_MILLIS);
         } while (SystemClock.uptimeMillis() < deadline);
         throw new IOException(
-                "native caption did not leave both tasks maximized");
+                "both tasks did not settle maximized as " + presentation + " windows");
     }
 
     private static String focusMaximizedPairThroughAltTab(
@@ -672,6 +907,7 @@ final class DesktopSelfTestInputSuite {
             final int otherTaskId,
             final Rect targetBounds,
             final Rect otherBounds,
+            final MaximizedPresentation presentation,
             final String digit) throws IOException {
         final String focus = focusFieldThroughAltTab(
                 context,
@@ -684,7 +920,8 @@ final class DesktopSelfTestInputSuite {
                 targetTaskId,
                 otherTaskId,
                 targetBounds,
-                otherBounds);
+                otherBounds,
+                presentation);
     }
 
     private static String inspectMaximizedPair(
@@ -692,7 +929,8 @@ final class DesktopSelfTestInputSuite {
             final int targetTaskId,
             final int otherTaskId,
             final Rect targetBounds,
-            final Rect otherBounds) throws IOException {
+            final Rect otherBounds,
+            final MaximizedPresentation presentation) throws IOException {
         TaskStackParser.Entry target = null;
         TaskStackParser.Entry other = null;
         for (final TaskStackParser.Entry task : TaskStackParser.parse(
@@ -709,11 +947,12 @@ final class DesktopSelfTestInputSuite {
         if (target == null || other == null) {
             throw new IOException("maximized task pair is incomplete");
         }
-        if (!"freeform".equals(target.windowingMode)
-                || !"freeform".equals(other.windowingMode)) {
-            throw new IOException("maximized modes changed: target="
-                    + target.windowingMode + ", other="
-                    + other.windowingMode);
+        if (!presentation.presents(target) || !presentation.presents(other)) {
+            throw new IOException("maximized windows are no longer " + presentation
+                    + ": target=" + target.windowingMode
+                    + (target.isFramedWindow() ? "/framed " + target.frameGeometry() : "")
+                    + ", other=" + other.windowingMode
+                    + (other.isFramedWindow() ? "/framed " + other.frameGeometry() : ""));
         }
         if (!DesktopSelfTestGeometry.matches(target.bounds, targetBounds)
                 || !DesktopSelfTestGeometry.matches(other.bounds, otherBounds)) {
@@ -732,7 +971,8 @@ final class DesktopSelfTestInputSuite {
             final int displayId,
             final int firstTaskId,
             final int secondTaskId,
-            final DesktopSelfTestGeometry geometry) throws IOException {
+            final DesktopSelfTestGeometry geometry,
+            final MaximizedPresentation presentation) throws IOException {
         TaskStackParser.Entry first = null;
         TaskStackParser.Entry second = null;
         for (final TaskStackParser.Entry task : TaskStackParser.parse(
@@ -747,15 +987,48 @@ final class DesktopSelfTestInputSuite {
             }
         }
         if (first == null || second == null
-                || !"freeform".equals(first.windowingMode)
-                || !"freeform".equals(second.windowingMode)
+                || !presentation.presents(first)
+                || !presentation.presents(second)
                 || !isMaximizedBounds(first.bounds, geometry)
                 || !isMaximizedBounds(second.bounds, geometry)) {
             return null;
         }
         return new MaximizedTaskPair(
                 DesktopSelfTestGeometry.toRect(first.bounds),
-                DesktopSelfTestGeometry.toRect(second.bounds));
+                DesktopSelfTestGeometry.toRect(second.bounds),
+                presentation);
+    }
+
+    /**
+     * How Desktop presents a window that fills the work area: captionless while the title strip
+     * hosts window controls, a framed captionless window or its own MULTI_WINDOW root rather than
+     * a split-screen stage; otherwise floating, as the display presents its other windows.
+     */
+    private static final class MaximizedPresentation {
+        private final boolean mCaptionless;
+        private final DesktopSelfTestTasks.WindowPresentation mWindows;
+
+        private MaximizedPresentation(final boolean captionless,
+                final DesktopSelfTestTasks.WindowPresentation windows) {
+            mCaptionless = captionless;
+            mWindows = windows;
+        }
+
+        static MaximizedPresentation of(final int displayId) throws IOException {
+            return new MaximizedPresentation(
+                    DesktopSelfTestWindowSuite.captionlessWindows(displayId),
+                    DesktopSelfTestTasks.WindowPresentation.of(displayId));
+        }
+
+        boolean presents(final TaskStackParser.Entry task) {
+            return mWindows.maximized(task);
+        }
+
+        @Override
+        public String toString() {
+            return mCaptionless ? "captionless" + (mWindows.framesWindows() ? " framed" : "")
+                    : mWindows.framesWindows() ? "title-bar framed" : "floating";
+        }
     }
 
     private static boolean isMaximizedBounds(
@@ -1101,7 +1374,8 @@ final class DesktopSelfTestInputSuite {
                                     "/system/bin/cmd activity stack list"),
                             fixture.taskId);
             if (task == null || task.displayId != displayId
-                    || !"freeform".equals(task.windowingMode)) {
+                    || !DesktopSelfTestTasks.WindowPresentation.of(displayId)
+                            .floating(task)) {
                 return;
             }
             focusTaskThroughDesktop(displayId, fixture.taskId);
@@ -1133,12 +1407,14 @@ final class DesktopSelfTestInputSuite {
         DesktopSelfTestPhoneUiObserver.allowPhoneFixtureTask(launch.taskId);
         DesktopSelfTestFixtureState.awaitFirstFrame(
                 context, token, displayId);
+        final DesktopSelfTestTasks.WindowPresentation presentation =
+                DesktopSelfTestTasks.WindowPresentation.of(displayId);
         waitForTask(
                 displayId,
                 FIXTURE_CLASS,
                 task -> task.taskId == launch.taskId
                         && task.visible
-                        && "freeform".equals(task.windowingMode)
+                        && presentation.floating(task)
                         && DesktopSelfTestGeometry.matches(
                                 task.bounds, bounds));
         return new MixedFreeformFixture(launch.taskId, token, bounds);
@@ -1148,12 +1424,14 @@ final class DesktopSelfTestInputSuite {
             final int displayId,
             final MixedFreeformFixture fixture,
             final boolean visible) throws IOException {
+        final DesktopSelfTestTasks.WindowPresentation presentation =
+                DesktopSelfTestTasks.WindowPresentation.of(displayId);
         waitForTask(
                 displayId,
                 FIXTURE_CLASS,
                 task -> task.taskId == fixture.taskId
                         && task.visible == visible
-                        && "freeform".equals(task.windowingMode)
+                        && presentation.floating(task)
                         && DesktopSelfTestGeometry.matches(
                                 task.bounds, fixture.bounds));
     }
@@ -1165,16 +1443,18 @@ final class DesktopSelfTestInputSuite {
         // task display area while TaskInfo continues to report both roots as
         // visible. Preserve the freeform topology here; the color assertions
         // below verify that the selected fullscreen surface really occludes it.
+        final DesktopSelfTestTasks.WindowPresentation presentation =
+                DesktopSelfTestTasks.WindowPresentation.of(displayId);
         waitForTask(
                 displayId,
                 FIXTURE_CLASS,
                 task -> task.taskId == fixture.taskId
-                        && "freeform".equals(task.windowingMode)
+                        && presentation.floating(task)
                         && DesktopSelfTestGeometry.matches(
                                 task.bounds, fixture.bounds));
     }
 
-    private static int awaitFixtureColor(
+    static int awaitFixtureColor(
             final DisplayCaptureSource captureSource,
             final int x,
             final int y,
@@ -1330,11 +1610,13 @@ final class DesktopSelfTestInputSuite {
                 throw new IOException(
                         "MagicDesk fullscreen restore is unavailable");
             }
+            final DesktopSelfTestTasks.WindowPresentation presentation =
+                    DesktopSelfTestTasks.WindowPresentation.of(displayId);
             final TaskStackParser.Entry restored = waitForTask(
                     displayId,
                     FIXTURE_CLASS,
                     task -> task.taskId == secondTaskId
-                            && "freeform".equals(task.windowingMode)
+                            && presentation.floating(task)
                             && task.bounds != null
                             && !task.bounds.isEmpty());
             final TaskStackParser.Entry peer = waitForTask(
@@ -1345,7 +1627,7 @@ final class DesktopSelfTestInputSuite {
             result.add(DesktopSelfTestResult.State.PASS,
                     restoreCode,
                     "Restore one task without changing its fullscreen peer",
-                    "restored=" + secondTaskId + "/freeform/"
+                    "restored=" + secondTaskId + "/floating/"
                             + DesktopSelfTestGeometry.format(restored.bounds)
                             + ", peer=" + peer.taskId + "/fullscreen");
         } catch (Exception error) {
@@ -1537,6 +1819,9 @@ final class DesktopSelfTestInputSuite {
                 displayId,
                 secondTaskId,
                 geometry.captionControlsWindow(true));
+        // Restoring a captionless maximized window changes its mode, so
+        // entering fullscreen is a separate transition of its own.
+        DesktopSelfTestHostObserver.stage("FULLSCREEN-ALT-TAB-001-ENTER");
         enterFullscreenThroughShortcut(displayId, firstTaskId);
         enterFullscreenThroughShortcut(displayId, secondTaskId);
         waitForFrontTask(displayId, secondTaskId);
@@ -1545,10 +1830,14 @@ final class DesktopSelfTestInputSuite {
                 displayId, secondTaskId, firstTaskId);
     }
 
-    private static void setWindowedBounds(
+    static void setWindowedBounds(
             final int displayId,
             final int taskId,
             final Rect bounds) throws IOException {
+        // A window filling the work area drops Android's caption while the
+        // title strip hosts window controls.
+        final DesktopSelfTestTasks.WindowPresentation presentation =
+                DesktopSelfTestTasks.WindowPresentation.of(displayId);
         final CountDownLatch complete = new CountDownLatch(1);
         final AtomicBoolean success = new AtomicBoolean();
         final StringBuilder message = new StringBuilder();
@@ -1574,7 +1863,7 @@ final class DesktopSelfTestInputSuite {
                     displayId,
                     FIXTURE_CLASS,
                     task -> task.taskId == taskId
-                            && "freeform".equals(task.windowingMode)
+                            && presentation.presents(task)
                             && DesktopSelfTestGeometry.matches(
                                     task.bounds, bounds));
             waitForWmShellTransitionsIdle();
@@ -1582,7 +1871,7 @@ final class DesktopSelfTestInputSuite {
                     displayId,
                     FIXTURE_CLASS,
                     task -> task.taskId == taskId
-                            && "freeform".equals(task.windowingMode)
+                            && presentation.presents(task)
                             && DesktopSelfTestGeometry.matches(
                                     task.bounds, bounds));
         } catch (InterruptedException error) {
@@ -1601,12 +1890,14 @@ final class DesktopSelfTestInputSuite {
             final int displayId,
             final int taskId) throws IOException {
         focusTaskThroughDesktop(displayId, taskId);
+        final DesktopSelfTestTasks.WindowPresentation presentation =
+                DesktopSelfTestTasks.WindowPresentation.of(displayId);
         waitForTask(
                 displayId,
                 FIXTURE_CLASS,
                 entry -> entry.taskId == taskId
                         && entry.visible
-                        && "freeform".equals(entry.windowingMode));
+                        && presentation.presents(entry));
         waitForFrontTask(displayId, taskId);
         waitForTaskInputFocus(displayId, taskId);
         if (!MagicDeskRuntime.handleActiveTaskShortcut(
@@ -1662,18 +1953,19 @@ final class DesktopSelfTestInputSuite {
                         displayId,
                         fullscreenTaskId,
                         before.featureId);
+        final DesktopSelfTestTasks.WindowPresentation presentation =
+                DesktopSelfTestTasks.WindowPresentation.of(displayId);
         final TaskStackParser.Entry workspace = waitForTask(
                 displayId,
                 FIXTURE_CLASS,
                 task -> task.taskId == windowedTaskId
                         && task.visible
-                        && "freeform".equals(task.windowingMode)
-                        && task.bounds != null
-                        && !task.bounds.isEmpty());
+                        && presentation.presents(task));
         return "demoted=" + demoted.taskId + "/fullscreen/feature="
                 + demoted.featureId
                 + "/plane-local-focus=" + demoted.focused
-                + ", workspace=" + workspace.taskId + "/freeform";
+                + ", workspace=" + workspace.taskId + "/"
+                + workspace.windowingMode;
     }
 
     private static void runFullscreenTaskbarTest(
@@ -1687,14 +1979,14 @@ final class DesktopSelfTestInputSuite {
                 "FULLSCREEN-TASKBAR-001",
                 "Conceal fullscreen behind the saved window workspace",
                 () -> {
+                    final DesktopSelfTestTasks.WindowPresentation presentation =
+                            DesktopSelfTestTasks.WindowPresentation.of(displayId);
                     final TaskStackParser.Entry initial = waitForTask(
                             displayId,
                             FIXTURE_CLASS,
                             task -> task.taskId == fullscreenTaskId
                                     && task.visible
-                                    && "freeform".equals(task.windowingMode)
-                                    && task.bounds != null
-                                    && !task.bounds.isEmpty());
+                                    && presentation.presents(task));
                     final Rect restoreBounds =
                             DesktopSelfTestGeometry.toRect(initial.bounds);
                     final int restoreFeatureId =
@@ -1713,8 +2005,8 @@ final class DesktopSelfTestInputSuite {
                                 windowedTaskId,
                                 windowedToken);
                     } finally {
-                        // Leave the pair in the ordinary freeform baseline
-                        // consumed by the following maximize/fullscreen tests.
+                        // Leave the pair in the windowed baseline consumed
+                        // by the following maximize/fullscreen tests.
                         DesktopSelfTestHostObserver.stage(
                                 "FULLSCREEN-TASKBAR-001-RESTORE");
                         restoreFullscreenTaskThroughDesktop(
@@ -1733,23 +2025,25 @@ final class DesktopSelfTestInputSuite {
             final int taskId,
             final Rect expectedBounds,
             final int expectedFeatureId) throws IOException {
-        waitForTask(
+        final DesktopSelfTestTasks.WindowPresentation presentation =
+                DesktopSelfTestTasks.WindowPresentation.of(displayId);
+        final TaskStackParser.Entry restored = waitForTask(
                 displayId,
                 FIXTURE_CLASS,
                 entry -> entry.taskId == taskId
-                        && "freeform".equals(entry.windowingMode)
-                        && entry.bounds != null
-                        && !entry.bounds.isEmpty()
+                        && presentation.presents(entry)
                         && (expectedBounds == null
                                 || DesktopSelfTestGeometry.matches(
                                         entry.bounds, expectedBounds)));
+        final int expectedMode = presentation.windowingMode(
+                DesktopSelfTestGeometry.toRect(restored.bounds));
         final long deadline = SystemClock.uptimeMillis()
                 + STEP_TIMEOUT_MILLIS;
         DesktopSelfTestTaskHierarchy.Snapshot hierarchy = null;
         do {
             hierarchy = DesktopSelfTestTaskHierarchy.inspect(
                     displayId, taskId);
-            if (hierarchy.windowingMode == WINDOWING_MODE_FREEFORM
+            if (hierarchy.windowingMode == expectedMode
                     && hierarchy.featureId == expectedFeatureId
                     && hierarchy.visible
                     && hierarchy.focused) {
@@ -1773,13 +2067,15 @@ final class DesktopSelfTestInputSuite {
         if (task == null) {
             throw new IOException("fullscreen task is unavailable: " + taskId);
         }
-        if (task.isFreeform()) {
+        if (task.isDesktopWindow()) {
             return;
         }
         if (!task.isFullscreen()) {
             throw new IOException("unexpected task mode during restore: "
                     + task.windowingMode);
         }
+        final DesktopSelfTestTasks.WindowPresentation presentation =
+                DesktopSelfTestTasks.WindowPresentation.of(displayId);
         if (!MagicDeskRuntime.arrangeTask(
                 displayId,                 taskId, DesktopWindowAction.RESTORE)) {
             throw new IOException(
@@ -1789,9 +2085,7 @@ final class DesktopSelfTestInputSuite {
                 displayId,
                 FIXTURE_CLASS,
                 entry -> entry.taskId == taskId
-                        && "freeform".equals(entry.windowingMode)
-                        && entry.bounds != null
-                        && !entry.bounds.isEmpty());
+                        && presentation.presents(entry));
     }
 
     private static void commitTaskFocusThroughDesktop(
@@ -2018,8 +2312,20 @@ final class DesktopSelfTestInputSuite {
             final int secondTaskId,
             final String secondToken,
             final DesktopSelfTestGeometry geometry) {
+        final boolean framesWindows;
+        try {
+            framesWindows = windowFrame(displayId) != null;
+        } catch (IOException error) {
+            skipNativeCaptionPlacement(result, usefulMessage(error));
+            DesktopSelfTestFrameSuite.skipSnap(result, usefulMessage(error));
+            return;
+        }
         if (!prepareNativeCaptionPlacementTests(
-                result, PlatformDrivers.current().diagnostics())) {
+                result, framesWindows, PlatformDrivers.current().diagnostics())) {
+            if (framesWindows) {
+                runFramePlacementFocusTests(context, result, displayId, firstTaskId,
+                        firstToken, secondTaskId, secondToken, geometry);
+            }
             return;
         }
         final TaskStackParser.Entry left = captionSnap(
@@ -2071,15 +2377,73 @@ final class DesktopSelfTestInputSuite {
                         "7"));
     }
 
+    /**
+     * Places the two windows side by side by dragging their frames' title bars to the edges of
+     * the work area, as a user does, then moves text focus between them.
+     */
+    private static void runFramePlacementFocusTests(
+            final Context context,
+            final DesktopSelfTestResult result,
+            final int displayId,
+            final int firstTaskId,
+            final String firstToken,
+            final int secondTaskId,
+            final String secondToken,
+            final DesktopSelfTestGeometry geometry) {
+        final Rect left = DesktopSelfTestFrameSuite.snap(result, "FRAME-SNAP-001",
+                "Snap first window left by dragging its title bar",
+                displayId, firstTaskId, true, geometry);
+        final Rect right = DesktopSelfTestFrameSuite.snap(result, "FRAME-SNAP-002",
+                "Snap second window right by dragging its title bar",
+                displayId, secondTaskId, false, geometry);
+        if (left == null || right == null) {
+            final String reason = "title bar placement was unavailable";
+            result.add(DesktopSelfTestResult.State.NOT_TESTED, "FRAME-SNAP-003",
+                    FRAME_SIDE_BY_SIDE_LABEL, reason);
+            result.add(DesktopSelfTestResult.State.NOT_TESTED, "FOCUS-006",
+                    FRAME_FOCUS_MOUSE_LABEL, reason);
+            result.add(DesktopSelfTestResult.State.NOT_TESTED, "FOCUS-007",
+                    FRAME_FOCUS_DESKTOP_LABEL, reason);
+            return;
+        }
+        check(result, "FRAME-SNAP-003", FRAME_SIDE_BY_SIDE_LABEL,
+                () -> inspectSideBySidePlacement(left, right, geometry));
+        check(result, "FOCUS-006", FRAME_FOCUS_MOUSE_LABEL,
+                () -> focusFieldThroughMouse(
+                        context, displayId, firstTaskId, firstToken, left, "6"));
+        check(result, "FOCUS-007", FRAME_FOCUS_DESKTOP_LABEL,
+                () -> focusFieldThroughDesktop(
+                        context, displayId, secondTaskId, secondToken, "7"));
+    }
+
+    /**
+     * Records the placement checks that do not run, and returns whether the native caption
+     * placement checks run. Windows that Desktop frames have no native caption: their title bars
+     * place them instead, in FRAME-SNAP-001 through 003. Windows under Android's caption have no
+     * such title bar, and only a platform with a verified scenario places them through the caption.
+     */
     static boolean prepareNativeCaptionPlacementTests(
             final DesktopSelfTestResult result,
+            final boolean framesWindows,
             final PlatformDiagnostics diagnostics) {
+        if (framesWindows) {
+            skipNativeCaptionSnap(result, "Desktop frames its windows, which have no native"
+                    + " caption; FRAME-SNAP-001 through 003 place them through their title bars");
+            return false;
+        }
+        DesktopSelfTestFrameSuite.skipSnap(result,
+                "Desktop does not frame windows; Android's caption has no title bar to drag");
         if (diagnostics.hasNativeCaptionSnapSelfTest()) {
             return true;
         }
         // Missing test coverage does not mean that the firmware lacks snap.
-        final String reason =
-                "no verified native caption snap scenario for this platform";
+        skipNativeCaptionPlacement(result,
+                "no verified native caption snap scenario for this platform");
+        return false;
+    }
+
+    private static void skipNativeCaptionPlacement(
+            final DesktopSelfTestResult result, final String reason) {
         result.add(DesktopSelfTestResult.State.NOT_TESTED,
                 "NATIVE-SNAP-001",
                 "Place first window left through native caption", reason);
@@ -2087,7 +2451,20 @@ final class DesktopSelfTestInputSuite {
                 "NATIVE-SNAP-002",
                 "Place second window right through native caption", reason);
         skipNativeCaptionPlacementResults(result, reason);
-        return false;
+    }
+
+    /** Records the native caption snap checks, but not the focus checks that follow them. */
+    private static void skipNativeCaptionSnap(
+            final DesktopSelfTestResult result, final String reason) {
+        result.add(DesktopSelfTestResult.State.NOT_TESTED,
+                "NATIVE-SNAP-001",
+                "Place first window left through native caption", reason);
+        result.add(DesktopSelfTestResult.State.NOT_TESTED,
+                "NATIVE-SNAP-002",
+                "Place second window right through native caption", reason);
+        result.add(DesktopSelfTestResult.State.NOT_TESTED,
+                "NATIVE-SNAP-003",
+                "Verify native side-by-side placement", reason);
     }
 
     private static void skipNativeCaptionPlacementResults(
@@ -2290,7 +2667,7 @@ final class DesktopSelfTestInputSuite {
             final Rect right,
             final DesktopSelfTestGeometry geometry) throws IOException {
         if (!geometry.isNativeSideBySide(left, right)) {
-            throw new IOException("unexpected native placement: left="
+            throw new IOException("unexpected side-by-side placement: left="
                     + left + ", right=" + right);
         }
         return "left=" + left + ", right=" + right;
@@ -2620,10 +2997,148 @@ final class DesktopSelfTestInputSuite {
                         ? ", normalized=" + transformedFrame : "");
     }
 
+    /**
+     * Verifies that frame task {@code frameTaskId} has exactly one input window titled as
+     * {@code title} accepts at each of {@code expected}, in display coordinates, which receives
+     * pointer input without taking focus from the application.
+     */
+    private static String inspectFrameInputWindows(
+            final String dump,
+            final int displayId,
+            final int frameTaskId,
+            final ShellBounds window,
+            final List<ShellBounds> expected,
+            final Predicate<String> title,
+            final String label,
+            final DesktopSelfTestGeometry geometry) throws IOException {
+        final List<TaskInputWindowParser.Entry> windows = new ArrayList<>();
+        for (final TaskInputWindowParser.Entry entry
+                : TaskInputWindowParser.findTaskWindows(dump, frameTaskId)) {
+            if (title.test(entry.title)) {
+                windows.add(entry);
+            }
+        }
+        if (windows.size() != expected.size()) {
+            throw new IOException("frame task " + frameTaskId + " has " + windows.size()
+                    + " " + label + " input windows, expected " + expected.size());
+        }
+        final List<ShellBounds> unmatched = new ArrayList<>(expected);
+        final StringBuilder detail = new StringBuilder();
+        for (final TaskInputWindowParser.Entry entry : windows) {
+            requireInputWindow(entry, displayId, label, false);
+            if (!entry.hasConfig("NOT_FOCUSABLE")) {
+                throw new IOException(label + " input window can take focus: "
+                        + entry.inputConfig);
+            }
+            String coordinates = null;
+            for (final ShellBounds bounds : unmatched) {
+                coordinates = frameInputCoordinates(entry.frame, bounds, window, geometry);
+                if (coordinates != null) {
+                    unmatched.remove(bounds);
+                    break;
+                }
+            }
+            if (coordinates == null) {
+                throw new IOException(label + " input frame is misaligned: " + entry.frame
+                        + ", normalized=" + geometry.inputFrame(entry.frame)
+                        + ", expected " + describeBounds(expected));
+            }
+            if (detail.length() > 0) {
+                detail.append("; ");
+            }
+            detail.append(inputWindowDetail(entry, coordinates));
+        }
+        return "frame-task=" + frameTaskId + ", " + detail;
+    }
+
+    /**
+     * How an input window's {@code frame} places it at display {@code expected}: in display,
+     * transformed or window-local coordinates. Null when it is elsewhere.
+     */
+    private static String frameInputCoordinates(
+            final TaskInputWindowParser.Frame frame,
+            final ShellBounds expected,
+            final ShellBounds window,
+            final DesktopSelfTestGeometry geometry) {
+        if (frame.left == expected.left() && frame.top == expected.top()
+                && frame.right == expected.right() && frame.bottom == expected.bottom()) {
+            return "display";
+        }
+        final Rect transformed = geometry.inputFrame(frame);
+        if (transformed.left == expected.left() && transformed.top == expected.top()
+                && transformed.right == expected.right()
+                && transformed.bottom == expected.bottom()) {
+            return geometry.transformedInputCoordinatesLabel();
+        }
+        return frame.left == expected.left() - window.left()
+                && frame.top == expected.top() - window.top()
+                && frame.right == expected.right() - window.left()
+                && frame.bottom == expected.bottom() - window.top()
+                ? "task-local" : null;
+    }
+
+    /**
+     * Waits until the fixture window of {@code taskId} lays out across {@code content}, in display
+     * coordinates, and accepts pointer input there, and returns where the dispatcher places it.
+     * An application that keeps an earlier size shows clipped or leaves part of its window empty.
+     */
+    static String awaitApplicationInputFrame(
+            final int displayId,
+            final int taskId,
+            final Rect content,
+            final DesktopSelfTestGeometry geometry) throws IOException {
+        final ShellBounds expected = shellBounds(content);
+        final long deadline = SystemClock.uptimeMillis() + STEP_TIMEOUT_MILLIS;
+        String last = "absent";
+        do {
+            final String dump = FrameworkInputSnapshotSource.readRemote();
+            for (final TaskInputWindowParser.Entry entry
+                    : TaskInputWindowParser.findTaskWindows(dump, taskId)) {
+                if (!DesktopSelfTestTasks.hasClass(entry.title, FIXTURE_CLASS)) {
+                    continue;
+                }
+                final String coordinates = frameInputCoordinates(
+                        entry.frame, expected, expected, geometry);
+                last = inputWindowDetail(entry, coordinates == null ? "elsewhere" : coordinates);
+                if (coordinates != null && entry.displayId == displayId
+                        && !entry.hasConfig("NOT_VISIBLE")) {
+                    requireInputWindow(entry, displayId, "application", false);
+                    return inputWindowDetail(entry, coordinates);
+                }
+            }
+            BoundedStateAwaiter.pause(BoundedStateAwaiter.Reason.INPUT_FOCUS, POLL_MILLIS);
+        } while (SystemClock.uptimeMillis() < deadline);
+        throw new IOException("the application window of task " + taskId
+                + " did not lay out across " + format(expected) + "; last=" + last);
+    }
+
+    private static String describeBounds(final List<ShellBounds> bounds) {
+        final StringBuilder text = new StringBuilder();
+        for (final ShellBounds entry : bounds) {
+            if (text.length() > 0) {
+                text.append(',');
+            }
+            text.append(format(entry));
+        }
+        return text.toString();
+    }
+
     private static TaskInputWindowParser.Entry requireInputWindow(
             final TaskInputWindowParser.Entry entry,
             final int displayId,
             final String label) throws IOException {
+        return requireInputWindow(entry, displayId, label, true);
+    }
+
+    /**
+     * Requires a visible input window on {@code displayId} that accepts pointer input; a trusted
+     * overlay when {@code trusted}, as Android's caption windows are.
+     */
+    private static TaskInputWindowParser.Entry requireInputWindow(
+            final TaskInputWindowParser.Entry entry,
+            final int displayId,
+            final String label,
+            final boolean trusted) throws IOException {
         if (entry == null) {
             throw new IOException(label + " input window is absent");
         }
@@ -2634,7 +3149,7 @@ final class DesktopSelfTestInputSuite {
         if (entry.hasConfig("NOT_VISIBLE")) {
             throw new IOException(label + " input window is not visible");
         }
-        if (!entry.hasConfig("TRUSTED_OVERLAY")) {
+        if (trusted && !entry.hasConfig("TRUSTED_OVERLAY")) {
             throw new IOException(label + " input window is not trusted");
         }
         if (!entry.hasInputChannel()) {
@@ -2664,7 +3179,7 @@ final class DesktopSelfTestInputSuite {
         }
     }
 
-    private static void requireProductionPointerClick(
+    static void requireProductionPointerClick(
             final int displayId,
             final int x,
             final int y) throws IOException {
@@ -2685,6 +3200,26 @@ final class DesktopSelfTestInputSuite {
         ShellAccess.run(testPointerGestureCommand(
                 "long-press " + displayId + " " + x + " " + y
                         + " " + duration));
+    }
+
+    /**
+     * Drags the mouse with its primary button pressed from ({@code startX}, {@code startY}) to
+     * ({@code endX}, {@code endY}) on {@code displayId} in display coordinates, as a user drags a
+     * window's title bar or border; no production action drags.
+     */
+    static void requireMouseDrag(
+            final int displayId,
+            final int startX,
+            final int startY,
+            final int endX,
+            final int endY,
+            final long durationMillis) throws IOException {
+        final String output = ShellAccess.run(testPointerGestureCommand(
+                "drag " + displayId + " " + startX + " " + startY
+                        + " " + endX + " " + endY + " " + durationMillis));
+        if (output == null || !output.contains("pointer-dragged")) {
+            throw new IOException("mouse drag was not injected: " + output);
+        }
     }
 
     private static String testPointerGestureCommand(final String arguments) {
@@ -2711,12 +3246,15 @@ final class DesktopSelfTestInputSuite {
     private static final class MaximizedTaskPair {
         final Rect firstBounds;
         final Rect secondBounds;
+        final MaximizedPresentation presentation;
 
         MaximizedTaskPair(
                 final Rect firstBounds,
-                final Rect secondBounds) {
+                final Rect secondBounds,
+                final MaximizedPresentation presentation) {
             this.firstBounds = new Rect(firstBounds);
             this.secondBounds = new Rect(secondBounds);
+            this.presentation = presentation;
         }
 
         boolean sameBounds(final MaximizedTaskPair other) {
@@ -2726,7 +3264,8 @@ final class DesktopSelfTestInputSuite {
         }
 
         String describe() {
-            return "first=" + firstBounds + ", second=" + secondBounds;
+            return "first=" + firstBounds + ", second=" + secondBounds
+                    + ", presentation=" + presentation;
         }
     }
 

@@ -53,6 +53,7 @@ public final class FullscreenSubmissionRegressionTest {
                     void reparent(Object transaction, Object token, Object parent, boolean top) {}
                     void setBounds(Object transaction, Object token, Rect bounds) {}
                     void reorder(Object transaction, Object token, boolean top, boolean parents) {}
+                    void reorder(Object transaction, Object token, boolean top) {}
                 }
                 static class FrameworkRuntime {
                     static FrameworkRuntime current() { return new FrameworkRuntime(); }
@@ -62,6 +63,10 @@ public final class FullscreenSubmissionRegressionTest {
                     static Object requireTaskToken(Object service, int display, int id) { return id; }
                     static Object requireTask(Object service, int display, int id) { return id; }
                     static int getTaskWindowingMode(Object task) { return 1; }
+                    static List<Object> getTasks(Object service, int display) { return List.of(); }
+                    static int getTaskId(Object task) { return (Integer) task; }
+                    static int getTaskDisplayAreaFeatureId(Object task) { return 1; }
+                    static Object getTaskToken(Object task) { return task; }
                 }
                 static class DesktopTaskDensity {
                     static final int UNCHANGED = -1;
@@ -110,6 +115,7 @@ public final class FullscreenSubmissionRegressionTest {
                 public static void verify() throws Exception {
                     Fixture f = new Fixture();
                 """ + scenario + "}\n" + RuntimeSourceFixture.methods(
-                "ShellFullscreenTaskPlanes", "applyStableOrder", "addPlaneFocusabilityOperations"));
+                "ShellFullscreenTaskPlanes", "applyStableOrder", "addPlaneFocusabilityOperations",
+                "withdrawPlaneFocus", "residentTokens"));
     }
 }

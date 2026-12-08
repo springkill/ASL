@@ -37,6 +37,10 @@ public class DesktopSelfTestActivity extends Activity {
             BuildConfig.APPLICATION_ID + ".action.SELF_TEST_LAUNCH_CHILD";
     static final String ACTION_RECREATE =
             BuildConfig.APPLICATION_ID + ".action.SELF_TEST_RECREATE";
+    static final String ACTION_MOVE_TO_BACK =
+            BuildConfig.APPLICATION_ID + ".action.SELF_TEST_MOVE_TO_BACK";
+    static final String ACTION_FINISH =
+            BuildConfig.APPLICATION_ID + ".action.SELF_TEST_FINISH";
     static final String EXTRA_CHILD_TOKEN = "self_test_child_token";
     private static final int CHILD_REQUEST_CODE = 1;
     static final String EXTRA_IMMERSIVE = "self_test_immersive";
@@ -78,6 +82,12 @@ public class DesktopSelfTestActivity extends Activity {
                         recordImmersiveFrame(enabled);
                     } else if (ACTION_RECREATE.equals(intent.getAction())) {
                         recreate();
+                    } else if (ACTION_MOVE_TO_BACK.equals(intent.getAction())) {
+                        // An application minimizes itself, as a Linux client's host does.
+                        moveTaskToBack(true);
+                    } else if (ACTION_FINISH.equals(intent.getAction())) {
+                        // An application closes itself, as its last Activity finishes.
+                        finish();
                     } else if (ACTION_LAUNCH_CHILD.equals(intent.getAction())) {
                         // Exercise the app-owned ActivityStarter/result path,
                         // not MagicDesk's new-task launch gateway.
@@ -96,6 +106,11 @@ public class DesktopSelfTestActivity extends Activity {
         super.onCreate(savedInstanceState);
         getWindow().addFlags(
                 WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        // The fixture never asks for a soft keyboard. On a large screen Android
+        // still shows one for a focused editor when the window opens, whatever
+        // showSoftInputOnFocus says, and it can cover the desktop under test.
+        getWindow().setSoftInputMode(
+                WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
         mExpectedDisplayId = getIntent().getIntExtra(
                 EXTRA_DISPLAY_ID, Display.INVALID_DISPLAY);
         mAllowDisplayMove = getIntent().getBooleanExtra(
@@ -113,6 +128,8 @@ public class DesktopSelfTestActivity extends Activity {
         final IntentFilter commands = new IntentFilter(ACTION_SET_IMMERSIVE);
         commands.addAction(ACTION_LAUNCH_CHILD);
         commands.addAction(ACTION_RECREATE);
+        commands.addAction(ACTION_MOVE_TO_BACK);
+        commands.addAction(ACTION_FINISH);
         registerReceiver(
                 mCommandReceiver,
                 commands,

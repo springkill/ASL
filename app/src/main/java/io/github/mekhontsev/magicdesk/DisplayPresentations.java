@@ -193,6 +193,16 @@ final class DisplayPresentations {
         return session;
     }
 
+    /** True while a shown viewer, of any source, presents on {@code displayId}. Any thread. */
+    static boolean presentsOn(int displayId) {
+        synchronized (SESSIONS) {
+            for (Session session : SESSIONS.values()) {
+                if (!session.closed && session.visible && session.output.id == displayId) return true;
+            }
+        }
+        return false;
+    }
+
     static boolean canAttachOutput(DesktopDisplayInfo source, DesktopDisplayInfo output) {
         try { validate(source, output, true); return true; }
         catch (IllegalArgumentException | IllegalStateException unavailable) { return false; }
@@ -440,6 +450,8 @@ final class DisplayPresentations {
                         + " host=" + (session.presentationWindow ? "presentation" : "activity")
                         + " ready=" + session.ready + " closed=" + session.closed);
         if (session.listener != null) session.listener.changed();
+        // The phone-screen control depends on whether the phone shows a viewer.
+        DesktopRuntimeBridge.refreshDesktopControls();
     }
 
     static void attached(Session session) {
@@ -456,8 +468,10 @@ final class DisplayPresentations {
 
     static void visibilityChanged(Session session, boolean visible) {
         if (session.closed) return;
+        boolean changed = session.visible != visible;
         session.visible = visible;
         if (!visible && session.change != null) session.change.suspended(session);
+        if (changed) DesktopRuntimeBridge.refreshDesktopControls();
     }
 
     static void detached(Session session) {

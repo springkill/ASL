@@ -86,8 +86,12 @@ final class DesktopInputRoutingOwnership implements InputRoutingLease.Storage {
                 if (previousPort != null && (previousPort < 0 || previousPort > 255)) {
                     throw new IOException("invalid previous physical display port");
                 }
+                final String retargetFrom = value.optString("retargetFrom", "");
+                if (!retargetFrom.isEmpty()) {
+                    validate(retargetFrom);
+                }
                 if (entries.put(port, new InputRoutingLease.Entry(target, previousId,
-                        previousPort)) != null) {
+                        previousPort, retargetFrom.isEmpty() ? null : retargetFrom)) != null) {
                     throw new IOException("duplicate owned input port");
                 }
             }
@@ -108,11 +112,16 @@ final class DesktopInputRoutingOwnership implements InputRoutingLease.Storage {
                 validate(item.getKey());
                 final InputRoutingLease.Entry entry = item.getValue();
                 validate(entry.target);
-                values.put(new JSONObject().put("port", item.getKey()).put("target", entry.target)
+                final JSONObject value = new JSONObject().put("port", item.getKey()).put("target", entry.target)
                         .put("previousUniqueId", entry.previousUniqueId == null
                                 ? JSONObject.NULL : entry.previousUniqueId)
                         .put("previousDisplayPort", entry.previousDisplayPort == null
-                                ? JSONObject.NULL : entry.previousDisplayPort));
+                                ? JSONObject.NULL : entry.previousDisplayPort);
+                if (entry.retargetFrom != null) {
+                    validate(entry.retargetFrom);
+                    value.put("retargetFrom", entry.retargetFrom);
+                }
+                values.put(value);
             }
             return new JSONObject().put("bootId", bootId).put("ports", values).toString();
         } catch (JSONException error) {

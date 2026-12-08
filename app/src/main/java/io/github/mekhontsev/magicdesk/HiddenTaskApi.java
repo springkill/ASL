@@ -222,6 +222,27 @@ final class HiddenTaskApi {
                 + " not found on display " + displayId);
     }
 
+    /**
+     * The root task that orders a task among the windows of its task area: the task itself when
+     * it is a root, or the root that holds it, such as the window root of a window that MagicDesk
+     * frames. A hierarchy reorder that excludes parents must move this container, not its child.
+     */
+    static Object requireWindowRootToken(final Object service, final int displayId,
+            final int taskId) throws ReflectiveOperationException {
+        for (final Object root : getRootTaskInfos(service, displayId)) {
+            if (getTaskId(root) == taskId) {
+                return getTaskToken(root);
+            }
+            for (final int child : getRootTaskChildTaskIds(root)) {
+                if (child == taskId) {
+                    return getTaskToken(root);
+                }
+            }
+        }
+        throw new IllegalStateException("task " + taskId
+                + " has no root on display " + displayId);
+    }
+
     static int getTaskId(final Object task)
             throws ReflectiveOperationException {
         return getIntField(task, "taskId");

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="display_linux_desktop">Bureau Linux ici</string>
+    <string name="display_linux_desktop_none">Aucune session graphique Linux en cours ne fournit de bureau complet. Démarrez-en une dans Graphismes Linux.</string>
+    <string name="display_arrangement_title">Disposition des écrans</string>
+    <string name="display_arrangement_hint">Faites glisser les écrans selon leur position réelle. Le pointeur passe par les bords qui se touchent.</string>
+    <string name="display_arrangement_single">Connectez ou créez un autre écran pour disposer les écrans.</string>
+    <string name="settings_pointer_crosses_displays">Déplacer le pointeur entre les bords des écrans</string>
+    <string name="settings_retain_shortcut_filter">Garder le service d\'accessibilité des raccourcis après la fermeture du bureau</string>
+</resources>

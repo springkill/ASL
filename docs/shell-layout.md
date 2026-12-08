@@ -100,6 +100,18 @@ viewport content. An external reservation that moves the panel inward suppresses
 that paint/input extension; removing the reservation restores it in the same pass.
 Protocol family paint extensions remain relative to their own surfaces.
 
+A top panel spanning its whole edge becomes a status band while the viewport has
+a status-bar inset and the accessibility overlay owner is connected. Android
+keeps that bar shown with freeform windows and places them below it, so the
+strip holds no windows. The band uses `OUTPUT` placement from the top edge, is
+at least as tall as the inset, and replaces the inset paint extension. Its
+placement-relative reservation is clipped to content as usual: windows keep the
+inset and move only for a band taller than it. Auto-hide does not conceal a band,
+so its application reservation follows `reserveSpace` alone. Fullscreen policy,
+which gives an application the whole display, conceals a band to its reveal edge
+with the other panels, uncovering Android's status bar. When the overlay owner
+connects or leaves, `DesktopLayoutController` re-resolves the layout.
+
 `DesktopLayoutController` passes each panel's content, paint and output rectangles
 to the existing chrome host. Window placement, popups and the icon-grid viewport
 consume the shared `workArea` and `panelArea`; there is no separate native work-area
@@ -108,14 +120,17 @@ or focus manager. Translucent panel backgrounds do not reduce control opacity.
 Start, overview, notifications and quick controls submit measured sizes and
 `ShellPanelPlacement` intents. Popup placement resolves anchors, edge flipping and
 clamping centrally. Native component popups select their owning panel and open on
-its inward side on any edge. A retained popup follows its owner's geometry and
-edge changes; removing or unmapping the owner dismisses it. Child popups close
+its inward side on any edge. A popup of one control in a panel, such as a tray icon,
+the hidden-task button or the keyboard layout, is also centered on that control
+along the panel and stops its gap inside either end of the panel area. A retained
+popup follows its owner's geometry and edge changes; removing or unmapping the owner dismisses it. Child popups close
 before their parent. The first native panel is only the fallback for callers
 without a matching component.
 
 `DesktopPanelWindowController` materializes the resolved geometry in application
 panel windows. Geometry changes update existing windows rather than detaching
-them or reacquiring focus. Its host-token lifecycle, focus-acknowledgement gate,
+them or reacquiring focus; showing the visible panel again with the same input flags,
+for a new page, title or content size, also updates its window in place. Its host-token lifecycle, focus-acknowledgement gate,
 IME targeting and modal-child input behavior remain platform responsibilities.
 Neither keyboard intent nor a geometry binding grants focus by itself.
 
@@ -208,7 +223,33 @@ or pixel-only repaints. Ordinary application hosts retain their existing behavio
 Native panel concealment/reveal and IME visibility keep their existing presentation
 policy without discarding layout intents or moving the stable viewport.
 `DesktopTaskbarHost` and `DesktopChromeActivity` own one bounded child window per
-panel under the same chrome token. Reveal strips lie on each panel's physical
+panel under the same chrome token. A status band is instead a non-focusable
+`TYPE_ACCESSIBILITY_OVERLAY` window from `DesktopShortcutService`'s window
+context, the only application-available layer above the status bar. Overlays are
+also above the keyguard and notification shade, so the chrome activity removes
+band windows while it is stopped or while the observer reports a shown shade; if
+the overlay rejects the window, the panel stays an ordinary child window. Themes
+without a status band use the strip as the title bar of the topmost maximized
+window: `DesktopTitleBand` reads the shell task catalog and supplies one extra
+band surface with the window's icon and title; double-clicking it restores the
+window. Android lays freeform windows out below the status bar, so a freeform
+caption cannot move into the strip. While the band can host window controls, which
+needs a strip that no theme panel covers and the accessibility overlay, a window
+filling the work area is presented without Android's caption instead, and the band
+carries its Back, minimize, restore and close controls. A window that keeps its
+caption keeps its controls there, which the band would only repeat. A window that
+Desktop [frames](architecture-windows.md#magicdesk-window-frames) fills the work
+area the same way: without its title bar and border while the band hosts its
+controls, and with its title bar, which then has them, otherwise. The band
+reports that capability as unknown until the layout is measured, so maximized
+windows keep their presentation meanwhile; see
+[captionless maximized windows](architecture-windows.md#captionless-maximized-windows).
+The band follows the stacking order, not focus: it keeps the topmost
+non-minimized maximized window while a window floats above it or Desktop chrome
+such as an open menu holds focus, painting its title and controls with the
+theme's inactive `muted` role until the window is active again, and hides only
+when a fullscreen window above covers the strip. The theme's window frame places
+its controls and title; a centered title is centered on the whole strip. Reveal strips lie on each panel's physical
 output edge and retain only its long-axis span. Reveal hit testing and popup
 interaction-owner checks use the individual rectangles, never their bounding box:
 floating gaps and spaces between panels remain outside native input. Touch reveal
@@ -358,7 +399,11 @@ and [EWMH](https://specifications.freedesktop.org/wm/latest-single/).
 ## Workspace Tasks
 
 `DesktopShellTasks` publishes the selected workspace's managed tasks from its
-existing observer into `ShellTaskCatalog`. Handles are opaque and lifetime-bound;
+existing observer into `ShellTaskCatalog`. It selects them with
+`DesktopManagedTaskPolicy.isControllableApplicationTask`, the predicate that
+Desktop's window commands use, so the title strip can carry the controls of
+every window that drops Android's caption. That set also includes the
+self-test's fixtures while a self-test runs. Handles are opaque and lifetime-bound;
 a removed task or changed application identity cannot inherit an old action target.
 Unknown observation preserves metadata but refuses actions. Activation, close,
 maximize, conceal/restore and fullscreen requests use the existing task gateway and never operate

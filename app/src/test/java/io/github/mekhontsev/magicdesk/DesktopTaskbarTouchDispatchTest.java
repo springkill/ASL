@@ -47,11 +47,14 @@ public final class DesktopTaskbarTouchDispatchTest {
                         }
                     }
                 }
+                record Definition(boolean statusBand) { }
+                static boolean mBandsHidden;
                 static class Panel extends FrameLayout {
                     boolean hiddenTouch, mEdgeHidden;
                     int mDisplayId;
+                    Definition definition = new Definition(false);
                     final Dock dock = new Dock();
-                """ + RuntimeSourceFixture.methods("DesktopChromeActivity", "dispatchTouchEvent") + """
+                """ + RuntimeSourceFixture.methods("DesktopChromeActivity", "edgeHidden", "dispatchTouchEvent") + """
                 }
                 static void drain() { while (!queue.isEmpty()) queue.remove().run(); }
                 static void reset() { drain(); events.clear(); attached = true; }
@@ -87,6 +90,23 @@ public final class DesktopTaskbarTouchDispatchTest {
                         drain();
                         check(events.contains("click"), "next ordinary tap was consumed");
                     }
+                    // Auto-hide does not conceal a status band, so its taps are not reveals.
+                    reset();
+                    Panel band = new Panel(); band.mEdgeHidden = true; band.definition = new Definition(true);
+                    band.dispatchTouchEvent(new MotionEvent(MotionEvent.ACTION_DOWN));
+                    band.dispatchTouchEvent(new MotionEvent(MotionEvent.ACTION_UP));
+                    drain();
+                    check(events.contains("click"), "status band tap became a reveal gesture: " + events);
+                    check(!band.hiddenTouch, "status band tracked a reveal gesture");
+                    // Fullscreen policy conceals it with the other panels.
+                    reset();
+                    mBandsHidden = true;
+                    check(band.dispatchTouchEvent(new MotionEvent(MotionEvent.ACTION_DOWN)), "concealed band down escaped");
+                    band.dispatchTouchEvent(new MotionEvent(MotionEvent.ACTION_UP));
+                    drain();
+                    mBandsHidden = false;
+                    check(events.stream().noneMatch(e -> e.startsWith("control:")) && !events.contains("click"),
+                            "concealed status band clicked its controls: " + events);
                     reset();
                     Panel panel = new Panel(); panel.handled = false;
                     check(!panel.dispatchTouchEvent(new MotionEvent(MotionEvent.ACTION_OUTSIDE)),

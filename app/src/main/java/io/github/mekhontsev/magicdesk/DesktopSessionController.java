@@ -75,6 +75,7 @@ final class DesktopSessionController {
                     preparedTarget, resolvedPolicy);
             SecondaryDisplayWindowing.prepare(preparedTarget.workspaceDisplayId);
             DesktopSystemTheme.prepare();
+            DesktopDisplayDensity.synchronize();
             homeAcquisition = DesktopHomeRoleLease.activate(homeAcquisition);
             final Boolean visibleTaskSnapshot =
                     MagicDeskRuntime.hasVisibleAppTaskSnapshot(

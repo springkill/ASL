@@ -7,6 +7,7 @@ import org.json.JSONTokener;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
 import static io.github.mekhontsev.magicdesk.ShellAppearanceSchema.name;
 import static io.github.mekhontsev.magicdesk.ShellAppearanceSchema.invalid;
@@ -64,7 +65,29 @@ final class ShellAppearanceJson {
                                 resourceRoot.optString("bundle", ""), iconAssets, resourceRoot.optString("font", ""), resourceRoot.optString("wallpaper", ""),
                                 ShaderWallpaperJson.parse(resourceRoot.optJSONObject("shader")),
                                 value(ShellResources.WallpaperFit.class, resourceRoot.optString("wallpaperFit", "cover"))),
-                ShellControlsJson.parse(root.optJSONObject("controls")));
+                ShellControlsJson.parse(root.optJSONObject("controls")),
+                windowFrame(object(root, "windowFrame")));
+    }
+
+    private static ShellWindowFrame windowFrame(JSONObject input) throws JSONException {
+        var defaults = ShellWindowFrame.defaults();
+        return new ShellWindowFrame(input.optInt("titleHeightDp", defaults.titleHeightDp()),
+                input.optInt("borderDp", defaults.borderDp()), input.optInt("radiusDp", defaults.radiusDp()),
+                value(ShellAppearance.Alignment.class, input.optString("title", name(defaults.title()))),
+                value(ShellWindowFrame.Side.class, input.optString("controls", name(defaults.controls()))),
+                framePaint(object(input, "active"), defaults.active()),
+                framePaint(object(input, "inactive"), defaults.inactive()));
+    }
+
+    private static ShellWindowFrame.Paint framePaint(JSONObject input, ShellWindowFrame.Paint fallback) {
+        return new ShellWindowFrame.Paint(role(input, "fill", fallback.fill()), role(input, "content", fallback.content()));
+    }
+
+    private static JSONObject encodeWindowFrame(ShellWindowFrame value) throws JSONException {
+        return new JSONObject().put("titleHeightDp", value.titleHeightDp()).put("borderDp", value.borderDp())
+                .put("radiusDp", value.radiusDp()).put("title", name(value.title())).put("controls", name(value.controls()))
+                .put("active", new JSONObject().put("fill", name(value.active().fill())).put("content", name(value.active().content())))
+                .put("inactive", new JSONObject().put("fill", name(value.inactive().fill())).put("content", name(value.inactive().content())));
     }
 
     private static java.util.Map<UiColor, Integer> colors(JSONObject input) throws JSONException {
@@ -84,6 +107,21 @@ final class ShellAppearanceJson {
             colors.put(name(role), color == null ? JSONObject.NULL : String.format(Locale.ROOT, "#%06X", color & 0xffffff));
         }
         return colors;
+    }
+
+    private static List<ShellComposition.StatusItem> statusItems(JSONObject item, ShellComposition.Kind kind, String path)
+            throws JSONException {
+        if (kind != ShellComposition.Kind.STATUS) return List.of();
+        JSONArray requested = item.optJSONArray("indicators");
+        if (requested == null) return List.of(ShellComposition.StatusItem.values());
+        var items = new ArrayList<ShellComposition.StatusItem>();
+        for (int i = 0; i < requested.length(); i++) {
+            var value = value(ShellComposition.StatusItem.class, requested.getString(i));
+            if (items.contains(value)) throw invalid(path + "/indicators/" + i, "indicator already present");
+            items.add(value);
+        }
+        if (items.isEmpty()) throw invalid(path + "/indicators", "at least one indicator is required");
+        return items;
     }
 
     private static ShellComposition composition(JSONObject input) throws JSONException {
@@ -107,14 +145,16 @@ final class ShellAppearanceJson {
             if (kind != ShellComposition.Kind.SPACER && !seen.add(kind)) throw invalid(path + "/type", "component already present");
             if (item.has("label") && kind != ShellComposition.Kind.START) throw invalid(path + "/label", "only valid for start");
             if (item.has("clock") && kind != ShellComposition.Kind.CLOCK) throw invalid(path + "/clock", "only valid for clock");
-            if (item.has("battery") && kind != ShellComposition.Kind.BATTERY) throw invalid(path + "/battery", "only valid for battery");
+            if (item.has("battery") && kind != ShellComposition.Kind.STATUS) throw invalid(path + "/battery", "only valid for status");
+            if (item.has("indicators") && kind != ShellComposition.Kind.STATUS) throw invalid(path + "/indicators", "only valid for status");
             if (item.has("indicator") && kind != ShellComposition.Kind.TASKS) throw invalid(path + "/indicator", "only valid for tasks");
             components.add(new ShellComposition.Component(kind, item.optInt("widthDp", 0), item.optInt("minViewportDp", 0),
                     value(ShellComposition.Visibility.class, item.optString("visibility", name(ShellComposition.Component.of(kind).visibility()))),
                     item.optString("label", ""), value(ShellComposition.Clock.class, item.optString("clock", "time")),
                     value(ShellComposition.Group.class, item.optString("group", "start")),
                     value(ShellComposition.Battery.class, item.optString("battery", "percent")),
-                    value(ShellComposition.Indicator.class, item.optString("indicator", "line"))));
+                    value(ShellComposition.Indicator.class, item.optString("indicator", "line")),
+                    statusItems(item, kind, path)));
             }
             JSONObject barStyle = object(panel, "style");
             JSONObject hover = object(barStyle, "hover");
@@ -134,7 +174,7 @@ final class ShellAppearanceJson {
         JSONArray requested = start.optJSONArray("sections");
         if (requested == null) sections.addAll(defaults.start().sections());
         else for (int i = 0; i < requested.length(); i++) sections.add(value(ShellComposition.Section.class, requested.getString(i)));
-        if (!sections.contains(ShellComposition.Section.APPS)) throw invalid("/composition/start/sections", "apps is required");
+        if (!sections.contains(ShellComposition.Section.ANDROID)) throw invalid("/composition/start/sections", "android is required");
         return new ShellComposition(panels, new ShellComposition.Start(sections,
                 value(ShellComposition.Presentation.class, start.optString("presentation", "grid")),
                 start.optInt("tileWidthDp", defaults.start().tileWidthDp()), start.optInt("iconSizeDp", 44),
@@ -151,7 +191,12 @@ final class ShellAppearanceJson {
                     .put("minViewportDp", c.minViewportDp()).put("visibility", name(c.visibility())).put("group", name(c.group()));
             if (c.type() == ShellComposition.Kind.START) item.put("label", c.label());
             if (c.type() == ShellComposition.Kind.CLOCK) item.put("clock", name(c.clock()));
-            if (c.type() == ShellComposition.Kind.BATTERY) item.put("battery", name(c.battery()));
+            if (c.type() == ShellComposition.Kind.STATUS) {
+                item.put("battery", name(c.battery()));
+                JSONArray indicators = new JSONArray();
+                for (var indicator : c.status()) indicators.put(name(indicator));
+                item.put("indicators", indicators);
+            }
             if (c.type() == ShellComposition.Kind.TASKS) item.put("indicator", name(c.indicator()));
             components.put(item);
         }
@@ -171,11 +216,12 @@ final class ShellAppearanceJson {
         for (var icon : value.resources().icons().entrySet()) icons.put(name(icon.getKey()), name(icon.getValue()));
         JSONObject assets = new JSONObject();
         for (var icon : value.resources().iconAssets().entrySet()) assets.put(name(icon.getKey()), icon.getValue());
-        return new JSONObject().put("version", 6).put("colors", encodeColors(value.palette().overrides()))
+        return new JSONObject().put("version", 7).put("colors", encodeColors(value.palette().overrides()))
                 .put("palette", new JSONObject().put("source", name(value.palette().source()))
                         .put("mode", name(value.palette().mode())).put("highContrast", value.palette().highContrast())
                         .put("light", encodeColors(value.palette().overrides(false))).put("dark", encodeColors(value.palette().overrides(true))))
                 .put("controls", ShellControlsJson.encode(value.controls()))
+                .put("windowFrame", encodeWindowFrame(value.windowFrame()))
                 .put("typography", new JSONObject().put("font", name(value.typography().font())).put("scale", Float.valueOf(value.typography().scale())))
                 .put("shape", new JSONObject().put("radiusScale", Float.valueOf(value.shape().radiusScale())).put("borderDp", Float.valueOf(value.shape().borderDp())))
                 .put("backdrop", encodeBackdrop(value.backdrop()))

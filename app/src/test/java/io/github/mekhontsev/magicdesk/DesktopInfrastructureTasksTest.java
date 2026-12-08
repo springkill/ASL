@@ -1,6 +1,8 @@
 package io.github.mekhontsev.magicdesk;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
@@ -30,9 +32,41 @@ public final class DesktopInfrastructureTasksTest {
         assertFalse(DesktopInfrastructureTasks.isComponentName(null));
     }
 
-    private static String componentName(final String className) {
-        return BuildConfig.APPLICATION_ID + "/."
-                + className;
+    @Test
+    public void identifiesItsClassesWhateverPackageInstallsThem() {
+        // Android reports the full class name when the installed package is
+        // not the Java namespace, as in a side-by-side build.
+        final String sideBySide = "io.github.mekhontsev.magicdesk.adbtest";
+        final String chrome = DesktopChromeActivity.class.getName();
+        assertEquals(chrome, DesktopHostComponents.className(sideBySide, sideBySide + "/" + chrome));
+        assertEquals(sideBySide + ".Local",
+                DesktopHostComponents.className(sideBySide, sideBySide + "/.Local"));
+        assertNull(DesktopHostComponents.className(sideBySide,
+                "io.github.mekhontsev.magicdesk/" + chrome));
+        assertNull(DesktopHostComponents.className(sideBySide, sideBySide + "/"));
+        assertNull(DesktopHostComponents.className(sideBySide, null));
+        for (final Class<?> type : new Class<?>[]{DesktopChromeActivity.class,
+                TaskAreaBackstopActivity.class, PhoneHomePlaceholderActivity.class}) {
+            assertTrue(type.getName(), DesktopInfrastructureTasks.isComponentName(
+                    BuildConfig.APPLICATION_ID + "/" + type.getName()));
+        }
+        assertTrue(DesktopInfrastructureTasks.isUiComponentName(
+                BuildConfig.APPLICATION_ID + "/" + chrome));
+        assertTrue(DesktopInfrastructureTasks.isRegularLauncher(
+                BuildConfig.APPLICATION_ID + "/" + LauncherSecondaryHomeActivity.class.getName()));
+        assertTrue(DesktopHostComponents.isHostComponentName(
+                BuildConfig.APPLICATION_ID + "/" + DesktopActivity.class.getName()));
+    }
+
+    private static String componentName(final String simpleName) {
+        // Flattened as Android reports it: the short form only applies to a
+        // class inside the installed package, which a side-by-side build is not.
+        final String packageName = BuildConfig.APPLICATION_ID;
+        final String className = DesktopInfrastructureTasksTest.class.getPackageName()
+                + "." + simpleName;
+        return className.startsWith(packageName + ".")
+                ? packageName + "/" + className.substring(packageName.length())
+                : packageName + "/" + className;
     }
 
     @Test

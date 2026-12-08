@@ -11,14 +11,16 @@ public final class DesktopTaskbarHostOwnershipTest {
                 static final Map<Integer, DesktopChromeActivity> ACTIVITIES = new HashMap<>();
                 final int mDisplayId = 4;
                 List<Object> mPanels = List.of(new Object());
+                Object mStrip = new Object();
                 Object mEdgeInputListener;
-                boolean mReleased, mPresented = true, mEdgeHidden;
+                boolean mReleased, mPresented = true, mEdgeHidden, mBandsHidden;
                 int mEdgeHeight = 1;
                 static final class DesktopChromeActivity {
-                    int attached, detached;
+                    int attached, detached, strips;
                     void attachPanels(List<Object> panels) { attached++; }
+                    void attachStatusStrip(Object strip) { if (strip != null) strips++; }
                     void detachPanels() { detached++; }
-                    void setPresentation(boolean shown, boolean edge, int height) {}
+                    void setPresentation(boolean shown, boolean edge, boolean bands, int height) {}
                 }
                 public static void verify() {
                     Fixture oldHost = new Fixture(), replacement = new Fixture();
@@ -29,15 +31,18 @@ public final class DesktopTaskbarHostOwnershipTest {
                     HOSTS.put(4, replacement);
                     replacement.apply(activity);
                     check(activity.attached == 2, "initial hosts did not attach");
+                    check(activity.strips == 2, "status strip not attached with its panels");
                     check(oldHost.currentActivity() == null, "old host retained chrome ownership");
                     oldHost.apply(activity);
                     check(activity.attached == 2, "old host replaced the new taskbar");
+                    check(activity.strips == 2, "old host replaced the new status strip");
                     oldHost.release();
                     check(activity.detached == 0, "old host detached the new taskbar");
                     check(HOSTS.get(4) == replacement, "old release removed new registration");
                     replacement.release();
                     check(activity.detached == 1, "current host did not detach");
                     check(!HOSTS.containsKey(4), "released host remained registered");
+                    check(replacement.mStrip == null, "released host retained its status strip");
                     replacement.release();
                     check(activity.detached == 1, "release was not idempotent");
                 }

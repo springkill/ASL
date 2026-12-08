@@ -51,7 +51,9 @@ final class DesktopTaskSnapshotController {
                 DesktopTaskbarVisibilityPolicy.isVisible(
                         mActivity.getCurrentDisplayId()
                                 == android.view.Display.DEFAULT_DISPLAY,
-                        DesktopWorkspaceScene.resolve(snapshot.tasks),
+                        DesktopWorkspaceScene.resolve(snapshot.tasks,
+                                MagicDeskRuntime.windowingTasks(
+                                        mActivity.getCurrentDisplayId())),
                         mActivity.isTaskbarVisible()));
         mSnapshot = desktopSnapshot;
         if (activeTask != null

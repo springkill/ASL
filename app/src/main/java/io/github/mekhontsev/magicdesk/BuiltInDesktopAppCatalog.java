@@ -173,6 +173,7 @@ final class BuiltInDesktopAppCatalog {
         final Entry entry = find(target);
         if (entry == CONSOLE) return R.drawable.ic_file_console;
         if (entry == DISPLAY_VIEWER || entry == GRAPHICS) return R.drawable.ic_show_desktop;
+        if (entry == LINUX_INSTALL) return R.drawable.ic_linux_install;
         return 0;
     }
 
@@ -212,6 +213,17 @@ final class BuiltInDesktopAppCatalog {
         final List<Entry> result = new ArrayList<>();
         for (final Entry entry : ENTRIES) {
             if (entry.listedInLauncher) {
+                result.add(entry);
+            }
+        }
+        return Collections.unmodifiableList(result);
+    }
+
+    /** Tools for the Start MagicDesk section that are not already launcher activities; Settings has the footer. */
+    static List<Entry> startTools() {
+        final List<Entry> result = new ArrayList<>();
+        for (final Entry entry : searchEntries()) {
+            if (!entry.listedInLauncher && entry != SETTINGS && entry != APP_PRESENTATION_SETTINGS) {
                 result.add(entry);
             }
         }

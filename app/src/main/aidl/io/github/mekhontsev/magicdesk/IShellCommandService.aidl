@@ -10,6 +10,7 @@ import android.content.Intent;
 import android.content.pm.ShortcutInfo;
 import android.graphics.Rect;
 import android.graphics.Region;
+import android.os.Bundle;
 import android.os.IBinder;
 import android.os.ParcelFileDescriptor;
 import android.os.UserHandle;
@@ -71,16 +72,24 @@ interface IShellCommandService {
         int workBottom,
         int desktopHostTaskId,
         boolean homeRole,
-        in DesktopCompatibilityPolicy compatibility) = 12;
+        in DesktopCompatibilityPolicy compatibility,
+        // The title bar and border of framed windows; a title of 0 when Desktop frames none,
+        // or -1 while Desktop cannot yet say. See WindowFraming.
+        int windowFrameTitle,
+        int windowFrameBorder) = 12;
 
     void stopTaskObserver(ITaskObserverCallback callback) = 14;
 
     int[] startInputRouting(
         int displayId,
         boolean desktopShortcuts,
+        boolean retainShortcutFilter,
         IBinder ownerToken) = 18;
 
     void refreshInputRouting(IBinder ownerToken) = 19;
+
+    // Moves the owner's routed devices to another display in place (pointer edge crossing).
+    void retargetInputRouting(IBinder ownerToken, int displayId) = 168;
 
     void setInputKeyboardPlacement(IBinder ownerToken, boolean onAppDisplay) = 139;
     void requestInputKeyboard(IBinder ownerToken) = 154;
@@ -91,6 +100,9 @@ interface IShellCommandService {
     void stopInputRouting(IBinder ownerToken) = 20;
 
     int cleanupInputRouting() = 21;
+
+    // Keeps the Desktop shortcut filter enabled after its session, or restores it now.
+    void setShortcutFilterRetained(boolean retained) = 169;
 
     String[] getOwnedInputPorts() = 22;
 
@@ -204,6 +216,44 @@ interface IShellCommandService {
         int bottom,
         int densityDpi) = 61;
 
+    // Maximizes a desktop window as a captionless MULTI_WINDOW task at the given work area.
+    boolean maximizeCaptionlessTask(
+        ITaskObserverCallback callback,
+        int displayId,
+        int taskId,
+        int left,
+        int top,
+        int right,
+        int bottom,
+        int densityDpi) = 170;
+
+    // Frames a Desktop window with its configured title bar and border at window bounds, or
+    // moves and resizes a framed one there.
+    boolean frameDesktopWindow(
+        ITaskObserverCallback callback,
+        int displayId,
+        int taskId,
+        in Rect bounds) = 171;
+
+    // Returns a framed Desktop window to a freeform window at its window bounds.
+    boolean unframeDesktopWindow(
+        ITaskObserverCallback callback,
+        int displayId,
+        int taskId) = 172;
+
+    // Moves a running task of another display into a Desktop that frames its windows, shown in
+    // its frame by the transfer itself. Returns the transfer report that the transfer command
+    // prints; a surface reference, or null, names the desktop pixel the transfer samples.
+    String transferWindowedTask(
+        ITaskObserverCallback callback,
+        int displayId,
+        int taskId,
+        int sourceDisplayId,
+        in Rect bounds,
+        int densityDpi,
+        boolean captionless,
+        String surfaceReference) = 174;
+
     void startSelfTestTaskStackGuard(
         ITaskObserverCallback callback,
         int displayId,
@@ -254,7 +304,8 @@ interface IShellCommandService {
         int top,
         int right,
         int bottom,
-        int densityDpi) = 73;
+        int densityDpi,
+        boolean captionless) = 73;
 
     int launchDesktopHost(int displayId, String intentUri) = 75;
 
@@ -404,7 +455,8 @@ interface IShellCommandService {
         int top,
         int right,
         int bottom,
-        int densityDpi) = 112;
+        int densityDpi,
+        boolean captionless) = 112;
 
     int prepareDesktopChromeHost(
         ITaskObserverCallback callback,
@@ -484,7 +536,7 @@ interface IShellCommandService {
     boolean canCreateProtectedDisplay() = 141;
     void releaseDesktopTasks(int displayId, in int[] taskIds) = 142;
     String getHardwareKeyboardLayouts() = 143;
-    TaskCapture openTaskCapture(int taskId, in Rect region) = 144;
+    TaskCapture openTaskCapture(int taskId, in Rect region, int maxWidth, int maxHeight) = 144;
     boolean canCreateAlwaysUnlockedDisplay() = 145;
     io.github.mekhontsev.magicdesk.IBackgroundWorkLease acquireBackgroundWork(
         int displayId, String uniqueId, int appUid, long durationMillis,
@@ -506,4 +558,12 @@ interface IShellCommandService {
     boolean normalizeTaskScale(in FrameworkTaskSnapshot expected, float retainedScale) = 158;
     void sendDisplayKeys(int displayId, in int[] keys) = 159;
     void setPhoneTrayVisible(ITaskObserverCallback callback, int displayId, boolean visible) = 160;
+    Bundle readSystemControls(int displayId) = 161;
+    void setSystemControl(String toggle, boolean enabled) = 162;
+    void setDisplayBrightness(int displayId, float brightness) = 163;
+    List<Bundle> readWifiNetworks(boolean scan) = 164;
+    void connectWifiNetwork(int networkId) = 165;
+    List<Bundle> readBluetoothDevices() = 166;
+    boolean setBluetoothDeviceConnected(String address, boolean connected) = 167;
+    void restoreDesktopWindows(int displayId, in int[] taskIds, in Rect[] bounds) = 173;
 }

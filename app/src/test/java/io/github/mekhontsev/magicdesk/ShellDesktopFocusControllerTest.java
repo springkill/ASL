@@ -136,6 +136,10 @@ public final class ShellDesktopFocusControllerTest {
         assertTrue(ShellDesktopFocusController
                 .requiresParentReorderForMissingWindow(
                         FrameworkTaskSnapshot.WINDOWING_MODE_FREEFORM));
+        // A captionless maximized window is a standalone root as well.
+        assertTrue(ShellDesktopFocusController
+                .requiresParentReorderForMissingWindow(
+                        FrameworkTaskSnapshot.WINDOWING_MODE_MULTI_WINDOW));
         assertFalse(ShellDesktopFocusController
                 .requiresParentReorderForMissingWindow(
                         FrameworkTaskSnapshot.WINDOWING_MODE_FULLSCREEN));

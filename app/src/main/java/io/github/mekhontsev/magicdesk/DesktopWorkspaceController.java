@@ -300,10 +300,7 @@ final class DesktopWorkspaceController {
 
     private void storeApplicationShortcut(
             final DesktopApplicationShortcut shortcut) {
-        mFolder.createApplicationShortcut(shortcut, created ->
-                mActivity.setStatus(mActivity.getString(
-                        R.string.status_desktop_shortcut_added,
-                        shortcut.name)));
+        mFolder.createApplicationShortcut(shortcut, created -> { });
     }
 
     private void deleteApplicationShortcut(
@@ -312,9 +309,6 @@ final class DesktopWorkspaceController {
         final String itemId = fileItemId(file.relativePath);
         mFolder.delete(file, () -> {
             DesktopLayoutStore.remove(itemId);
-            mActivity.setStatus(mActivity.getString(
-                    R.string.status_desktop_shortcut_removed,
-                    label));
         });
     }
 
@@ -602,10 +596,6 @@ final class DesktopWorkspaceController {
                 move
                         ? FileOperationClipboard.Mode.MOVE
                         : FileOperationClipboard.Mode.COPY);
-        mActivity.setStatus(mActivity.getString(
-                move
-                        ? R.string.status_desktop_item_cut
-                        : R.string.status_desktop_item_copied));
     }
 
     void pasteFiles() {
@@ -712,12 +702,7 @@ final class DesktopWorkspaceController {
                 : webShortcut != null
                         ? webShortcut.url
                         : desktopAbsolutePath(file);
-        final AndroidClipboardGateway.OperationResult copied =
-                AndroidClipboardGateway.get(mActivity).writeText(
-                        file.displayName(), target, false);
-        if (copied.successful) {
-            mActivity.setStatus(R.string.file_manager_path_copied);
-        }
+        AndroidClipboardGateway.get(mActivity).writeText(file.displayName(), target, false);
     }
 
     void showFileProperties(final DesktopFile file) {
@@ -732,7 +717,6 @@ final class DesktopWorkspaceController {
     }
 
     void installApk(final DesktopFile file) {
-        mActivity.setStatus(R.string.file_manager_installing);
         mFolder.installApk(file);
     }
 
@@ -748,7 +732,6 @@ final class DesktopWorkspaceController {
     }
 
     void setWallpaper(final DesktopFile file) {
-        mActivity.setStatus(R.string.file_manager_setting_wallpaper);
         mFolder.setWallpaper(file);
     }
 
@@ -766,7 +749,7 @@ final class DesktopWorkspaceController {
     private void openFolderShortcut(
             final DesktopFolderShortcut shortcut) {
         if (!shortcut.available) {
-            mActivity.setStatus(R.string.desktop_shortcut_unavailable);
+            mActivity.setFailureStatus(mActivity.getString(R.string.desktop_shortcut_unavailable));
         }
         openBuiltInWindow(
                 FileManagerActivity.createIntent(
@@ -782,13 +765,13 @@ final class DesktopWorkspaceController {
             final DesktopLaunchArguments arguments) {
         if (!mActivity.launchDesktopShortcut(
                 shortcut, arguments, desktopFilePath)) {
-            mActivity.setStatus(R.string.desktop_shortcut_unavailable);
+            mActivity.setFailureStatus(mActivity.getString(R.string.desktop_shortcut_unavailable));
         }
     }
 
     private void openWebShortcut(final DesktopWebShortcut shortcut) {
         if (!mActivity.launchDesktopWebShortcut(shortcut)) {
-            mActivity.setStatus(R.string.desktop_shortcut_unavailable);
+            mActivity.setFailureStatus(mActivity.getString(R.string.desktop_shortcut_unavailable));
         }
     }
 
@@ -815,10 +798,7 @@ final class DesktopWorkspaceController {
     }
 
     void createFile(final String name, final boolean directory) {
-        mFolder.create(name, directory, created -> mActivity.setStatus(
-                mActivity.getString(
-                        R.string.status_desktop_entry_created,
-                        created.name)));
+        mFolder.create(name, directory, created -> { });
     }
 
     void renameFile(final DesktopFile file, final String newName) {
@@ -830,9 +810,6 @@ final class DesktopWorkspaceController {
         mFolder.rename(file, newName, renamed -> {
             final String newItemId = fileItemId(renamed.relativePath);
             DesktopLayoutStore.rename(previousItemId, newItemId);
-            mActivity.setStatus(mActivity.getString(
-                    R.string.status_desktop_entry_renamed,
-                    renamed.name));
         });
     }
 
@@ -844,9 +821,6 @@ final class DesktopWorkspaceController {
         }
         mFolder.delete(file, () -> {
             DesktopLayoutStore.remove(itemId);
-            mActivity.setStatus(mActivity.getString(
-                    R.string.status_desktop_entry_deleted,
-                    file.name));
         });
     }
 

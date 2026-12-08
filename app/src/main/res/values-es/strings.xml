@@ -160,7 +160,6 @@
     <string name="app_name">MagicDesk</string>
     <string name="section_apps">Apps</string>
     <string name="section_tools">Herramientas</string>
-    <string name="section_quick_controls">Controles rápidos</string>
     <string name="section_capture">Captura</string>
     <string name="section_recent">Recientes</string>
     <string name="section_running">En ejecución</string>
@@ -193,6 +192,7 @@
     <string name="action_pin">Anclar a la barra de tareas</string>
     <string name="action_unpin">Desanclar de la barra de tareas</string>
     <string name="action_close_window">Cerrar ventana</string>
+    <string name="action_minimize_window">Minimizar ventana</string>
     <string name="action_new_window">Nueva ventana</string>
     <string name="action_force_stop">Forzar detención de la app</string>
     <string name="action_app_widgets">Widgets</string>
@@ -200,6 +200,7 @@
     <string name="action_app_actions">Acciones de la app</string>
     <string name="action_window">Ventana</string>
     <string name="action_restore_window">Restaurar ventana</string>
+    <string name="action_maximize_window">Maximizar</string>
     <string name="action_arrange_window">Organizar</string>
     <string name="arrange_left">Mitad izquierda</string>
     <string name="arrange_right">Mitad derecha</string>
@@ -388,7 +389,6 @@
     <string name="file_manager_operation_progress">%1$d de %2$d</string>
     <string name="file_manager_operation_busy">Ya hay otra operación de archivos en curso</string>
     <string name="file_manager_operation_running">Operación de archivos</string>
-    <string name="status_desktop_file_operation_complete">Operación de archivos completada</string>
     <string name="file_manager_cancel">Cancelar</string>
     <string name="file_manager_delete_title">¿Eliminar permanentemente?</string>
     <string name="file_manager_delete_message">¿Eliminar %1$d elementos seleccionados? No se puede deshacer.</string>
@@ -532,17 +532,11 @@
     <string name="charge_separation_power_required">Conecta un cargador para activar la carga bypass</string>
     <string name="charge_separation_battery_required" formatted="false">La batería debe tener al menos un 20% para activar la carga bypass</string>
     <string name="charge_separation_privileged_required">La carga bypass requiere el servicio privilegiado</string>
-    <string name="status_charge_separation_enabled">Carga bypass activada</string>
-    <string name="status_charge_separation_disabled">Carga bypass desactivada</string>
     <string name="status_charge_separation_failed">No se pudo cambiar la carga bypass</string>
     <string name="badge_window">Ventana</string>
     <string name="badge_fullscreen">Pantalla completa</string>
-    <string name="tools_status_full">D%1$d | Teléfono %2$s | Shell %3$s | Atajos %4$s | %5$s</string>
-    <string name="tools_status_local">D%1$d | Shell %2$s | Atajos %3$s</string>
-    <string name="system_status_description">Acceso shell %1$s, escritorio %2$s, atajos %3$s</string>
     <string name="state_on">activado</string>
     <string name="state_off">desactivado</string>
-    <string name="state_ready">listo</string>
     <string name="state_unavailable">no disponible</string>
     <string name="tooltip_phone_screen">Pantalla del teléfono</string>
     <string name="keyboard_layout_description">Teclado: %1$s</string>
@@ -563,48 +557,24 @@
     <string name="dpi_label">Escala de la interfaz</string>
     <string name="dpi_value">%1$d</string>
     <string name="action_dpi_recommended">Recomendado (%1$d)</string>
-    <string name="status_ready">Apps: %1$d | Pantalla: %2$d</string>
     <string name="status_no_apps">No se encontraron apps para iniciar</string>
-    <string name="recent_apps_empty">Las apps recientes aparecerán aquí</string>
     <string name="apps_loading">Cargando aplicaciones…</string>
     <string name="status_launching_window">Abriendo ventana: %1$s</string>
-    <string name="status_launching_fullscreen">Abriendo a pantalla completa: %1$s</string>
     <string name="status_launch_failed">Error al iniciar: %1$s</string>
     <string name="status_notifications_unavailable">Servicio de notificaciones no disponible</string>
     <string name="status_notification_open_failed">No se puede abrir la notificación</string>
     <string name="status_notification_action_failed">Error en la acción de notificación</string>
     <string name="status_switch_done">Se cambió a %1$s</string>
     <string name="status_switch_failed">Error al cambiar: %1$s</string>
-    <string name="status_moving_to_display">Moviendo %1$s a la pantalla %2$d…</string>
-    <string name="status_moved_to_display">%1$s movido a la pantalla %2$d</string>
     <string name="status_move_to_display_failed">Error al mover: %1$s</string>
-    <string name="status_app_pinned">%1$s anclado a la barra de tareas</string>
-    <string name="status_app_unpinned">%1$s desanclado de la barra de tareas</string>
-    <string name="status_desktop_shortcut_added">%1$s añadido al escritorio</string>
-    <string name="status_desktop_shortcut_removed">%1$s quitado del escritorio</string>
     <string name="status_desktop_folder_failed">Carpeta del escritorio no disponible: %1$s</string>
     <string name="status_desktop_folder_open_failed">No se puede abrir la carpeta del escritorio</string>
     <string name="status_desktop_file_operation_failed">Error en la operación de archivos del escritorio: %1$s</string>
-    <string name="status_desktop_item_copied">Elemento copiado</string>
-    <string name="status_desktop_item_cut">Elemento cortado</string>
     <plurals name="status_desktop_files_partially_copied">
         <item quantity="one">Copiado %1$d de %2$d archivo al escritorio</item>
         <item quantity="other">Copiados %1$d de %2$d archivos al escritorio</item>
         <item quantity="many">Copiados %1$d de %2$d archivos al escritorio</item>
     </plurals>
-    <plurals name="status_desktop_files_copied">
-        <item quantity="one">%1$d archivo copiado al escritorio</item>
-        <item quantity="other">%1$d archivos copiados al escritorio</item>
-        <item quantity="many">%1$d archivos copiados al escritorio</item>
-    </plurals>
-    <plurals name="status_shortcut_files_copied">
-        <item quantity="one">%1$d archivo copiado a %2$s</item>
-        <item quantity="other">%1$d archivos copiados a %2$s</item>
-        <item quantity="many">%1$d archivos copiados a %2$s</item>
-    </plurals>
-    <string name="status_desktop_entry_created">%1$s creado</string>
-    <string name="status_desktop_entry_renamed">Renombrado a %1$s</string>
-    <string name="status_desktop_entry_deleted">%1$s eliminado</string>
     <string name="new_file_title">Nuevo archivo</string>
     <string name="new_folder_title">Nueva carpeta</string>
     <string name="rename_desktop_entry_title">Renombrar</string>
@@ -618,21 +588,15 @@
     <string name="delete_desktop_shortcut_message">¿Eliminar el acceso directo %1$s? Su destino no se modificará.</string>
     <string name="status_widgets_unavailable">Los widgets de Android no están disponibles</string>
     <string name="status_desktop_wallpaper_changed">Fondo de escritorio cambiado</string>
-    <string name="status_default_wallpaper_restored">Usando el fondo de MagicDesk</string>
     <string name="status_desktop_wallpaper_failed">No se puede cambiar el fondo de escritorio: %1$s</string>
     <string name="widget_default_name">Widget</string>
     <string name="desktop_more_files">+%1$d</string>
     <string name="status_desktop_file_failed">Ninguna aplicación puede abrir %1$s</string>
-    <string name="status_switching_to">Cambiando a %1$s…</string>
-    <string name="status_closing_window">Cerrando %1$s…</string>
-    <string name="status_window_closed">Cierre solicitado para %1$s</string>
     <string name="status_close_window_failed">Error al cerrar: %1$s</string>
-    <string name="status_force_stopping">Forzando detención de %1$s…</string>
     <string name="status_app_force_stopped">%1$s detenido</string>
     <string name="status_force_stop_failed">Error al forzar detención: %1$s</string>
     <string name="status_phone_screen_applying">Actualizando pantalla del teléfono…</string>
     <string name="status_phone_screen_off">Pantalla del teléfono apagada</string>
-    <string name="status_phone_screen_on">Pantalla del teléfono encendida</string>
     <string name="status_phone_screen_failed">Error en el comando de pantalla del teléfono</string>
     <string name="status_desktop_starting">Iniciando escritorio externo…</string>
     <string name="status_external_display_checking">Comprobando pantalla externa…</string>
@@ -662,16 +626,10 @@
     <string name="touchpad_gesture_scroll_action">Deslizar dos dedos</string>
     <string name="touchpad_gesture_keyboard">Teclado</string>
     <string name="touchpad_gesture_keyboard_action">Usar el botón del teclado</string>
-    <string name="status_dpi_applying">Aplicando DPI %1$d en pantalla %2$d…</string>
     <string name="status_dpi_applied">DPI %1$d aplicado en pantalla %2$d</string>
-    <string name="status_dpi_desktop_applying">Aplicando DPI de escritorio %1$d en pantalla %2$d; DPI actual: %3$d…</string>
-    <string name="status_dpi_desktop_applied">DPI de escritorio %1$d aplicado en pantalla %2$d</string>
     <string name="status_dpi_desktop_failed">Error de DPI del escritorio: %1$s</string>
-    <string name="status_dpi_resetting">Restableciendo DPI en pantalla %1$d…</string>
     <string name="status_dpi_reset">DPI restablecido en pantalla %1$d</string>
-    <string name="status_desktop_visible">Escritorio</string>
     <string name="status_restoring_windows">Restaurando ventanas…</string>
-    <string name="status_windows_restored">Ventanas restauradas</string>
     <string name="status_desktop_panel_unavailable">Panel del escritorio no disponible</string>
     <string name="status_taskbar_unavailable">Anfitrión de la barra de tareas no disponible</string>
     <string name="status_exiting">Deteniendo servicios y saliendo…</string>
@@ -742,7 +700,7 @@
     <string name="control_open_termux">Abrir Termux</string>
     <string name="access_restart_required">Sal de MagicDesk y vuelve a abrirlo para aplicar los ajustes de inicio.</string>
     <string name="control_external_display_status">Salida: %1$s</string>
-    <string name="search_apps_hint">Buscar apps, archivos y acciones</string>
+    <string name="search_apps_hint">Buscar apps, ajustes, archivos y acciones</string>
     <string name="search_phone_apps_hint">Buscar apps</string>
     <string name="search_no_results">Sin resultados</string>
     <string name="taskbar_running_description">%1$s, tarea %2$d</string>
@@ -783,7 +741,7 @@
     <string name="force_stop_message">Se detendrán todas las ventanas y servicios en segundo plano de %1$s.</string>
     <string name="shortcuts_title">Atajos de teclado</string>
     <string name="shortcut_maximize">Win + Up</string>
-    <string name="shortcut_maximize_action">Abrir a pantalla completa</string>
+    <string name="shortcut_maximize_action">Maximizar y luego pantalla completa</string>
     <string name="shortcut_restore">Win + Down</string>
     <string name="shortcut_restore_action">Restaurar y luego minimizar</string>
     <string name="shortcut_snap_left">Win + Left</string>
@@ -807,7 +765,6 @@
     <string name="shortcut_screenshot">Win + Print Screen</string>
     <string name="shortcut_screenshot_action">Guardar captura en Pictures</string>
     <string name="action_screenshot">Captura de pantalla</string>
-    <string name="action_capture">Captura</string>
     <string name="action_reset">Restablecer</string>
     <string name="action_record_screen">Grabar pantalla</string>
     <string name="action_recording_starting">Iniciando…</string>
@@ -851,6 +808,7 @@
     <string name="settings_compat_phone_recovery">Reconciliar tareas conservadas al volver al teléfono</string>
     <string name="settings_compat_stale_recents">Limpiar ventanas libres obsoletas de Recientes</string>
     <string name="settings_compat_recents_home">Abrir Inicio en el teléfono en lugar de Recientes</string>
+    <string name="settings_compat_window_frames">Dibujar barras de título y bordes de ventana de MagicDesk</string>
     <string name="settings_nubia_projection_guard">Evitar parpadeo del escudo de privacidad de Nubia</string>
     <string name="settings_nubia_projection_guard_summary">Desactiva temporalmente el software de transmisión Nubia, su escudo de privacidad y la interfaz de conexión durante el escritorio HDMI o Miracast. Los restaura al cerrar el último escritorio externo; los ajustes de privacidad guardados no cambian.</string>
     <string name="settings_section_automation">Automatización</string>
@@ -867,12 +825,11 @@
     <string name="settings_system_desktop_mode_saving">Aplicando ajuste del sistema…</string>
     <string name="settings_section_integrations">Integraciones</string>
     <string name="settings_section_support">Soporte</string>
-    <string name="status_desktop_exec_started">%1$s iniciado</string>
-    <string name="status_desktop_exec_complete">%1$s finalizado</string>
     <string name="status_desktop_exec_failed">No se pudo ejecutar %1$s</string>
     <string name="status_desktop_launch_unavailable">No se pudo abrir %1$s</string>
     <string name="settings_taskbar_auto_hide">Ocultar automáticamente la barra de tareas</string>
     <string name="settings_open_files_single_click">Abrir elementos del escritorio y Archivos con un clic</string>
+    <string name="settings_start_desktop_on_external_display">Iniciar el escritorio al conectar una pantalla externa</string>
     <string name="settings_open_touchpad_automatically">Abrir panel táctil automáticamente</string>
     <string name="settings_keyboard_on_app_display">Mostrar teclado en la pantalla de la app</string>
     <string name="keyboard_placement_failed">Ubicación del teclado no disponible; la entrada sigue dirigida. %1$s</string>
@@ -1122,6 +1079,9 @@
     <string name="display_remove_failed">No se pudo eliminar la pantalla</string>
     <string name="console_notifications">Notificaciones del terminal</string>
     <string name="console_session_expired">La sesión de terminal ha finalizado</string>
+    <string name="linux_notifications">Notificaciones de apps de Linux</string>
+    <string name="linux_notifications_quiet">Notificaciones de apps de Linux (silenciosas)</string>
+    <string name="linux_notification_expired">La app de Linux que envió esta notificación se ha cerrado</string>
     <string name="console_link">Enlace del terminal</string>
     <string name="console_commands">Historial de comandos</string>
     <string name="console_no_commands">No se recibieron marcas de comandos del shell</string>
@@ -1409,6 +1369,11 @@
     <string name="volume_status_level">Volumen %1$d%%</string>
     <string name="appearance_windows">Ventanas</string>
     <string name="appearance_window_captions">Barras de título de las ventanas de MagicDesk</string>
+    <string name="appearance_window_controls">Botones de ventana</string>
+    <string name="appearance_window_title">Título de la ventana</string>
+    <string name="appearance_window_title_height">Altura de la barra de título (dp)</string>
+    <string name="appearance_window_border">Borde de la ventana (dp)</string>
+    <string name="appearance_window_radius">Radio de las esquinas de la ventana (dp)</string>
     <string name="appearance_window_captions_system">Predeterminado de Android</string>
     <string name="appearance_window_captions_integrated">Igual que la ventana</string>
 </resources>

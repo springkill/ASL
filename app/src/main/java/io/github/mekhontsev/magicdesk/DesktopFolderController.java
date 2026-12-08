@@ -362,11 +362,9 @@ final class DesktopFolderController {
         if (!operations().startRemote(
                 copy ? ShellFileSystem.OPERATION_COPY : ShellFileSystem.OPERATION_MOVE,
                 paths, destination, copy ? -1L : clipboardGeneration)) {
-            mActivity.setStatus(R.string.file_manager_operation_busy);
+            mActivity.setFailureStatus(R.string.file_manager_operation_busy);
             return;
         }
-        mActivity.setStatus(mActivity.getString(R.string.file_manager_operation_running)
-                + (destinationLabel == null ? "" : " [" + destinationLabel + "]"));
     }
 
     private FileManagerOperationController operations() {
@@ -405,13 +403,6 @@ final class DesktopFolderController {
             try {
                 ShellAccess.run(ShellPackageInstaller.command(
                         absolutePath(file)));
-                mHandler.post(() -> {
-                    if (!mReleased) {
-                        mActivity.setStatus(mActivity.getString(
-                                R.string.file_manager_install_complete,
-                                file.name));
-                    }
-                });
             } catch (IOException | RuntimeException error) {
                 postOperationFailure(error);
             }
@@ -427,12 +418,6 @@ final class DesktopFolderController {
                 final ShellFileInfo info = ShellAccess.getShellFileInfo(
                         absolutePath(file));
                 DesktopWallpaperFileAction.apply(info);
-                mHandler.post(() -> {
-                    if (!mReleased) {
-                        mActivity.setStatus(R.string
-                                .status_desktop_wallpaper_changed);
-                    }
-                });
             } catch (IOException | RuntimeException error) {
                 postOperationFailure(error);
             }
@@ -533,21 +518,7 @@ final class DesktopFolderController {
         if (mReleased) {
             return;
         }
-        if (result.cancelled && result.firstFailure == null) {
-            mActivity.setStatus(mActivity.getResources().getQuantityString(
-                    R.plurals.file_import_cancelled, result.total, result.copied, result.total));
-        } else if (result.isComplete()) {
-            mActivity.setStatus(destinationLabel == null
-                    ? mActivity.getResources().getQuantityString(
-                            R.plurals.status_desktop_files_copied,
-                            result.copied,
-                            Integer.valueOf(result.copied))
-                    : mActivity.getResources().getQuantityString(
-                            R.plurals.status_shortcut_files_copied,
-                            result.copied,
-                            Integer.valueOf(result.copied),
-                            destinationLabel));
-        } else {
+        if (!result.isComplete() && !(result.cancelled && result.firstFailure == null)) {
             final Throwable error = result.firstFailure == null
                     ? new IOException("imported file could not be copied")
                     : result.firstFailure;
@@ -586,7 +557,6 @@ final class DesktopFolderController {
             postOperationFailure(new IOException(message));
             return;
         }
-        mActivity.setStatus(R.string.status_desktop_file_operation_complete);
         refresh(true, mThumbnailLimit);
     }
 

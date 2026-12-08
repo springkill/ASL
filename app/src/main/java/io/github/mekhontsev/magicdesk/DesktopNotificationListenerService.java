@@ -87,6 +87,8 @@ public final class DesktopNotificationListenerService extends NotificationListen
         final String packageName;
         final int userId;
         final String appName;
+        /** The application within the package that posted it: a Linux application, else empty. */
+        final String source;
         final String title;
         final String text;
         final long postTime;
@@ -102,7 +104,7 @@ public final class DesktopNotificationListenerService extends NotificationListen
         final List<ActionEntry> actions;
 
         Entry(final String key, final String packageName, final int userId, final String appName,
-                final String title, final String text, final long postTime,
+                final String source, final String title, final String text, final long postTime,
                 final int importance, final int notificationFlags,
                 final boolean hasContentIntent, final boolean clearable, final boolean ongoing,
                 final boolean groupSummary, final boolean progress,
@@ -112,6 +114,7 @@ public final class DesktopNotificationListenerService extends NotificationListen
             this.packageName = packageName;
             this.userId = userId;
             this.appName = appName;
+            this.source = source;
             this.title = title;
             this.text = text;
             this.postTime = postTime;
@@ -488,6 +491,53 @@ public final class DesktopNotificationListenerService extends NotificationListen
         synchronized (LOCK) {
             ENTRIES.remove(key);
             UNREAD_KEYS.remove(key);
+            snapshot = createSnapshotLocked();
+        }
+        dispatchSnapshot(snapshot);
+        return true;
+    }
+
+    /**
+     * Do Not Disturb through the connected listener: notification-listener access already
+     * authorizes this public API, so no privileged service is needed. Returns false when the
+     * listener is not connected.
+     */
+    static boolean requestDoNotDisturb(final int filter) {
+        final DesktopNotificationListenerService service;
+        synchronized (LOCK) {
+            service = sInstance.get();
+        }
+        if (service == null) return false;
+        try {
+            service.requestInterruptionFilter(filter);
+            return true;
+        } catch (RuntimeException e) {
+            Log.w(TAG, "failed to change Do Not Disturb", e);
+            return false;
+        }
+    }
+
+    /** Dismisses several clearable notifications, such as one application's group. */
+    static boolean dismissNotifications(final List<String> keys) {
+        final DesktopNotificationListenerService service;
+        synchronized (LOCK) {
+            service = sInstance.get();
+        }
+        if (service == null || keys.isEmpty()) {
+            return false;
+        }
+        try {
+            service.cancelNotifications(keys.toArray(new String[0]));
+        } catch (RuntimeException e) {
+            Log.w(TAG, "failed to dismiss notifications", e);
+            return false;
+        }
+        final Snapshot snapshot;
+        synchronized (LOCK) {
+            for (final String key : keys) {
+                ENTRIES.remove(key);
+                UNREAD_KEYS.remove(key);
+            }
             snapshot = createSnapshotLocked();
         }
         dispatchSnapshot(snapshot);

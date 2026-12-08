@@ -149,6 +149,21 @@ public final class DesktopTaskSnapshotRefreshCoherenceTest {
     }
 
     @Test
+    public void fullscreenDesktopIsWindowingKeepsTaskbar() throws Exception {
+        verify("""
+                MagicDeskRuntime.observed = TaskRepository.raw;
+                MagicDeskRuntime.windowing = Set.of(44872);
+                f.refresh();
+                check(f.mActivity.visible && f.mActivity.hidden == 0,
+                        "a caption maximize concealed the taskbar before Desktop windowed it");
+                MagicDeskRuntime.windowing = Set.of();
+                f.refresh();
+                check(!f.mActivity.visible && f.mActivity.hidden == 1,
+                        "a declined caption entry kept the taskbar over a fullscreen application");
+                """);
+    }
+
+    @Test
     public void foreignFreeformKeepsChromeWithoutEnteringManagedTaskList() throws Exception {
         verify("""
                 MagicDeskRuntime.excludeTasks = true;
@@ -223,6 +238,7 @@ public final class DesktopTaskSnapshotRefreshCoherenceTest {
                         }
                         boolean isFreeform() { return "freeform".equals(mode); }
                         boolean isFullscreen() { return "fullscreen".equals(mode); }
+                        boolean isCaptionlessWindow() { return "multi-window".equals(mode); }
                     }
                     static class Snapshot {
                         final List<TaskEntry> tasks; final boolean available; final String error;
@@ -246,6 +262,10 @@ public final class DesktopTaskSnapshotRefreshCoherenceTest {
                 static class MagicDeskRuntime {
                     static boolean excludeTasks;
                     static int pending = -1;
+                    static Set<Integer> windowing = Set.of();
+                    static Set<Integer> windowingTasks(int display) {
+                        check(display == 66, "windowing read escaped host display scope"); return windowing;
+                    }
                     static int taskInputFocusTarget(int display, int observed) { return pending >= 0 ? pending : observed; }
                     static TaskRepository.Snapshot observed = new TaskRepository.Snapshot(
                             List.of(new TaskRepository.TaskEntry("freeform")), true, "");

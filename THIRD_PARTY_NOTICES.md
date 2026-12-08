@@ -15,8 +15,9 @@ and BoringSSL notices), and
 
 MagicDesk controls use Lucide's `sliders-horizontal`, `settings`, `volume-2`,
 `volume-x`, `plus`, `minus`, `cast`, `log-out`, `list`, `check`,
-`hard-drive-download`, `wifi`, `wifi-off`, `signal` and `ethernet-port` icons,
-converted
+`hard-drive-download`, `wifi`, `wifi-high`, `wifi-low`, `wifi-zero`, `wifi-off`, `signal`, `ethernet-port`, `bluetooth`,
+`chevron-left`, `chevron-right`, `grip`, `gallery-horizontal-end`, `plane`, `moon`, `flashlight`, `rotate-cw`,
+`contrast`, `leaf`, `sun`, `battery`, `monitor`, `square` and `power` icons, converted
 to Android VectorDrawables.
 The applicable ISC and Feather MIT notices are included in the APK:
 [`lucide.txt`](app/src/main/assets/licenses/lucide.txt).

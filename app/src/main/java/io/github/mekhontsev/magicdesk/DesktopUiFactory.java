@@ -18,6 +18,8 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import io.github.mekhontsev.magicdesk.UiAppearance.Corner;
+
 public final class DesktopUiFactory {
     private static final int MENU_ITEM_HEIGHT_DP = 48;
     private static final int MENU_MAX_WIDTH_DP = 360;
@@ -78,7 +80,7 @@ public final class DesktopUiFactory {
         final LinearLayout card = new LinearLayout(mContext);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(12), dp(10), dp(12), dp(10));
-        card.setBackground(UiAppearance.paint(mContext, SURFACE_LOW, dp(16), TRANSPARENT));
+        card.setBackground(UiAppearance.paint(mContext, SURFACE_LOW, corner(Corner.MEDIUM), TRANSPARENT));
         if (titleResId != 0) {
             final TextView title = new TextView(mContext);
             title.setText(titleResId);
@@ -161,7 +163,7 @@ public final class DesktopUiFactory {
         UiAppearance.textStates(button, ON_ACCENT);
         button.setBackground(new android.graphics.drawable.RippleDrawable(
                 ColorStateList.valueOf(0x33FFFFFF),
-                UiAppearance.paint(mContext, ACCENT, dp(10), TRANSPARENT), null));
+                UiAppearance.paint(mContext, ACCENT, corner(Corner.SMALL), TRANSPARENT), null));
         return button;
     }
 
@@ -259,12 +261,17 @@ public final class DesktopUiFactory {
     }
 
     GradientDrawable menuSurface() {
-        return popupSurface(8);
+        return UiAppearance.menu(mContext);
     }
 
-    /** Shell popups share one quiet edge; accent is reserved for focus and selection. */
-    GradientDrawable popupSurface(final int radiusDp) {
-        return rounded(PANEL, dp(radiusDp), HOVER);
+    /** Shell popups share one corner and a quiet edge; accent is reserved for focus and selection. */
+    GradientDrawable popupSurface() {
+        return UiAppearance.popup(mContext);
+    }
+
+    /** A radius from the shared corner scale; the theme's radius scale applies when painted. */
+    int corner(final Corner corner) {
+        return dp(corner.dp);
     }
 
     int menuItemHeight() {
@@ -277,22 +284,23 @@ public final class DesktopUiFactory {
     }
 
     private StateListDrawable menuItemBackground() {
+        final int radius = corner(Corner.SMALL);
         final StateListDrawable background = new StateListDrawable();
         background.addState(
                 new int[] {-android.R.attr.state_enabled},
-                filled(TRANSPARENT, dp(6)));
+                filled(TRANSPARENT, radius));
         background.addState(
                 new int[] {android.R.attr.state_pressed},
-                filled(HOVER, dp(6)));
+                filled(HOVER, radius));
         background.addState(
                 new int[] {android.R.attr.state_focused},
-                filled(HOVER, dp(6)));
+                filled(HOVER, radius));
         background.addState(
                 new int[] {android.R.attr.state_hovered},
-                filled(SURFACE, dp(6)));
+                filled(SURFACE, radius));
         background.addState(
                 new int[0],
-                filled(TRANSPARENT, dp(6)));
+                filled(TRANSPARENT, radius));
         return background;
     }
 

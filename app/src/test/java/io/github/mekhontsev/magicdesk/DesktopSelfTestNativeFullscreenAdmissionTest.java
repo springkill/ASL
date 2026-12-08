@@ -59,7 +59,8 @@ public final class DesktopSelfTestNativeFullscreenAdmissionTest {
                     static final String INDEPENDENT_CLASS = PACKAGE_NAME + ".IndependentDesktopActivity";
                     static final String EXTERNAL_HOME_CLASS = PACKAGE_NAME + ".DesktopActivity";
                     static final String PHONE_HOME_CLASS = PACKAGE_NAME + ".PhoneHomeActivity";
-                """ + RuntimeSourceFixture.methods("DesktopHostComponents", "hostActivityType", "activityTypeForClass")
+                """ + RuntimeSourceFixture.methods("DesktopHostComponents", "hostActivityType",
+                        "ownClassName", "className", "activityTypeForClass")
                 + "}\n" + RuntimeSourceFixture.methods("DesktopSelfTestNativeFullscreenCommand", "isFixtureBesideDesktop")
                 + """
                 public static void verify() {

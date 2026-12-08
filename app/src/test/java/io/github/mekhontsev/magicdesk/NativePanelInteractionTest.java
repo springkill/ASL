@@ -58,26 +58,35 @@ public final class NativePanelInteractionTest {
                 static class PanelGeometry {
                 """ + RuntimeSourceFixture.methods("PanelGeometry", "reveal", "presented") + """
                 }
-                record Panel(ShellPanel.Edge edge, Rect paint, Rect output) { Rect frame() { return paint; } }
+                record Panel(ShellPanel.Edge edge, Rect paint, Rect output, boolean statusBand) { Rect frame() { return paint; } }
                 List<Panel> mPanels;
                 public static void verify() {
                     Fixture f = new Fixture();
                     Rect output = new Rect(100,200,1100,900);
                     f.mPanels = List.of(
-                        new Panel(ShellPanel.Edge.BOTTOM, new Rect(200,830,500,880), output),
-                        new Panel(ShellPanel.Edge.BOTTOM, new Rect(700,760,1000,810), output),
-                        new Panel(ShellPanel.Edge.LEFT, new Rect(120,300,170,600), output));
-                    check(f.contains(300,850,false,4), "shown panel missing");
-                    check(f.contains(800,790,false,4), "stacked panel missing");
-                    check(!f.contains(600,850,false,4), "horizontal gap captures pointer");
-                    check(!f.contains(300,820,false,4), "vertical gap captures pointer");
-                    check(f.contains(300,899,true,4), "first reveal missing");
-                    check(f.contains(800,899,true,4), "second reveal missing");
-                    check(!f.contains(600,899,true,4), "reveal union fills gap");
-                    check(f.contains(102,400,true,4), "left reveal missing");
-                    check(!f.contains(102,700,true,4), "left reveal extends past panel");
-                    check(!f.contains(500,899,true,4), "half-open edge included");
-                    check(f.contains(499.9f,899,true,4), "fractional interior excluded");
+                        new Panel(ShellPanel.Edge.BOTTOM, new Rect(200,830,500,880), output, false),
+                        new Panel(ShellPanel.Edge.BOTTOM, new Rect(700,760,1000,810), output, false),
+                        new Panel(ShellPanel.Edge.LEFT, new Rect(120,300,170,600), output, false));
+                    check(f.contains(300,850,false,false,4), "shown panel missing");
+                    check(f.contains(800,790,false,false,4), "stacked panel missing");
+                    check(!f.contains(600,850,false,false,4), "horizontal gap captures pointer");
+                    check(!f.contains(300,820,false,false,4), "vertical gap captures pointer");
+                    check(f.contains(300,899,true,false,4), "first reveal missing");
+                    check(f.contains(800,899,true,false,4), "second reveal missing");
+                    check(!f.contains(600,899,true,false,4), "reveal union fills gap");
+                    check(f.contains(102,400,true,false,4), "left reveal missing");
+                    check(!f.contains(102,700,true,false,4), "left reveal extends past panel");
+                    check(!f.contains(500,899,true,false,4), "half-open edge included");
+                    check(f.contains(499.9f,899,true,false,4), "fractional interior excluded");
+                    // A status band stays shown while auto-hide conceals other panels.
+                    f.mPanels = List.of(new Panel(ShellPanel.Edge.TOP, new Rect(100,200,1100,260), output, true),
+                        new Panel(ShellPanel.Edge.TOP, new Rect(300,260,700,300), output, false));
+                    check(f.contains(900,240,true,false,4), "concealment shrank the status band");
+                    check(!f.contains(500,280,true,false,4), "concealed panel kept its shown input");
+                    // Fullscreen policy conceals the band to its reveal edge with the other panels.
+                    check(!f.contains(900,240,true,true,4), "fullscreen kept the status band shown");
+                    check(f.contains(900,201,true,true,4), "concealed status band lost its reveal edge");
+                    check(f.contains(900,240,false,true,4), "revealed status band lost its input");
                 }
                 """ + RuntimeSourceFixture.methods("DesktopTaskbarHost", "contains", "bounds"), "ShellBounds");
     }

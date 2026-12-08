@@ -148,6 +148,7 @@ public final class WaylandActivity extends Activity implements WaylandSessions.L
     }
     @Override public void onImmersiveRejected() { if (binding != null) binding.rejectImmersive(); }
     @Override public AppReference windowApplication() { return application; }
+    @Override public RecentApplicationStore.Entry windowRecipe() { return identityRecipe; }
     @Override public void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
         if (session != null) state.putString(SESSION, session.id());

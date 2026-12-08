@@ -1,5 +1,5 @@
 {
-  "version": 6,
+  "version": 7,
   "preset": "dark",
   "colors": { "panel": "#172624", "accent": "#8BE8C8" },
   "composition": {
@@ -31,7 +31,6 @@
           { "type": "spacer" },
           { "type": "keyboard_layout" },
           { "type": "phone_screen" },
-          { "type": "battery" },
           { "type": "clock" }
         ]
       },
@@ -44,7 +43,7 @@
           "edgeGapDp": 8,
           "radiusDp": 8
         },
-        "components": [{ "type": "quick_controls" }]
+        "components": [{ "type": "status", "battery": "icon" }]
       }
     ]
   }

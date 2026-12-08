@@ -218,6 +218,34 @@ public final class SettingsActivity extends Activity
     }
 
     @Override
+    public void setStartDesktopOnExternalDisplay(final boolean enabled) {
+        saveSetting(MagicDeskSettings.setStartDesktopOnExternalDisplay(enabled));
+    }
+
+    @Override
+    public void addPhoneDesktopShortcut() {
+        // The launcher shows its own confirmation; it reports nothing back to MagicDesk.
+        if (!PhoneDesktopMode.requestPinnedShortcut(this)) {
+            Toast.makeText(this, R.string.phone_desktop_shortcut_unsupported, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override
+    public void addPhoneDesktopTile() {
+        PhoneDesktopMode.requestTile(this, result -> {
+            if (isFinishing() || isDestroyed()) return;
+            final int message = switch (result) {
+                case android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED -> R.string.phone_desktop_tile_added;
+                case android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED ->
+                        R.string.phone_desktop_tile_already_added;
+                case android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_NOT_ADDED -> 0;
+                default -> R.string.phone_desktop_tile_unsupported;
+            };
+            if (message != 0) Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+        });
+    }
+
+    @Override
     public void setCompatibilityOption(
             final DesktopCompatibilityPolicy.Option option, final boolean enabled) {
         saveSetting(MagicDeskSettings.setCompatibilityOption(option, enabled));
@@ -502,6 +530,88 @@ public final class SettingsActivity extends Activity
     public void openDeviceSetup() {
         startActivityOnCurrentDisplay(
                 DeviceSetupActivity.createManualIntent(this));
+    }
+
+    @Override
+    public void openControlPanel() {
+        PhoneControlPanelLauncher.open(this);
+    }
+
+    @Override
+    public void openWirelessSettings() {
+        startActivityOnCurrentDisplay(new Intent(android.provider.Settings.ACTION_WIRELESS_SETTINGS));
+    }
+
+    @Override
+    public void setPointerCrossesDisplays(final boolean enabled) {
+        saveSetting(MagicDeskSettings.setPointerCrossesDisplays(enabled));
+    }
+
+    @Override
+    public void setRetainShortcutFilter(final boolean enabled) {
+        saveSetting(MagicDeskSettings.setRetainShortcutFilter(enabled));
+        if (!ShellAccess.isReady()) return;
+        // The privileged service changes Accessibility settings; keep Binder off the UI thread.
+        new Thread(() -> {
+            try {
+                ShellAccess.setShortcutFilterRetained(enabled);
+            } catch (java.io.IOException error) {
+                runOnUiThread(() -> Toast.makeText(this, error.getMessage(), Toast.LENGTH_LONG).show());
+            }
+        }, "shortcut-filter-retention").start();
+    }
+
+    @Override
+    public void configureDisplayArrangement() {
+        // The inventory can reach the privileged service; read it off the UI thread.
+        new Thread(() -> {
+            DesktopDisplayInfo[] displays;
+            try {
+                displays = DesktopDisplayCatalog.read();
+            } catch (java.io.IOException error) {
+                displays = null;
+            }
+            final DesktopDisplayInfo[] live = displays;
+            runOnUiThread(() -> {
+                if (!isFinishing() && !isDestroyed()) showDisplayArrangement(live);
+            });
+        }, "MagicDeskDisplayArrangement").start();
+    }
+
+    private void showDisplayArrangement(final DesktopDisplayInfo[] displays) {
+        if (displays == null || displays.length < 2) {
+            UiDialogs.builder(this).setTitle(R.string.display_arrangement_title)
+                    .setMessage(R.string.display_arrangement_single)
+                    .setPositiveButton(android.R.string.ok, null).show();
+            return;
+        }
+        final DisplayArrangementSet set = DisplayArrangementSet.of(displays);
+        final DisplayArrangementView view = new DisplayArrangementView(this, set.resolve(), set.labels());
+        final DesktopUiFactory ui = new DesktopUiFactory(this);
+        final android.widget.LinearLayout content = new android.widget.LinearLayout(this);
+        content.setOrientation(android.widget.LinearLayout.VERTICAL);
+        content.setPadding(ui.dp(24), ui.dp(8), ui.dp(24), 0);
+        final android.widget.TextView hint = new android.widget.TextView(this);
+        hint.setText(R.string.display_arrangement_hint);
+        UiAppearance.text(hint, UiColor.MUTED);
+        content.addView(hint);
+        content.addView(view, new android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT, ui.dp(260)));
+        UiDialogs.builder(this).setTitle(R.string.display_arrangement_title).setView(content)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(android.R.string.ok, (dialog, which) ->
+                        saveSetting(DisplayProfileStore.saveArrangement(view.arrangement(), set.densities())))
+                .show();
+    }
+
+    @Override
+    public void showKeyboardShortcuts() {
+        final DesktopUiFactory ui = new DesktopUiFactory(this);
+        final var scroll = new android.widget.ScrollView(this);
+        scroll.setPadding(ui.dp(24), ui.dp(8), ui.dp(24), 0);
+        scroll.addView(ShortcutHelpController.createList(this, ui));
+        UiDialogs.builder(this).setTitle(R.string.shortcuts_title).setView(scroll)
+                .setPositiveButton(android.R.string.ok, null).show();
     }
 
     @Override

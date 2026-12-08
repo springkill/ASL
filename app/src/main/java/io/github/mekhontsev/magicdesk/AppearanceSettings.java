@@ -194,8 +194,23 @@ final class AppearanceSettings implements AutoCloseable {
                 v -> change("composition.start", "iconSizeDp", v));
         slider(page, R.string.appearance_entry_gap, 0, 24, () -> current().composition().start().gapDp(),
                 v -> change("composition.start", "gapDp", v));
+        heading(page, R.string.appearance_windows);
+        // MagicDesk's frame of Desktop windows, where it draws their title bars.
+        choice(page, R.string.appearance_window_controls,
+                new int[] {R.string.appearance_align_start, R.string.appearance_align_end},
+                () -> current().windowFrame().controls().ordinal(),
+                v -> change("windowFrame", "controls", ShellWindowFrame.Side.values()[v].name().toLowerCase(Locale.ROOT)));
+        choice(page, R.string.appearance_window_title,
+                new int[] {R.string.appearance_align_start, R.string.appearance_center, R.string.appearance_align_end},
+                () -> current().windowFrame().title().ordinal(),
+                v -> change("windowFrame", "title", ShellAppearance.Alignment.values()[v].name().toLowerCase(Locale.ROOT)));
+        slider(page, R.string.appearance_window_title_height, 28, 56,
+                () -> current().windowFrame().titleHeightDp(), v -> change("windowFrame", "titleHeightDp", v));
+        slider(page, R.string.appearance_window_border, 4, 16,
+                () -> current().windowFrame().borderDp(), v -> change("windowFrame", "borderDp", v));
+        slider(page, R.string.appearance_window_radius, 0, 16,
+                () -> current().windowFrame().radiusDp(), v -> change("windowFrame", "radiusDp", v));
         if (WindowCaptionStyle.supported()) {
-            heading(page, R.string.appearance_windows);
             choice(page, R.string.appearance_window_captions,
                     new int[] {R.string.appearance_window_captions_system, R.string.appearance_window_captions_integrated},
                     () -> WindowCaptionStyle.get(mActivity).ordinal(),
@@ -732,7 +747,19 @@ final class AppearanceSettings implements AutoCloseable {
                     .setOnMenuItemClickListener(item -> { items.set(index, value.withPresentation(group, value.battery(), value.indicator())); update.run(); return true; });
         }
         groups.setGroupCheckable(0, true, true);
-        if (value.type() == ShellComposition.Kind.BATTERY) {
+        if (value.type() == ShellComposition.Kind.STATUS) {
+            var indicators = menu.getMenu().addSubMenu(R.string.appearance_status_indicators);
+            for (var item : ShellComposition.StatusItem.values()) {
+                boolean shown = value.status().contains(item);
+                indicators.add(1, item.ordinal(), item.ordinal(), statusLabel(item)).setCheckable(true).setChecked(shown)
+                        .setEnabled(!shown || value.status().size() > 1).setOnMenuItemClickListener(entry -> {
+                            var next = new java.util.ArrayList<>(value.status());
+                            if (shown) next.remove(item);
+                            else next.add(item);
+                            next.sort(java.util.Comparator.naturalOrder());
+                            items.set(index, value.withStatus(next)); update.run(); return true;
+                        });
+            }
             var battery = menu.getMenu().addSubMenu(R.string.appearance_battery);
             int[] modes = {R.string.appearance_percent, R.string.appearance_icon, R.string.appearance_icon_percent};
             for (var mode : ShellComposition.Battery.values()) battery.add(0, mode.ordinal(), mode.ordinal(), modes[mode.ordinal()])
@@ -753,6 +780,16 @@ final class AppearanceSettings implements AutoCloseable {
         menu.show();
     }
 
+    private String statusLabel(ShellComposition.StatusItem item) {
+        return mActivity.getString(switch (item) {
+            case NETWORK -> R.string.appearance_network;
+            case SIGNAL -> R.string.appearance_signal;
+            case BLUETOOTH -> R.string.appearance_bluetooth;
+            case VOLUME -> R.string.appearance_volume;
+            case BATTERY -> R.string.appearance_battery;
+        });
+    }
+
     private String componentLabel(ShellComposition.Kind kind) {
         return mActivity.getString(switch (kind) {
             case START -> R.string.action_start;
@@ -762,12 +799,7 @@ final class AppearanceSettings implements AutoCloseable {
             case NOTIFICATIONS -> R.string.action_notifications;
             case KEYBOARD_LAYOUT -> R.string.appearance_keyboard_layout;
             case PHONE_SCREEN -> R.string.tooltip_phone_screen;
-            case QUICK_CONTROLS -> R.string.section_quick_controls;
-            case NETWORK -> R.string.appearance_network;
-            case SIGNAL -> R.string.appearance_signal;
-            case BLUETOOTH -> R.string.appearance_bluetooth;
-            case VOLUME -> R.string.appearance_volume;
-            case BATTERY -> R.string.appearance_battery;
+            case STATUS -> R.string.appearance_status;
             case CLOCK -> R.string.appearance_clock;
             case SPACER -> R.string.appearance_spacer;
         });

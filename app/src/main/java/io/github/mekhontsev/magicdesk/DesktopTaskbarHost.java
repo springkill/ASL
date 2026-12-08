@@ -10,7 +10,12 @@ import java.util.Map;
 
 /** One workspace owner binds every native panel to the existing chrome token. */
 final class DesktopTaskbarHost {
-    record Panel(String id, View view, ShellPanel.Edge edge, Rect content, Rect paint, Rect output, int overflow) {
+    /**
+     * A {@code statusBand} panel covers the system status bar strip, which Android keeps
+     * visible while freeform windows are shown; only an accessibility overlay can be placed there.
+     */
+    record Panel(String id, View view, ShellPanel.Edge edge, Rect content, Rect paint, Rect output, int overflow,
+            boolean statusBand) {
         Panel {
             java.util.Objects.requireNonNull(id); java.util.Objects.requireNonNull(view); java.util.Objects.requireNonNull(edge);
             content = new Rect(content); paint = new Rect(paint); output = new Rect(output);
@@ -26,10 +31,12 @@ final class DesktopTaskbarHost {
     private static final Object REGISTRY_LOCK = new Object();
     private static final Map<Integer, DesktopTaskbarHost> HOSTS = new HashMap<>();
     private static final Map<Integer, DesktopChromeActivity> ACTIVITIES = new HashMap<>();
+    private static final java.util.Set<Integer> SHADE_DISPLAYS = new java.util.HashSet<>();
     private final int mDisplayId;
     private final BoundsListener mBoundsListener;
     private List<Panel> mPanels = List.of();
-    private boolean mPresented = true, mEdgeHidden, mReleased;
+    private Panel mStrip;
+    private boolean mPresented = true, mEdgeHidden, mBandsHidden, mReleased;
     private int mEdgeHeight = 1;
     private EdgeInputListener mEdgeInputListener;
 
@@ -53,10 +60,11 @@ final class DesktopTaskbarHost {
     List<Rect> boundsList() { return mPanels.stream().map(p -> new Rect(p.content())).toList(); }
     List<Panel> panels() { return mPanels; }
     Rect appliedBounds() { return mPanels.isEmpty() ? new Rect() : new Rect(mPanels.get(0).content()); }
-    boolean contains(float x, float y, boolean edgeHidden, int edgeHeight) {
+    boolean contains(float x, float y, boolean edgeHidden, boolean bandsHidden, int edgeHeight) {
         for (var panel : mPanels) {
-            ShellBounds bounds = PanelGeometry.presented(bounds(panel.output()), bounds(edgeHidden ? panel.paint() : panel.frame()),
-                    panel.edge(), true, edgeHidden, edgeHeight);
+            boolean hidden = edgeHidden && (bandsHidden || !panel.statusBand());
+            ShellBounds bounds = PanelGeometry.presented(bounds(panel.output()), bounds(hidden ? panel.paint() : panel.frame()),
+                    panel.edge(), true, hidden, edgeHeight);
             if (x >= bounds.left() && x < bounds.right() && y >= bounds.top() && y < bounds.bottom()) return true;
         }
         return false;
@@ -66,11 +74,23 @@ final class DesktopTaskbarHost {
         if (mReleased || mPresented == presented) return;
         mPresented = presented; apply(currentActivity());
     }
-    void setEdgeHidden(boolean hidden, int edgeHeight) {
+    /**
+     * Conceals the panels to their reveal edges. Status bands stay unless {@code bands} conceals
+     * them too: auto-hide cannot give windows the status bar strip they cover, whereas fullscreen
+     * policy gives an application the whole display.
+     */
+    void setEdgeHidden(boolean hidden, boolean bands, int edgeHeight) {
         if (mReleased) return;
         int height = Math.max(1, edgeHeight);
-        if (mEdgeHidden == hidden && mEdgeHeight == height) return;
-        mEdgeHidden = hidden; mEdgeHeight = height; apply(currentActivity());
+        boolean bandsHidden = hidden && bands;
+        if (mEdgeHidden == hidden && mBandsHidden == bandsHidden && mEdgeHeight == height) return;
+        mEdgeHidden = hidden; mBandsHidden = bandsHidden; mEdgeHeight = height; apply(currentActivity());
+    }
+    /** Shows {@code strip}, a status-band surface outside the theme's panels, or hides it when null. */
+    void setStatusStrip(Panel strip) {
+        if (mReleased || java.util.Objects.equals(mStrip, strip)) return;
+        if (strip != null && !strip.statusBand()) throw new IllegalArgumentException("A status strip covers the status band");
+        mStrip = strip; apply(currentActivity());
     }
     void setEdgeInputListener(EdgeInputListener listener) { if (!mReleased) mEdgeInputListener = listener; }
     void release() {
@@ -81,7 +101,7 @@ final class DesktopTaskbarHost {
             if (HOSTS.get(mDisplayId) == this) { HOSTS.remove(mDisplayId); activity = ACTIVITIES.get(mDisplayId); }
         }
         if (activity != null) activity.detachPanels();
-        mPanels = List.of(); mEdgeInputListener = null;
+        mPanels = List.of(); mStrip = null; mEdgeInputListener = null;
     }
     static void registerActivity(int displayId, DesktopChromeActivity activity) {
         if (displayId == Display.INVALID_DISPLAY || activity == null) return;
@@ -91,6 +111,19 @@ final class DesktopTaskbarHost {
     }
     static void unregisterActivity(int displayId, DesktopChromeActivity activity) {
         synchronized (REGISTRY_LOCK) { if (ACTIVITIES.get(displayId) == activity) ACTIVITIES.remove(displayId); }
+    }
+    /** Records whether the keyguard or notification shade covers the display; main thread. */
+    static void setSystemShadeShown(int displayId, boolean shown) {
+        if (displayId == Display.INVALID_DISPLAY) return;
+        final DesktopChromeActivity activity;
+        synchronized (REGISTRY_LOCK) {
+            if (shown ? !SHADE_DISPLAYS.add(displayId) : !SHADE_DISPLAYS.remove(displayId)) return;
+            activity = ACTIVITIES.get(displayId);
+        }
+        if (activity != null) activity.setSystemShadeShown(shown);
+    }
+    static boolean systemShadeShown(int displayId) {
+        synchronized (REGISTRY_LOCK) { return SHADE_DISPLAYS.contains(displayId); }
     }
     static void dispatchEdgeInput(int displayId, MotionEvent event) {
         final DesktopTaskbarHost host;
@@ -103,6 +136,7 @@ final class DesktopTaskbarHost {
     private void apply(DesktopChromeActivity activity) {
         if (activity == null || activity != currentActivity() || mReleased) return;
         activity.attachPanels(mPanels);
-        activity.setPresentation(mPresented, mEdgeHidden, mEdgeHeight);
+        activity.attachStatusStrip(mStrip);
+        activity.setPresentation(mPresented, mEdgeHidden, mBandsHidden, mEdgeHeight);
     }
 }

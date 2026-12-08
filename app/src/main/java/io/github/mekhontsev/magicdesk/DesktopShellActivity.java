@@ -59,7 +59,8 @@ public abstract class DesktopShellActivity extends Activity
     static final String EXTRA_SESSION_POLICY = "magicdesk_session_policy";
     private static final String ACTION_SHOW_START = "show_start";
     static final String ACTION_RESTORE_WINDOWS = "restore_windows";
-    private static final String STATE_TOOLS_VISIBLE = "tools_visible";
+    private static final String ACTION_RETURN_TO_ANDROID = "return_to_android";
+    private static final String STATE_CONTROL_CENTER_PAGE = "control_center_page";
     private static final String STATE_EXPECTED_DISPLAY_ID =
             "expected_display_id";
     private static final String STATE_SESSION_POLICY = "session_policy";
@@ -75,7 +76,7 @@ public abstract class DesktopShellActivity extends Activity
     private CalendarPanelController mCalendarController;
     private ShortcutHelpController mShortcutHelpController;
     private NotificationCenterController mNotifications;
-    private SystemPanelController mSystemPanelController;
+    private ControlCenterController mControlCenter;
     private DisplayProfileController mDisplayProfiles;
     private StartMenuController mStartMenuController;
     private TaskOverviewController mTaskOverviewController;
@@ -85,6 +86,7 @@ public abstract class DesktopShellActivity extends Activity
     private DesktopTaskbarRevealController mTaskbarRevealController;
     private ShellPresentationScope mShellPresentation;
     private DesktopShellTasks mShellTasks;
+    private DesktopTitleBand mTitleBand;
     private Runnable mShellObservation;
     private AltTabController mAltTabController;
     private DesktopWorkspaceController mDesktopWorkspaceController;
@@ -333,7 +335,7 @@ public abstract class DesktopShellActivity extends Activity
         mTaskSnapshots = new DesktopTaskSnapshotController(this);
         mDisplayDensityController = new DisplayDensityController(this);
         mDesktopControls = new DesktopControlsController(this, mUi);
-        mSystemPanelController = new SystemPanelController(this, mUi);
+        mControlCenter = new ControlCenterController(this, mUi);
         mSessionController = new MagicDeskSessionController(this);
         mLauncherApps = new LauncherAppRepository(this);
         mInputController = new DesktopInputController(this);
@@ -357,9 +359,12 @@ public abstract class DesktopShellActivity extends Activity
         updateDesktopControls();
         handleLaunchAction(getIntent());
         ensurePreferredDesktopDensity();
-        if (savedInstanceState != null
-                && savedInstanceState.getBoolean(STATE_TOOLS_VISIBLE)) {
-            mDesktopRoot.post(this::toggleToolsMenu);
+        // A theme or density change from the Control Center recreates the Desktop; keep it open.
+        final String controlCenterPage = savedInstanceState == null ? null
+                : savedInstanceState.getString(STATE_CONTROL_CENTER_PAGE);
+        if (controlCenterPage != null) {
+            final ControlCenterController.Page page = ControlCenterController.Page.valueOf(controlCenterPage);
+            mDesktopRoot.post(() -> mControlCenter.open(page));
         }
     }
 
@@ -372,10 +377,8 @@ public abstract class DesktopShellActivity extends Activity
                 outState.putBundle(EXTRA_DISPLAY_TARGET, mDisplayTarget.toBundle());
             }
             outState.putString(STATE_SESSION_POLICY, mSessionPolicy.name());
-            outState.putBoolean(
-                    STATE_TOOLS_VISIBLE,
-                    mStartMenuController != null
-                            && mStartMenuController.isToolsVisible());
+            final ControlCenterController.Page page = mControlCenter == null ? null : mControlCenter.pageToRestore();
+            if (page != null) outState.putString(STATE_CONTROL_CENTER_PAGE, page.name());
         }
         if (mDesktopWorkspaceController != null) {
             mDesktopWorkspaceController.saveInstanceState(outState);
@@ -388,6 +391,7 @@ public abstract class DesktopShellActivity extends Activity
         if (mShellObservation != null && mDesktopPanelWindowController != null)
             mDesktopPanelWindowController.shellScope().unlisten(mShellObservation);
         mShellObservation = null;
+        if (mTitleBand != null) { mTitleBand.close(); mTitleBand = null; }
         if (mShellTasks != null) { mShellTasks.close(); mShellTasks = null; }
         if (mTaskbarRevealController != null) {
             mTaskbarRevealController.release();
@@ -519,6 +523,7 @@ public abstract class DesktopShellActivity extends Activity
         // otherwise a later Tab or Alt release would switch to a task the user can no longer see.
         if (!visible && mTaskOverviewController != null && mTaskOverviewController.ownsPanel(panel)) {
             resetAltTabState();
+            mTaskOverviewController.onHidden();
         }
         if (mStartMenuController == null
                 || !mStartMenuController.ownsPanel(panel)) {
@@ -526,6 +531,7 @@ public abstract class DesktopShellActivity extends Activity
         }
         mTaskbarStartHold = visible;
         updateTaskbarVisibilityHold();
+        if (!visible) mStartMenuController.onHidden();
     }
 
     private void updateTaskbarVisibilityHold() {
@@ -890,30 +896,51 @@ public abstract class DesktopShellActivity extends Activity
             setStartMenuVisible(true);
         } else if (ACTION_RESTORE_WINDOWS.equals(action)) {
             restoreLastVisibleWindows();
+        } else if (ACTION_RETURN_TO_ANDROID.equals(action)) {
+            // Only the phone workspace returns to Android; another display's host ignores it.
+            if (hostsPhoneDesktop()) returnToAndroid();
         } else if (isPhoneDesktopHomeIntent(intent)) {
             revealTaskbar();
         }
     }
 
     private boolean isPhoneDesktopHomeIntent(final Intent intent) {
-        return mDisplayTarget != null && mDisplayTarget.isDefaultWorkspace()
+        return hostsPhoneDesktop()
                 && Intent.ACTION_MAIN.equals(intent.getAction())
                 && intent.hasCategory(Intent.CATEGORY_HOME);
+    }
+
+    /** Whether this host shows the phone's own Desktop rather than another display's. */
+    boolean hostsPhoneDesktop() {
+        return mDisplayTarget != null && mDisplayTarget.isDefaultWorkspace();
     }
 
     static Intent createShowStartIntent(
             final Context context,
             final DesktopDisplayTarget target) {
+        return hostLaunchIntent(context, target)
+                .putExtra(EXTRA_ACTION, ACTION_SHOW_START);
+    }
+
+    /** Asks the running phone host to close its Desktop to Android's restored HOME. */
+    static Intent createReturnToAndroidIntent(
+            final Context context,
+            final DesktopDisplayTarget target) {
+        return hostLaunchIntent(context, target)
+                .putExtra(EXTRA_ACTION, ACTION_RETURN_TO_ANDROID);
+    }
+
+    private static Intent hostLaunchIntent(
+            final Context context,
+            final DesktopDisplayTarget target) {
         if (target == null) {
             throw new IllegalArgumentException("desktop target is required");
         }
-        final Intent intent = !DesktopHomeRoleLease.usesHomeRole(target.workspaceDisplayId)
+        return !DesktopHomeRoleLease.usesHomeRole(target.workspaceDisplayId)
                 ? IndependentDesktopActivity.createLaunchIntent(context)
                 : target.isDefaultWorkspace()
                 ? PhoneHomeActivity.createLaunchIntent(context)
                 : DesktopActivity.createLaunchIntent(context);
-        return intent
-                .putExtra(EXTRA_ACTION, ACTION_SHOW_START);
     }
 
     void syncTaskbarWithSnapshot(final TaskRepository.Snapshot snapshot) {
@@ -960,7 +987,23 @@ public abstract class DesktopShellActivity extends Activity
     }
 
     void publishShellTasks(TaskRepository.Snapshot snapshot) {
-        if (mShellTasks != null) mShellTasks.update(snapshot);
+        if (mShellTasks == null) return;
+        mShellTasks.update(snapshot);
+        WindowFrameActivity.publish(getCurrentDisplayId(), mShellTasks.catalog);
+    }
+
+    AppItem shellTaskApplication(int taskId) {
+        return mShellTasks == null ? null : mShellTasks.application(taskId);
+    }
+
+    /** Shows the menu of a published window at display coordinates, as its frame asks. */
+    boolean showWindowMenu(final int taskId, final float x, final float y) {
+        if (mShellTasks == null || mContextMenuController == null) return false;
+        final TaskRepository.TaskEntry task = mShellTasks.task(taskId);
+        final AppItem app = mShellTasks.application(taskId);
+        if (task == null || app == null) return false;
+        mContextMenuController.showWindowMenu(x, y, app, task);
+        return true;
     }
 
     HostedShellWindows.Host shellSurfaceHost(
@@ -1126,11 +1169,13 @@ public abstract class DesktopShellActivity extends Activity
             setErrorStatus("TASKBAR-001",
                     getString(R.string.status_taskbar_unavailable));
         }
+        if (mTitleBand != null) mTitleBand.close();
+        mTitleBand = new DesktopTitleBand(this, mUi, mTaskbarHost, mDesktopLayout);
 
         mContextMenuController.create();
         mTaskOverviewController.create();
         mNotifications.createPanel();
-        mSystemPanelController.createPanel();
+        mControlCenter.createPanel();
         mCalendarController.createPanel();
         mShortcutHelpController.createPanel();
         return root;
@@ -1216,6 +1261,11 @@ public abstract class DesktopShellActivity extends Activity
         mContextMenuController.registerFileTarget(view, file);
     }
 
+    void registerActionsContextTarget(final View view,
+            final java.util.function.Supplier<ContextTarget.Actions> actions) {
+        mContextMenuController.registerActionsTarget(view, actions);
+    }
+
     void registerWidgetContextTarget(
             final View view,
             final int appWidgetId,
@@ -1240,6 +1290,11 @@ public abstract class DesktopShellActivity extends Activity
 
     void showRegisteredContextMenu(final View view) {
         mContextMenuController.showForRegisteredView(view);
+    }
+
+    /** Shows a component menu at its control, as a click on a menu-only tray icon does. */
+    void showActionsMenu(final View anchor, final ContextTarget.Actions menu) {
+        mContextMenuController.showActionsFor(anchor, menu);
     }
 
     void onDesktopMetadataChanged(
@@ -1597,13 +1652,9 @@ public abstract class DesktopShellActivity extends Activity
         mLastApps = apps;
 
         if (apps.isEmpty()) {
-            setStatus(R.string.status_no_apps);
             return;
         }
 
-        setStatus(getString(R.string.status_ready,
-                Integer.valueOf(apps.size()),
-                Integer.valueOf(getCurrentDisplayId())));
         renderDesktop(apps);
     }
 
@@ -1755,7 +1806,12 @@ public abstract class DesktopShellActivity extends Activity
     }
 
     void togglePinned(final AppItem app) {
-        mTaskbarController.togglePinned(app);
+        mTaskbarController.togglePinned(app.reference, app.recipe);
+    }
+
+    /** Pins or unpins a hosted application started by {@code recipe}. */
+    void togglePinned(final RecentApplicationStore.Entry recipe) {
+        mTaskbarController.togglePinned(GraphicalApplicationLaunch.reference(this, recipe), recipe);
     }
 
     boolean isDesktopShortcut(final AppItem app) {
@@ -1868,6 +1924,12 @@ public abstract class DesktopShellActivity extends Activity
         mStartMenuController.toggle();
     }
 
+    /** The keyboard's Start key: the same toggle as the taskbar button. */
+    void toggleStartFromShortcut() {
+        captureInteractionStackForPanel();
+        toggleStartMenu();
+    }
+
     void showStartFromRuntime() {
         captureInteractionStackForPanel();
         setStartMenuVisible(true);
@@ -1877,12 +1939,22 @@ public abstract class DesktopShellActivity extends Activity
         mStartMenuController.setVisible(visible);
     }
 
-    void toggleToolsMenu() {
-        mStartMenuController.toggleTools();
+    void toggleSystemPanel() {
+        mControlCenter.toggle();
     }
 
-    void toggleSystemPanel() {
-        mSystemPanelController.toggle();
+    /** A tray icon's own panel, beside {@code anchor}. */
+    void toggleTrayPanel(final ControlCenterController.Page page, final View anchor) {
+        mControlCenter.toggleFromTray(page, anchor);
+    }
+
+    ControlCenterController controlCenter() {
+        return mControlCenter;
+    }
+
+    /** The taskbar's Control Center button, which Control Center opens beside; null without a taskbar. */
+    View controlCenterButton() {
+        return mTaskbarController == null ? null : mTaskbarController.controlCenterButton();
     }
 
     void openNetworkSettings() {
@@ -2004,6 +2076,11 @@ public abstract class DesktopShellActivity extends Activity
         return mDesktopLayout.workAreaBounds();
     }
 
+    /** Whether the title strip hosts maximized window controls; null until it can say. */
+    Boolean hostsWindowControls() {
+        return mTitleBand == null ? null : mTitleBand.hostsWindowControls();
+    }
+
     int getPanelThickness(ShellPanel panel) {
         return mUi.dp(ShellPanelMetrics.resolve(panel.style(), isCompactDesktopPreview()).thickness());
     }
@@ -2022,7 +2099,7 @@ public abstract class DesktopShellActivity extends Activity
 
     private void saveTaskbarSetting(final boolean saved, final Runnable completion) {
         if (!saved) {
-            setStatus(R.string.settings_save_failed);
+            setFailureStatus(R.string.settings_save_failed);
             completion.run();
             return;
         }
@@ -2134,26 +2211,22 @@ public abstract class DesktopShellActivity extends Activity
         mDesktopControls.togglePhoneScreen();
     }
 
-    void populateToolsControls(
-            final LinearLayout parent,
-            final int spacing) {
-        mDesktopControls.populateTools(parent, spacing);
+    List<DesktopControlsController.PowerAction> powerActions() {
+        return mDesktopControls.powerActions();
     }
 
-    void populateSystemControls(
-            final LinearLayout parent,
-            final int spacing) {
-        mDesktopControls.populateSystem(parent, spacing);
+    void populateAudioControls(final LinearLayout parent, final int spacing) {
+        mDesktopControls.populateAudio(parent, spacing);
+    }
+
+    void populateDisplayControls(final LinearLayout parent, final int spacing) {
+        mDesktopControls.populateDisplay(parent, spacing);
     }
 
     void populateCaptureControls(
             final LinearLayout parent,
             final int spacing) {
         mDesktopControls.populateCapture(parent, spacing);
-    }
-
-    void showCaptureControls() {
-        mStartMenuController.showCapture();
     }
 
     int getPreferredDesktopDpi() {
@@ -2409,16 +2482,37 @@ public abstract class DesktopShellActivity extends Activity
         mSessionController.closeDesktop();
     }
 
+    /** Closes the phone Desktop to Android's restored HOME; applications keep running. */
+    void returnToAndroid() {
+        hideAllPanels();
+        mSessionController.returnToAndroid();
+    }
+
     void applyDensity(final int dpi) {
+        retainControlCenterAcrossDensityChange(dpi);
         mDisplayDensityController.apply(dpi);
     }
 
     void applyRecommendedDensity() {
+        retainControlCenterAcrossDensityChange(getRecommendedDesktopDpi());
         mDisplayDensityController.applyRecommended();
     }
 
     void resetDensity() {
+        retainControlCenterAcrossDensityChange(DesktopPreferences.SYSTEM_DESKTOP_DPI);
         mDisplayDensityController.reset();
+    }
+
+    /**
+     * A density change recreates the Desktop; the Control Center then reopens on the page
+     * that requested it. A request that keeps the density leaves no page to reopen later.
+     */
+    private void retainControlCenterAcrossDensityChange(final int dpi) {
+        if (mControlCenter == null || !ShellAccess.isReady()) return;
+        final boolean changes = dpi == DesktopPreferences.SYSTEM_DESKTOP_DPI
+                ? getPreferredDesktopDpi() != DesktopPreferences.SYSTEM_DESKTOP_DPI
+                : dpi != getResources().getConfiguration().densityDpi;
+        if (changes) mControlCenter.retainPageForRelaunch();
     }
 
     int getRecommendedDesktopDpi() {
@@ -2493,9 +2587,6 @@ public abstract class DesktopShellActivity extends Activity
                 "force_resizable_activities", 0) == 1;
     }
 
-    public void setStatus(final int stringResId) {
-        setStatus(getString(stringResId));
-    }
 
     public void setErrorStatus(final String code, final String message) {
         setErrorStatus(code, message, "", null);
@@ -2504,13 +2595,17 @@ public abstract class DesktopShellActivity extends Activity
     public void setErrorStatus(final String code, final String message,
             final String technicalDetail, final Throwable error) {
         CompatibilityDiagnostics.record(code, message, technicalDetail, error);
-        setStatus(message + " [" + code + "]");
+        setFailureStatus(message + " [" + code + "]");
     }
 
-    void setStatus(final String text) {
-        if (mDesktopControls != null) {
-            mDesktopControls.setActivityStatus(text);
-        }
+    void setFailureStatus(final int stringResId) {
+        setFailureStatus(getString(stringResId));
+    }
+
+    /** A failed user action has no other visible result, so it is reported in a toast. */
+    void setFailureStatus(final String text) {
+        if (isActivityUnavailable()) return;
+        android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_LONG).show();
     }
 
     private int desktopDp(final int normalValue, final int compactValue) {
@@ -2529,7 +2624,6 @@ public abstract class DesktopShellActivity extends Activity
 
     @Override
     public void showSessionStatus(final String message) {
-        setStatus(message);
     }
 
     @Override

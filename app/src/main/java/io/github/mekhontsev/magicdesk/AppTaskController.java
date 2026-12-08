@@ -96,7 +96,7 @@ final class AppTaskController {
         clearInteractionStack();
         if (task == null || task.displayId != mActivity.getCurrentDisplayId()
                 || !MagicDeskRuntime.arrangeTask(task.displayId, task.taskId, arrangement)) {
-            mActivity.setStatus(mActivity.getString(R.string.status_switch_failed,
+            mActivity.setFailureStatus(mActivity.getString(R.string.status_switch_failed,
                     "Desktop window is unavailable"));
         }
     }
@@ -116,7 +116,7 @@ final class AppTaskController {
 
     private void reportBackResult(final TaskRepository.ActionResult result) {
         if (!result.success) mActivity.runOnUiThread(() -> {
-            if (!mActivity.isActivityUnavailable()) mActivity.setStatus(mActivity.getString(
+            if (!mActivity.isActivityUnavailable()) mActivity.setFailureStatus(mActivity.getString(
                     R.string.status_switch_failed, result.message));
         });
     }
@@ -169,7 +169,7 @@ final class AppTaskController {
                 if (app.profile.owns(task.userId) && target.matchesTask(task)
                         && (policy.preferredTaskId < 0 || policy.preferredTaskId == task.taskId)
                         && DesktopManagedTaskPolicy.isManagedApplicationTask(task)) {
-                    existingMode = task.isFreeform() ? DesktopLaunchMode.WINDOWED
+                    existingMode = task.isDesktopWindow() ? DesktopLaunchMode.WINDOWED
                             : task.isFullscreen() ? DesktopLaunchMode.FULLSCREEN : null;
                     break;
                 }
@@ -603,7 +603,7 @@ final class AppTaskController {
                 && preferredTaskId < 0
                 && existingTask != null
                 && existingTask.displayId == mActivity.getCurrentDisplayId()
-                && existingTask.isFreeform()) {
+                && existingTask.isDesktopWindow()) {
             focusTaskWithResult(
                     app,
                     existingTask,
@@ -747,8 +747,6 @@ final class AppTaskController {
             final LaunchFailureAction onFailure,
             final DesktopActivityLaunchResult.Completion completion) {
         mActivity.setTaskbarVisible(true);
-        mActivity.setStatus(mActivity.getString(
-                R.string.status_launching_window, label));
         final List<TaskRepository.TaskEntry> visibleTasks =
                 takeInteractionVisibleTasks();
         final int displayId = mActivity.getCurrentDisplayId();
@@ -789,8 +787,6 @@ final class AppTaskController {
                     launch.taskId, displayId, launch.reused));
             mActivity.runOnUiThread(() -> {
                 if (!mActivity.isActivityUnavailable()) {
-                    mActivity.setStatus(mActivity.getString(
-                            R.string.status_switch_done, label));
                     mActivity.refreshTaskSnapshot();
                 }
             });
@@ -906,8 +902,6 @@ final class AppTaskController {
         mActivity.setTaskbarVisible(
                 DesktopWorkspaceScene.resolve(visibleTasks, excludedTaskId)
                         == DesktopWorkspaceScene.FREEFORM);
-        mActivity.setStatus(mActivity.getString(
-                R.string.status_launching_fullscreen, label));
         TaskCommandQueue.execute(() -> {
             try {
                 final int densityDpi =
@@ -1278,8 +1272,6 @@ final class AppTaskController {
             final AppItem app,
             final TaskRepository.TaskEntry task,
             final TaskFocusCompletion completion) {
-        mActivity.setStatus(mActivity.getString(
-                R.string.status_switching_to, app.label));
         clearInteractionStack();
         final int displayId = mActivity.getCurrentDisplayId();
         // The runtime resolves live ownership and focus. A panel snapshot is
@@ -1294,7 +1286,7 @@ final class AppTaskController {
                         return;
                     }
                     if (!result.success) {
-                        mActivity.setStatus(mActivity.getString(
+                        mActivity.setFailureStatus(mActivity.getString(
                                 R.string.status_switch_failed,
                                 result.message.isEmpty() ? app.label : result.message));
                     }
@@ -1341,7 +1333,7 @@ final class AppTaskController {
     private void showTaskbarActionFailure(
             final AppItem app,
             final String detail) {
-        mActivity.setStatus(mActivity.getString(
+        mActivity.setFailureStatus(mActivity.getString(
                 R.string.status_switch_failed,
                 detail == null || detail.length() == 0
                         ? app.label : detail));
@@ -1353,8 +1345,6 @@ final class AppTaskController {
         final boolean keepTaskbarVisible =
                 DesktopWorkspaceScene.resolve(takeInteractionVisibleTasks(), task.taskId)
                         == DesktopWorkspaceScene.FREEFORM;
-        mActivity.setStatus(mActivity.getString(
-                R.string.status_launching_fullscreen, app.label));
         final TaskRepository.ActionCallback completion = result ->
                 mActivity.runOnUiThread(() -> {
                     if (mActivity.isActivityUnavailable()) {
@@ -1363,7 +1353,7 @@ final class AppTaskController {
                     if (result.success) {
                         mActivity.setTaskbarVisible(keepTaskbarVisible);
                     }
-                    mActivity.setStatus(mActivity.getString(
+                    mActivity.setFailureStatus(mActivity.getString(
                             result.success
                                     ? R.string.status_switch_done
                                     : R.string.status_switch_failed,
@@ -1383,7 +1373,7 @@ final class AppTaskController {
     private void rememberWindowBounds(
             final TaskRepository.TaskEntry task) {
         if (task == null
-                || !task.isBoundedFreeform()
+                || !task.isBoundedDesktopWindow()
                 || !BuiltInDesktopAppCatalog.remembersWindowState(task)) {
             return;
         }
@@ -1424,10 +1414,6 @@ final class AppTaskController {
         }
         rememberWindowBounds(task);
         mActivity.hideAllPanels();
-        mActivity.setStatus(mActivity.getString(
-                R.string.status_moving_to_display,
-                app.label,
-                Integer.valueOf(targetDisplayId)));
         TaskRepository.moveTaskToDisplay(
                 task,
                 targetDisplayId,
@@ -1437,12 +1423,7 @@ final class AppTaskController {
                     if (mActivity.isActivityUnavailable()) {
                         return;
                     }
-                    if (result.success) {
-                        mActivity.setStatus(mActivity.getString(
-                                R.string.status_moved_to_display,
-                                app.label,
-                                Integer.valueOf(targetDisplayId)));
-                    } else {
+                    if (!result.success) {
                         mActivity.setErrorStatus(
                                 "TASK-DISPLAY-001",
                                 mActivity.getString(
@@ -1483,41 +1464,30 @@ final class AppTaskController {
             final AppItem app,
             final TaskRepository.TaskEntry task) {
         mActivity.hideAllPanels();
-        mActivity.setStatus(mActivity.getString(
-                R.string.status_closing_window, app.label));
         final TaskRepository.ActionCallback callback =
                 result -> mActivity.runOnUiThread(() -> {
                     if (mActivity.isActivityUnavailable()) {
                         return;
                     }
-                    mActivity.setStatus(mActivity.getString(
-                            result.success
-                                    ? R.string.status_window_closed
-                                    : R.string.status_close_window_failed,
-                            result.success
-                                    ? app.label
-                                    : result.message));
+                    if (!result.success) {
+                        mActivity.setFailureStatus(mActivity.getString(
+                                R.string.status_close_window_failed, result.message));
+                    }
                     mActivity.refreshTaskSnapshot();
                 });
         MagicDeskRuntime.closeTask(task, callback);
     }
 
     void forceStop(final ApplicationMenuActions.Stop action) {
-        final AppItem app = action.app();
         mActivity.hideAllPanels();
-        mActivity.setStatus(mActivity.getString(
-                R.string.status_force_stopping, app.label));
         final TaskRepository.ActionCallback callback = result -> mActivity.runOnUiThread(() -> {
             if (mActivity.isActivityUnavailable()) {
                 return;
             }
-            mActivity.setStatus(mActivity.getString(
-                    result.success
-                            ? R.string.status_app_force_stopped
-                            : R.string.status_force_stop_failed,
-                    result.success
-                            ? app.label
-                            : result.message));
+            if (!result.success) {
+                mActivity.setFailureStatus(mActivity.getString(
+                        R.string.status_force_stop_failed, result.message));
+            }
             mActivity.refreshTaskSnapshot();
         });
         action.execute(callback);
@@ -1539,7 +1509,6 @@ final class AppTaskController {
                             true, "no saved windows"));
             return;
         }
-        mActivity.setStatus(R.string.status_restoring_windows);
         TaskRepository.restoreFreeformStack(
                 displayId,
                 savedTasks,
@@ -1556,7 +1525,7 @@ final class AppTaskController {
                 return;
             }
             if (!preparationResult.success) {
-                mActivity.setStatus(mActivity.getString(
+                mActivity.setFailureStatus(mActivity.getString(
                         R.string.status_switch_failed,
                         preparationResult.message.length() == 0
                                 ? mActivity.getString(
@@ -1583,14 +1552,10 @@ final class AppTaskController {
                         if (mActivity.isActivityUnavailable()) {
                             return;
                         }
-                        mActivity.setStatus(result.success
-                                ? mActivity.getString(
-                                        savedTopFirstTasks.isEmpty()
-                                                ? R.string.status_desktop_visible
-                                                : R.string.status_windows_restored)
-                                : mActivity.getString(
-                                        R.string.status_switch_failed,
-                                        result.message));
+                        if (!result.success) {
+                            mActivity.setFailureStatus(mActivity.getString(
+                                    R.string.status_switch_failed, result.message));
+                        }
                         mActivity.refreshTaskSnapshot();
                     }));
         });

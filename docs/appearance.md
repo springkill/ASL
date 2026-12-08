@@ -20,7 +20,7 @@ publication path as imported documents:
 | [Horizon](../app/src/main/assets/themes/horizon.json) | Default. Floating translucent bottom panel with launcher, tasks, a tray (network, mobile signal, Bluetooth, volume, battery, quick controls) and a two-line clock that opens the calendar. Follows Android's light/dark mode. |
 | [Workbench](../app/src/main/assets/themes/workbench.json) | Compact full-width bottom panel and list-style Start; initially light. |
 | [Material](../app/src/main/assets/themes/material.json) | Android system colors, semantic Material-style controls, centered Start and a compact app grid. |
-| [Cupertino](../app/src/main/assets/themes/cupertino.json) | Translucent top status bar, floating magnifying dock with dot indicators and paged Start. |
+| [Cupertino](../app/src/main/assets/themes/cupertino.json) | Translucent top bar over Android's status bar strip, floating magnifying dock with dot indicators and paged Start. |
 | [Glass Dock](../app/src/main/assets/themes/glass-dock.json) | Translucent floating dock and grid-style Start; initially dark. |
 | [Two Panels](../app/src/main/assets/themes/two-panels.json) | Top status panel with Start, plus a separate bottom task dock. |
 | [Contours](../app/src/main/assets/themes/contours.json) | Animated AGSL contour wallpaper and translucent bottom panel. |
@@ -80,8 +80,9 @@ resolved light/dark mode. Explicit ANSI/RGB and OSC palette choices remain under
 the terminal application's control; [terminal integration](terminal-integration.md)
 describes color queries and mode-change notifications.
 
-Appearance does not restyle third-party applications, their captions or arbitrary
-Android dialogs. Widget bindings, Android
+Appearance does not restyle third-party applications, Android's captions or arbitrary
+Android dialogs; where MagicDesk frames Desktop windows, the theme styles that
+frame, not the application inside it. Widget bindings, Android
 application identities and permissions are independent. The **Android** section's
 **System theme during Desktop** is a separate, temporary system-wide preference.
 It is shared by all Desktop workspaces, independently of the appearance scope,
@@ -94,6 +95,7 @@ independently of shell themes; its help panel uses the normal dialog palette.
 - [Backdrops](#backdrops)
 - [Palette Sources](#palette-sources)
 - [Control Styles](#control-styles)
+- [Window Frames](#window-frames)
 - [Panels And Components](#panels-and-components)
 - [Resources](#resources)
 - [Feedback And Motion](#feedback-and-motion)
@@ -146,7 +148,7 @@ JSON-pointer paths; typed model checks also enforce cross-panel uniqueness.
 
 ```json
 {
-  "version": 6,
+  "version": 7,
   "preset": "dark",
   "colors": { "accent": "#22D3EE" },
   "backdrop": { "opacity": 0.9, "blurRadiusDp": 16 },
@@ -172,10 +174,10 @@ JSON-pointer paths; typed model checks also enforce cross-panel uniqueness.
       {
         "id": "status",
         "edge": "top",
-        "components": [ { "type": "quick_controls" }, { "type": "spacer" }, { "type": "clock" } ]
+        "components": [ { "type": "spacer" }, { "type": "status" }, { "type": "clock" } ]
       }
     ],
-    "start": { "sections": ["apps", "recent", "tools"], "presentation": "grid" }
+    "start": { "sections": ["recent", "android", "magicdesk", "termux", "linux"], "presentation": "grid" }
   },
   "motion": { "panels": "fade", "taskbar": "fade", "durationMs": 160 }
 }
@@ -187,6 +189,11 @@ Desktop label color is independent of panel text. Background opacity does
 not fade icons or labels. Application artwork stays owned by the application
 catalog. Fonts are `sans`, `serif` or `mono`, with scale 0.8-1.3. Control radius
 scale is 0-2 and border width 0-3 dp.
+
+Shell surfaces share one corner scale, multiplied by the radius scale: popup
+panels and dialogs use 16 dp; menus, drop-down lists and cards grouped in a panel
+use 12 dp; rows, tiles and buttons inside them use 8 dp. Popup and menu edges use
+the `surface` color, so `accent` marks only focus and selection.
 
 ## Backdrops
 
@@ -277,7 +284,11 @@ contain paints: `fill`, `content`, `outline`, `layer` are palette roles;
 ordinary text content/layer, no state layer, full opacity. States are complete
 paints, not partial changes to `normal`. Omitted states use shared feedback;
 when `normal` is customized they derive hover/press/selection layers from its
-content color and reduce disabled opacity. Focus retains a visible outline.
+content color and reduce disabled opacity. Focus retains a visible outline, except
+on a search field: it keeps focus while its panel is open and shows it through its
+caret and fill. Without a theme style, an action button is a filled `surface` block;
+its emphasis (`accent`, `danger`, `attention` or `success`) colors the label rather
+than an edge.
 Switches keep the native Android widget and behavior: fill tints its track,
 content tints its thumb; `selected` maps to checked. Radius/border do not replace
 the platform switch's track and thumb geometry.
@@ -291,6 +302,29 @@ Examples: [System controls](themes/system-controls.json) uses Android colors,
 filled action buttons, capsule search/tabs and state layers;
 [Compact controls](themes/compact-controls.json) uses square, compact native controls.
 Both use the same framework and default shell composition.
+
+## Window Frames
+
+Where MagicDesk frames Desktop windows (see
+[window frames](architecture-windows.md#magicdesk-window-frames)), `windowFrame`
+styles their title bars. `titleHeightDp` (28-56, default 36) and `borderDp`
+(4-16, default 8) size the title bar and the border, which shows the window's
+shadow and resizes it. `radiusDp` (0-16, default 0) rounds a floating window's
+top corners. `controls` (`start` or `end`, default `end`) puts the minimize,
+maximize and close controls on that side, close outermost. `title` (`start`,
+`center` or `end`) aligns the title; the application's icon precedes it only at
+the start, and a centered title stays centered on the bar. `active` and
+`inactive` paint the active window's title bar and the others' with palette
+roles: `fill` (defaults `surface_high` and `surface_low`) and `content` for the
+title and controls (defaults `text` and `muted`).
+
+The title strip that carries a maximized window's controls places them and the
+title the same way. Desktop sends the title bar and border to the shell, which
+reframes open windows when a theme changes them; placement and paint change in
+place. **Settings > Appearance > Windows** edits these fields for the selected
+scope. Color presets keep the window frame. Bundled themes differ: Cupertino
+centers the title with the controls at the start, Material paints the active
+title bar with `accent_container`, and Workbench uses a compact square frame.
 
 ## Panels And Components
 
@@ -313,11 +347,8 @@ consumers conservatively avoid an edge band. Non-reserving panels overlay the
 workspace. These reservations do not alter Android task-area ownership.
 
 Components are `start`, `tasks`, `show_desktop`, `open_tasks`, `notifications`,
-`keyboard_layout`, `phone_screen`, `quick_controls`, `network`, `signal`, `bluetooth`,
-`volume`, `battery`, `clock`, `spacer`. `signal` shows the default data SIM's 0-4 signal level
-and appears only while a cellular radio serves a SIM; `bluetooth` appears only while
-Bluetooth is on. Neither needs a runtime permission, so `bluetooth` does not report
-connected devices. They retain production action controllers and semantic automation identities.
+`keyboard_layout`, `phone_screen`, `status`, `clock`, `spacer`. They retain production
+action controllers and semantic automation identities.
 Each accepts `widthDp` (0 for automatic, otherwise 32-240), `minViewportDp`
 (0-4096), `visibility` (`always`, `expanded`, `external`), and `group` (`start`,
 `center`, `end`; default `start`). Groups anchor independently; the center group
@@ -325,21 +356,35 @@ is centered when space permits and shifts to avoid side groups. Components keep
 their order within each group. Overflow scrolls rather than overlapping. The Start component
 accepts `label` (at most 32 printable characters; empty shows the Start symbol); Clock accepts `clock` (`time`,
 `date`, `date_time`, `stacked` for time above date); patterns follow the
-locale and Android's 12/24-hour setting. Battery accepts `battery` (`percent`, `icon`, `both`), and
-Tasks accepts `indicator` (`line`, `dot`, `none`). These presentations reuse
-existing battery observations and task state. `network` follows Android's
-default-network callback and opens Android's Internet panel; `volume` follows
-volume broadcasts, opens quick controls and adjusts media volume with the wheel. Unavailable controls do not start
-their services. [Grouped Dock](themes/grouped-dock.json) combines these options.
+locale and Android's 12/24-hour setting. Tasks accepts `indicator` (`line`, `dot`, `none`).
 
-`composition.start` declares ordered `sections` (`recent`, `apps`, `running`,
-`tools`), `presentation` (`grid`, `list`), `navigation` (`scroll`, `pages`; default
-`scroll`), `tileWidthDp` (80-200; preferred column width), `iconSizeDp` (24-64), and
-`gapDp` (0-24). `apps` is required and sections cannot repeat. Grid and list use
-recycled visible entries. Columns adapt to width and icon bounds; page capacity
-uses the measured viewport and cell height, including themed text. There is no
-fixed row count. Both retain the shared catalog, profile identity, search,
-context actions and launch destinations.
+`status` is the system tray. Its `indicators` list (`network`, `signal`, `bluetooth`,
+`volume`, `battery`; default all, in that order) selects and orders its icons, and
+`battery` (`percent`, `icon`, `both`) selects the battery presentation. `signal`
+shows the default data SIM's 0-4 level and appears only while a cellular radio
+serves a SIM; `bluetooth` appears only while Bluetooth is on. The tray always ends
+with the Control Center button and starts with the hidden-icons button while the
+user has moved icons there; tray icons of Linux applications follow it, before the
+indicators. Each indicator opens its own page of the
+[Control Center](control-center.md) beside it; the wheel over `volume` adjusts media
+volume. Which icons are hidden is a tray preference, not part of the theme. The tray
+reuses the Control Center's observations and starts no service of its own.
+[Grouped Dock](themes/grouped-dock.json) combines these options.
+
+`composition.start` declares the ordered application `sections` of Start
+(`recent`, `android`, `magicdesk`, `termux`, `linux`), `presentation` (`grid`,
+`list`), `navigation` (`scroll`, `pages`; default `scroll`), `tileWidthDp` (80-200;
+preferred column width), `iconSizeDp` (24-64), and `gapDp` (0-24). `android` is
+required and sections cannot repeat. `recent` shows one row of recently launched
+entries, `magicdesk` holds MagicDesk's own tools, and `linux` adds one section per
+installed Linux environment. A source that is not listed stays searchable; empty
+sections are omitted, and Desktop-folder commands follow the listed sections.
+Columns adapt to width and icon bounds; page capacity uses the measured viewport and
+row height, including themed text. There is no fixed row count. Both presentations
+recycle visible rows and retain the shared catalog, profile identity, search,
+context actions and launch destinations. Desktop Start ends with Settings and a
+power menu (lock, phone screen and touchpad on an external display, exit Desktop);
+the fullscreen Start on the phone keeps a Running page instead.
 
 ## Resources
 
@@ -361,7 +406,7 @@ assets therefore references an already-installed bundle.
 
 ```json
 {
-  "version": 6,
+  "version": 7,
   "resources": {
     "iconAssets": { "files": "icons/files.png" },
     "font": "fonts/interface.ttf",
@@ -434,6 +479,21 @@ Android's status bar: the bar stays transparent and empty, and swiping down from
 the top still opens the notification shade. A fullscreen application that
 conceals the taskbar gets Android's clock and indicators back.
 
+Android keeps that strip above freeform windows, so maximized windows start
+below it. A theme's top panel that spans the screen, such as Cupertino's, is
+drawn over the strip, leaving a single top bar. In a theme without a top panel,
+the strip becomes the title bar of the topmost maximized window: it shows the
+window's icon and title with Back, minimize, restore and close buttons, and the
+window drops Android's own caption, so its controls appear once. While another
+window floats above it or a Desktop menu is open, the strip keeps that window's
+title and controls in the inactive color. Double-click the strip to restore the
+window. An application that a maximized window opens
+opens maximized as well. Both move aside while the notification shade or lock
+screen is shown, and the top panel hides with the taskbar for a fullscreen
+application; pointing at the top edge reveals it. Both need MagicDesk's
+accessibility service, which runs during Desktop sessions. Without it, a top
+panel is placed below the strip and maximized windows keep Android's caption.
+
 ### AGSL Wallpapers
 
 `resources.shader` selects a single-pass Android `RuntimeShader` wallpaper.
@@ -446,7 +506,7 @@ workspace that inherits a global shader. Omitting it preserves inheritance.
 
 ```json
 {
-  "version": 6,
+  "version": 7,
   "resources": {
     "shader": {
       "fps": 30,

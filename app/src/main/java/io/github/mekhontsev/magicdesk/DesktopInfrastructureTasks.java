@@ -5,11 +5,15 @@ import android.content.ComponentName;
 /** Identifies MagicDesk tasks that support the desktop but are not applications. */
 final class DesktopInfrastructureTasks {
     private static final String PACKAGE = BuildConfig.APPLICATION_ID;
-    private static final String CHROME = PACKAGE + ".DesktopChromeActivity";
-    private static final String BACKSTOP =
-            PACKAGE + ".TaskAreaBackstopActivity";
+    // Class names come from the classes: the installed package may differ
+    // from the Java namespace in a side-by-side build.
+    private static final String CHROME = DesktopChromeActivity.class.getName();
+    private static final String BACKSTOP = TaskAreaBackstopActivity.class.getName();
     private static final String HOME_PLACEHOLDER =
-            PACKAGE + ".PhoneHomePlaceholderActivity";
+            PhoneHomePlaceholderActivity.class.getName();
+    private static final String LAUNCHER_HOME = LauncherHomeActivity.class.getName();
+    private static final String LAUNCHER_SECONDARY_HOME =
+            LauncherSecondaryHomeActivity.class.getName();
 
     private DesktopInfrastructureTasks() {
     }
@@ -64,8 +68,8 @@ final class DesktopInfrastructureTasks {
     }
 
     static boolean isRegularLauncher(String componentName) {
-        return isClassName(componentName, PACKAGE + ".LauncherHomeActivity")
-                || isClassName(componentName, PACKAGE + ".LauncherSecondaryHomeActivity");
+        return isClassName(componentName, LAUNCHER_HOME)
+                || isClassName(componentName, LAUNCHER_SECONDARY_HOME);
     }
 
     private static boolean isClass(
@@ -79,9 +83,6 @@ final class DesktopInfrastructureTasks {
     private static boolean isClassName(
             final String componentName,
             final String className) {
-        return (PACKAGE + "/" + className).equals(componentName)
-                || (PACKAGE + "/."
-                        + className.substring(PACKAGE.length() + 1))
-                        .equals(componentName);
+        return className.equals(DesktopHostComponents.ownClassName(componentName));
     }
 }

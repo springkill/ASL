@@ -87,6 +87,28 @@ public final class ShellThemesTest {
         assertEquals(0xff006633, theme.palette().resolve(false, system).color(UiColor.ACCENT));
     }
 
+    @Test public void windowTitleBarsAreLegibleAndFollowTheirTheme() throws Exception {
+        for (var entry : ShellThemes.ENTRIES) {
+            var frame = load(entry.id()).windowFrame();
+            for (var mode : List.of(ShellAppearance.ColorMode.LIGHT, ShellAppearance.ColorMode.DARK)) {
+                var palette = load(entry.id()).palette().withMode(mode);
+                for (boolean active : new boolean[] {true, false}) {
+                    var paint = frame.paint(active);
+                    assertTrue(entry.id() + "/" + mode + "/active=" + active,
+                            contrast(palette.color(paint.content()), palette.color(paint.fill())) >= 4.5);
+                }
+                // The active window stands apart from the others.
+                assertNotEquals(entry.id() + "/" + mode, palette.color(frame.active().fill()),
+                        palette.color(frame.inactive().fill()));
+            }
+        }
+        var cupertino = load("cupertino").windowFrame();
+        assertEquals(ShellWindowFrame.Side.START, cupertino.controls());
+        assertEquals(ShellAppearance.Alignment.CENTER, cupertino.title());
+        assertEquals(ShellWindowFrame.Side.END, load("horizon").windowFrame().controls());
+        assertEquals(36, load("horizon").windowFrame().titleHeightDp());
+    }
+
     @Test public void cupertinoSeparatesTheStatusBarFromTheMagnifyingDock() throws Exception {
         var theme = load("cupertino");
         assertEquals(ShellAppearance.ColorMode.SYSTEM, theme.palette().mode());

@@ -6,8 +6,10 @@ import android.os.Handler;
 
 final class RuntimeDisplayCoordinator implements DisplayManager.DisplayListener {
     interface Listener {
-        void onDisplayStateChanged(int displayId, boolean displayRemoved);
+        void onDisplayStateChanged(int displayId, Change change);
     }
+
+    enum Change { ADDED, CHANGED, REMOVED }
 
     private final DisplayManager mDisplayManager;
     private final Handler mHandler;
@@ -44,20 +46,20 @@ final class RuntimeDisplayCoordinator implements DisplayManager.DisplayListener 
     public void onDisplayAdded(final int displayId) {
         record("added", displayId);
         SecondaryDisplayWindowing.recoverPending();
-        mListener.onDisplayStateChanged(displayId, false);
+        mListener.onDisplayStateChanged(displayId, Change.ADDED);
     }
 
     @Override
     public void onDisplayRemoved(final int displayId) {
         record("removed", displayId);
         SecondaryDisplayWindowing.onDisplayRemoved(displayId);
-        mListener.onDisplayStateChanged(displayId, true);
+        mListener.onDisplayStateChanged(displayId, Change.REMOVED);
     }
 
     @Override
     public void onDisplayChanged(final int displayId) {
         record("changed", displayId);
-        mListener.onDisplayStateChanged(displayId, false);
+        mListener.onDisplayStateChanged(displayId, Change.CHANGED);
     }
 
     private static void record(final String operation, final int displayId) {

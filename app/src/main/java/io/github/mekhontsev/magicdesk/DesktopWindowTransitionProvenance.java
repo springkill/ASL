@@ -189,6 +189,8 @@ final class DesktopWindowTransitionProvenance {
                 return "fullscreen";
             case RESTORE_FREEFORM:
                 return "freeform";
+            case MAXIMIZE_CAPTIONLESS:
+                return TaskRepository.MULTI_WINDOW_MODE;
             default:
                 return null;
         }
@@ -244,7 +246,8 @@ final class DesktopWindowTransitionProvenance {
     }
 
     private static boolean isKnownMode(final String mode) {
-        return "fullscreen".equals(mode) || "freeform".equals(mode);
+        return "fullscreen".equals(mode) || "freeform".equals(mode)
+                || TaskRepository.MULTI_WINDOW_MODE.equals(mode);
     }
 
     private static String clean(final String value) {

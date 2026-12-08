@@ -9,6 +9,13 @@
         android:label="@string/run_command_permission_label"
         android:description="@string/run_command_permission_description" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Control Center reads whether Wi-Fi is on; it needs no location access. -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <!-- Optional "modify system settings" access lets Control Center adjust brightness
+         and auto-rotate without the privileged service. -->
+    <uses-permission
+        android:name="android.permission.WRITE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.REORDER_TASKS" />
@@ -276,6 +283,31 @@
             </intent-filter>
         </activity>
 
+        <!-- Launcher shortcuts and the tile start it with MagicDesk's identity; no other app can. -->
+        <activity
+            android:name=".PhoneDesktopEntryActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/TransparentActivityTheme" />
+        <service
+            android:name=".PhoneDesktopTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_display"
+            android:label="@string/phone_desktop_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.ACTIVE_TILE"
+                android:value="true" />
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="true" />
+        </service>
+
         <activity
             android:name=".StartActivity"
             android:exported="false"
@@ -395,6 +427,18 @@
             android:taskAffinity="${applicationId}.task_area_backstop"
             android:theme="@style/TaskAreaBackstopTheme" />
 
+        <!-- The frame of a Desktop window that MagicDesk frames. Only the shell service
+             starts it, in the window root that holds the application task. -->
+        <activity
+            android:name=".WindowFrameActivity"
+            android:configChanges="density|fontScale|keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:permission="android.permission.MANAGE_ACTIVITY_TASKS"
+            android:resizeableActivity="true"
+            android:taskAffinity="${applicationId}.window_frame"
+            android:theme="@style/WindowFrameTheme" />
+
         <!-- Diagnostics also hosts the phone input guard for external tests. -->
         <activity
             android:name=".DiagnosticsActivity"
@@ -459,6 +503,14 @@
             android:excludeFromRecents="true"
             android:taskAffinity=""
             android:theme="@style/TransparentActivityTheme" />
+        <activity
+            android:name=".LinuxNotificationActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/TransparentActivityTheme" />
+        <receiver android:name=".LinuxNotificationReceiver" android:exported="false" />
         <activity
             android:name=".UserPromptActivity"
             android:exported="true"

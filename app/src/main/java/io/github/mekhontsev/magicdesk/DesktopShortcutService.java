@@ -48,6 +48,34 @@ public final class DesktopShortcutService extends AccessibilityService
         else MAIN.post(update);
     }
 
+    private static final Set<Runnable> AVAILABILITY_LISTENERS =
+            new java.util.concurrent.CopyOnWriteArraySet<>();
+
+    /** Notified on the main thread when the overlay owner connects or goes away. */
+    static void addAvailabilityListener(final Runnable listener) {
+        if (listener != null) AVAILABILITY_LISTENERS.add(listener);
+    }
+
+    static void removeAvailabilityListener(final Runnable listener) {
+        AVAILABILITY_LISTENERS.remove(listener);
+    }
+
+    static boolean isOverlayAvailable() {
+        return sInstance != null;
+    }
+
+    /** Opens Android's power dialog through the accessibility global action. */
+    static void showPowerDialog() {
+        MAIN.post(() -> {
+            final DesktopShortcutService service = sInstance;
+            if (service != null) service.performGlobalAction(GLOBAL_ACTION_POWER_DIALOG);
+        });
+    }
+
+    private static void notifyAvailability() {
+        for (final Runnable listener : AVAILABILITY_LISTENERS) MAIN.post(listener);
+    }
+
     static boolean isReady() {
         return sInstance != null && sTargetDisplay >= 0 && sDesktop;
     }
@@ -77,6 +105,7 @@ public final class DesktopShortcutService extends AccessibilityService
         sInstance = this;
         getSystemService(InputManager.class).registerInputDeviceListener(this, MAIN);
         refreshRouting();
+        notifyAvailability();
     }
 
     @Override
@@ -129,6 +158,7 @@ public final class DesktopShortcutService extends AccessibilityService
         getSystemService(InputManager.class).unregisterInputDeviceListener(this);
         if (sInstance == this) sInstance = null;
         clearKeys();
+        notifyAvailability();
         super.onDestroy();
     }
 

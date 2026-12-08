@@ -199,9 +199,10 @@ final class DesktopTaskbarRevealController {
         final Presentation presentation = currentPresentation();
         taskbarHost.setPresented(true);
         if (presentation == Presentation.VISIBLE) {
-            taskbarHost.setEdgeHidden(false, 1);
+            taskbarHost.setEdgeHidden(false, false, 1);
         } else {
-            taskbarHost.setEdgeHidden(true, edgeThickness());
+            // Auto-hide keeps status bands; fullscreen policy conceals them with the panels.
+            taskbarHost.setEdgeHidden(true, !mPolicyVisible, edgeThickness());
         }
     }
 
@@ -213,7 +214,7 @@ final class DesktopTaskbarRevealController {
         final DesktopTaskbarHost host = mActivity.taskbarHost();
         final Presentation presentation = currentPresentation();
         return host != null
-                && host.contains(x, y, presentation == Presentation.EDGE, edgeThickness());
+                && host.contains(x, y, presentation == Presentation.EDGE, !mPolicyVisible, edgeThickness());
     }
 
     private ShellPanel.Edge edgeAt(final float x, final float y) {

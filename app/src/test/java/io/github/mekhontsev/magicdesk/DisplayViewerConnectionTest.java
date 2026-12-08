@@ -46,4 +46,31 @@ public final class DisplayViewerConnectionTest {
                 """ + RuntimeSourceFixture.methods("DisplayViewerConnection", "failed", "release")
                         .replace("throws android.os.RemoteException", "throws Exception"));
     }
+
+    @Test public void refusedInputKeepsTheBindingAndIsReportedOncePerBinding() throws Exception {
+        RuntimeSourceFixture.verify("""
+                static class CompatibilityDiagnostics {
+                    static int records;
+                    static void record(String code, String message, String detail) { records++; }
+                }
+                volatile long mGeneration = 1;
+                long mRefusalReported;
+                Object mLease = new Object();
+                public static void verify() {
+                    Fixture f = new Fixture();
+                    Object lease = f.mLease;
+                    f.delivered(1, true);
+                    check(CompatibilityDiagnostics.records == 0, "accepted input was reported");
+                    f.delivered(1, false);
+                    f.delivered(1, false);
+                    check(CompatibilityDiagnostics.records == 1, "refusals were not reported once per binding");
+                    check(f.mLease == lease && f.mGeneration == 1, "refused input ended the binding");
+                    f.delivered(0, false);
+                    check(CompatibilityDiagnostics.records == 1, "a replaced binding reported a refusal");
+                    f.mGeneration = 2;
+                    f.delivered(2, false);
+                    check(CompatibilityDiagnostics.records == 2, "a new binding's refusal was not reported");
+                }
+                """ + RuntimeSourceFixture.methods("DisplayViewerConnection", "delivered"));
+    }
 }

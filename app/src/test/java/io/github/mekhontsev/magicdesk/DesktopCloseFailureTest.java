@@ -23,7 +23,9 @@ public final class DesktopCloseFailureTest {
                 }
                 static class DesktopDisplayTarget {
                     int workspaceDisplayId = 7;
+                    boolean defaultWorkspace;
                     DesktopDisplayOutput output = new DesktopDisplayOutput();
+                    boolean isDefaultWorkspace() { return defaultWorkspace; }
                 }
                 enum DesktopCloseMode { CONTROL_PANEL, HOME, EXIT }
                 static class DesktopSessionEndPlan {
@@ -127,6 +129,12 @@ public final class DesktopCloseFailureTest {
                         if (failure.equals("display-mode-io")) throw new IOException("restore failed");
                     }
                 }
+                static class DesktopDisplayDensity {
+                    static void synchronize() throws IOException {
+                        step("density");
+                        if (failure.equals("density-io")) throw new IOException("density restore failed");
+                    }
+                }
                 static class PhoneControlPanelLauncher {
                     static void openOnPhoneWithShell() { step("panel"); }
                 }
@@ -141,12 +149,15 @@ public final class DesktopCloseFailureTest {
                     for (String fail : List.of("none", "home", "phone", "phone-result",
                             "screen-unowned", "protection", "park", "close",
                             "recover", "projection", "projection-result", "display-mode", "display-mode-io",
-                            "surfaces", "present", "panel", "remove", "removed-display", "recovery-result")) {
+                            "surfaces", "present", "panel", "remove", "removed-display", "recovery-result",
+                            "density", "density-io", "density-ok")) {
                         failure = fail; active = 7; completions = 0; events.clear();
                         selectedRecovery = expectedRecovery = true;
                         Fixture f = new Fixture();
                         DesktopDisplayTarget target = new DesktopDisplayTarget();
                         if (fail.equals("remove")) target.output.kind = DesktopDisplayOutput.Kind.SIMULATED;
+                        // The phone Desktop's density belongs to the built-in screen only.
+                        target.defaultWorkspace = fail.startsWith("density");
                         boolean[] succeeded = {false};
                         f.beginDesktopClose(target, DesktopCloseMode.CONTROL_PANEL, ok -> {
                             completions++; succeeded[0] = ok;
@@ -186,6 +197,17 @@ public final class DesktopCloseFailureTest {
                         if (fail.equals("recovery-result")) {
                             check(!succeeded[0], "lost terminal recovery failure");
                         }
+                        check(events.contains("density") == target.defaultWorkspace,
+                                "density restored outside the built-in workspace: " + events);
+                        if (target.defaultWorkspace) {
+                            check(events.indexOf("display-mode") < events.indexOf("density")
+                                    && events.indexOf("density") < events.indexOf("surfaces"),
+                                    "HOME returned before the phone density: " + events);
+                        }
+                        if (fail.equals("density") || fail.equals("density-io")) {
+                            check(!succeeded[0], "lost density restoration failure");
+                        }
+                        if (fail.equals("density-ok")) check(succeeded[0], "density restore failed the close");
                         if (fail.equals("remove")) check(events.indexOf("remove") < events.indexOf("surfaces"),
                                 "HOME surfaces disabled before display removal: " + events);
                         check(events.contains("recover") && events.contains("panel")

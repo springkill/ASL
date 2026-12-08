@@ -50,6 +50,7 @@ public final class ShellCommandService extends IShellCommandService.Stub {
     private DisplayInputRoutingSession mInputRoutingSession;
     private IBinder mInputRoutingOwner;
     private IBinder.DeathRecipient mInputRoutingOwnerDeath;
+    private PrivilegedSystemControls mSystemControls;
 
     public ShellCommandService() {
         this(null);
@@ -103,6 +104,73 @@ public final class ShellCommandService extends IShellCommandService.Stub {
         try { return FrameworkRuntime.current().childProcesses().readDefault(); }
         catch (ReflectiveOperationException | IOException error) {
             throw FailureDiagnostics.binderFailure("Cannot read child process monitoring", error);
+        } finally { Binder.restoreCallingIdentity(identity); }
+    }
+
+    private synchronized PrivilegedSystemControls systemControls() {
+        if (mSystemControls == null) {
+            try {
+                FrameworkPrivilegedProcessApi.initializeMainlineModules();
+                mSystemControls = new PrivilegedSystemControls(ShellIdentityContext.create(mContext));
+            } catch (android.content.pm.PackageManager.NameNotFoundException | ReflectiveOperationException
+                    | RuntimeException error) {
+                throw FailureDiagnostics.binderFailure("Control Center is unavailable", error);
+            }
+        }
+        return mSystemControls;
+    }
+
+    @Override public android.os.Bundle readSystemControls(final int displayId) {
+        final long identity = Binder.clearCallingIdentity();
+        try { return systemControls().read(displayId); }
+        catch (RuntimeException error) { throw FailureDiagnostics.binderFailure("Cannot read system controls", error); }
+        finally { Binder.restoreCallingIdentity(identity); }
+    }
+
+    @Override public void setSystemControl(final String toggle, final boolean enabled) {
+        final long identity = Binder.clearCallingIdentity();
+        try { systemControls().set(SystemControlsContract.toggle(toggle), enabled); }
+        catch (ReflectiveOperationException | RuntimeException error) {
+            throw FailureDiagnostics.binderFailure("Cannot change " + toggle, error);
+        } finally { Binder.restoreCallingIdentity(identity); }
+    }
+
+    @Override public void setDisplayBrightness(final int displayId, final float brightness) {
+        final long identity = Binder.clearCallingIdentity();
+        try { systemControls().setBrightness(displayId, brightness); }
+        catch (ReflectiveOperationException | RuntimeException error) {
+            throw FailureDiagnostics.binderFailure("Cannot change display brightness", error);
+        } finally { Binder.restoreCallingIdentity(identity); }
+    }
+
+    @Override public java.util.List<android.os.Bundle> readWifiNetworks(final boolean scan) {
+        final long identity = Binder.clearCallingIdentity();
+        try { return systemControls().wifiNetworks(scan); }
+        catch (RuntimeException error) { throw FailureDiagnostics.binderFailure("Cannot list Wi-Fi networks", error); }
+        finally { Binder.restoreCallingIdentity(identity); }
+    }
+
+    @Override public void connectWifiNetwork(final int networkId) {
+        final long identity = Binder.clearCallingIdentity();
+        try { systemControls().connectWifi(networkId); }
+        catch (ReflectiveOperationException | RuntimeException error) {
+            throw FailureDiagnostics.binderFailure("Cannot connect Wi-Fi network", error);
+        } finally { Binder.restoreCallingIdentity(identity); }
+    }
+
+    @Override public java.util.List<android.os.Bundle> readBluetoothDevices() {
+        final long identity = Binder.clearCallingIdentity();
+        try { return systemControls().bluetoothDevices(); }
+        catch (ReflectiveOperationException | RuntimeException error) {
+            throw FailureDiagnostics.binderFailure("Cannot list Bluetooth devices", error);
+        } finally { Binder.restoreCallingIdentity(identity); }
+    }
+
+    @Override public boolean setBluetoothDeviceConnected(final String address, final boolean connected) {
+        final long identity = Binder.clearCallingIdentity();
+        try { return systemControls().setBluetoothDeviceConnected(address, connected); }
+        catch (ReflectiveOperationException | RuntimeException error) {
+            throw FailureDiagnostics.binderFailure("Cannot change the Bluetooth connection", error);
         } finally { Binder.restoreCallingIdentity(identity); }
     }
 
@@ -334,9 +402,25 @@ public final class ShellCommandService extends IShellCommandService.Stub {
     }
 
     @Override public void resizeTaskBounds(int displayId, int[] taskIds, Rect[] bounds) {
-        try { TaskWindowingCommand.resizeBounds(HiddenTaskApi.getService(), displayId, taskIds, bounds); }
-        catch (ReflectiveOperationException | RuntimeException error) {
+        try {
+            if (taskIds == null || bounds == null || taskIds.length != bounds.length) {
+                throw new IllegalArgumentException("invalid task bounds request");
+            }
+            // A framed window's bounds are its window root's; its frame places it with the others.
+            mTaskObserverManager.resizeDesktopWindows(
+                    HiddenTaskApi.getService(), displayId, taskIds, bounds);
+        } catch (ReflectiveOperationException | RuntimeException error) {
             throw FailureDiagnostics.binderFailure("task bounds change failed", error);
+        }
+    }
+
+    @Override public void restoreDesktopWindows(final int displayId, final int[] taskIds,
+            final Rect[] bounds) {
+        try {
+            mTaskObserverManager.restoreDesktopWindows(
+                    HiddenTaskApi.getService(), displayId, taskIds, bounds);
+        } catch (ReflectiveOperationException | RuntimeException error) {
+            throw FailureDiagnostics.binderFailure("desktop window restore failed", error);
         }
     }
 
@@ -399,11 +483,17 @@ public final class ShellCommandService extends IShellCommandService.Stub {
     }
 
     @Override
-    public TaskCapture openTaskCapture(final int taskId, final Rect region) {
+    public TaskCapture openTaskCapture(final int taskId, final Rect region,
+            final int maxWidth, final int maxHeight) {
+        if (maxWidth < 0 || maxHeight < 0 || maxWidth > 8192 || maxHeight > 8192) {
+            throw new IllegalArgumentException("invalid task capture size");
+        }
         FrameworkTaskCaptureApi.Frame frame = null;
         try {
             frame = FrameworkRuntime.current().taskCapture().capture(taskId, region);
-            final Bitmap bitmap = frame.bitmap();
+            // Scale before encoding: a preview must not pay for a full-resolution PNG.
+            final Bitmap bitmap = FrameworkTaskCaptureApi.fit(frame.bitmap(), maxWidth, maxHeight);
+            frame = new FrameworkTaskCaptureApi.Frame(frame.info(), bitmap);
             return new TaskCapture(frame.info(), CapturePngPipe.open(() -> bitmap));
         } catch (IllegalArgumentException error) {
             if (frame != null) frame.bitmap().recycle();
@@ -632,13 +722,16 @@ public final class ShellCommandService extends IShellCommandService.Stub {
             final int workBottom,
             final int desktopHostTaskId,
             final boolean homeRole,
-            final DesktopCompatibilityPolicy compatibility) {
+            final DesktopCompatibilityPolicy compatibility,
+            final int windowFrameTitle,
+            final int windowFrameBorder) {
         mTaskObserverManager.configure(
                 callback,
                 displayId,
                 new Rect(displayLeft, displayTop, displayRight, displayBottom),
                 new Rect(workLeft, workTop, workRight, workBottom),
-                desktopHostTaskId, homeRole, compatibility);
+                desktopHostTaskId, homeRole, compatibility,
+                WindowFraming.decode(windowFrameTitle, windowFrameBorder));
     }
 
     @Override
@@ -756,6 +849,55 @@ public final class ShellCommandService extends IShellCommandService.Stub {
     }
 
     @Override
+    public boolean frameDesktopWindow(
+            final ITaskObserverCallback callback,
+            final int displayId,
+            final int taskId,
+            final Rect bounds) {
+        return mTaskObserverManager.frameDesktopWindow(callback, displayId, taskId, bounds);
+    }
+
+    @Override
+    public boolean unframeDesktopWindow(
+            final ITaskObserverCallback callback,
+            final int displayId,
+            final int taskId) {
+        return mTaskObserverManager.unframeDesktopWindow(callback, displayId, taskId);
+    }
+
+    @Override
+    public String transferWindowedTask(
+            final ITaskObserverCallback callback,
+            final int displayId,
+            final int taskId,
+            final int sourceDisplayId,
+            final Rect bounds,
+            final int densityDpi,
+            final boolean captionless,
+            final String surfaceReference) {
+        return mTaskObserverManager.transferWindowedTask(callback, displayId, taskId,
+                sourceDisplayId, bounds, densityDpi, captionless, surfaceReference);
+    }
+
+    @Override
+    public boolean maximizeCaptionlessTask(
+            final ITaskObserverCallback callback,
+            final int displayId,
+            final int taskId,
+            final int left,
+            final int top,
+            final int right,
+            final int bottom,
+            final int densityDpi) {
+        return mTaskObserverManager.maximizeCaptionlessTask(
+                callback,
+                displayId,
+                taskId,
+                new Rect(left, top, right, bottom),
+                densityDpi);
+    }
+
+    @Override
     public boolean beginAppFullscreenTask(
             final ITaskObserverCallback callback,
             final int displayId,
@@ -796,13 +938,15 @@ public final class ShellCommandService extends IShellCommandService.Stub {
             final int top,
             final int right,
             final int bottom,
-            final int densityDpi) {
+            final int densityDpi,
+            final boolean captionless) {
         return mTaskObserverManager.beginWindowedTask(
                 callback,
                 displayId,
                 taskId,
                 new Rect(left, top, right, bottom),
-                densityDpi);
+                densityDpi,
+                captionless);
     }
 
     @Override
@@ -833,13 +977,15 @@ public final class ShellCommandService extends IShellCommandService.Stub {
             final int top,
             final int right,
             final int bottom,
-            final int densityDpi) {
+            final int densityDpi,
+            final boolean captionless) {
         return mTaskObserverManager.launchWindowedTask(
                 callback,
                 displayId,
                 intent,
                 new Rect(left, top, right, bottom),
-                densityDpi);
+                densityDpi,
+                captionless);
     }
 
     @Override
@@ -1094,6 +1240,7 @@ public final class ShellCommandService extends IShellCommandService.Stub {
     public int[] startInputRouting(
             final int displayId,
             final boolean desktopShortcuts,
+            final boolean retainShortcutFilter,
             final IBinder ownerToken) {
         if (ownerToken == null) {
             throw new IllegalArgumentException(
@@ -1106,7 +1253,7 @@ public final class ShellCommandService extends IShellCommandService.Stub {
             boolean ownerLinked = false;
             try {
                 session = DisplayInputRoutingSession.open(
-                        displayId, desktopShortcuts);
+                        displayId, desktopShortcuts, retainShortcutFilter);
                 ownerDeath = () -> stopInputRoutingForOwner(ownerToken);
                 ownerToken.linkToDeath(ownerDeath, 0);
                 ownerLinked = true;
@@ -1152,6 +1299,21 @@ public final class ShellCommandService extends IShellCommandService.Stub {
     }
 
     @Override
+    public void retargetInputRouting(final IBinder ownerToken, final int displayId) {
+        synchronized (mInputRoutingLock) {
+            if (ownerToken == null || !ownerToken.equals(mInputRoutingOwner)
+                    || mInputRoutingSession == null) {
+                throw new IllegalStateException("input routing owner is no longer active");
+            }
+            try {
+                mInputRoutingSession.retarget(displayId);
+            } catch (IOException error) {
+                throw new IllegalStateException("cannot move input routing: " + usefulMessage(error), error);
+            }
+        }
+    }
+
+    @Override
     public void setInputKeyboardPlacement(final IBinder ownerToken, final boolean onAppDisplay) {
         synchronized (mInputRoutingLock) {
             if (ownerToken == null || !ownerToken.equals(mInputRoutingOwner)
@@ -1188,6 +1350,18 @@ public final class ShellCommandService extends IShellCommandService.Stub {
             throw new IllegalStateException("cannot request screen keyboard: " + usefulMessage(error), error);
         } finally {
             Binder.restoreCallingIdentity(identity);
+        }
+    }
+
+    @Override
+    public void setShortcutFilterRetained(final boolean retained) {
+        synchronized (mInputRoutingLock) {
+            try {
+                new DesktopShortcutFilterLease().setRetained(retained, mInputRoutingSession != null);
+            } catch (IOException error) {
+                throw new IllegalStateException(
+                        "cannot change shortcut filter retention: " + usefulMessage(error), error);
+            }
         }
     }
 

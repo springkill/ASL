@@ -22,6 +22,15 @@ public final class TaskSelectionSubmissionTest {
                     return requireTask(service, display, task);
                 }
                 static int getTaskWindowingMode(Object task) { return targetMode; }
+                /** Tasks inside planes, by the feature id of their task area. */
+                static final Map<Integer, Integer> areas = new LinkedHashMap<>();
+                static List<Integer> getTasks(Object service, int display) {
+                    check(display == 4, "display changed");
+                    return new ArrayList<>(areas.keySet());
+                }
+                static int getTaskId(Object task) { return (Integer) task; }
+                static int getTaskDisplayAreaFeatureId(Object task) { return areas.get(task); }
+                static Object getTaskToken(Object task) { return task; }
             }
             static class FrameworkRuntime {
                 static FrameworkRuntime current() { return new FrameworkRuntime(); }
@@ -139,12 +148,14 @@ public final class TaskSelectionSubmissionTest {
                     final String name;
                     TaskDisplayAreaHandle(String name) { this.name = name; }
                     Object token() { return name; }
+                    int featureId() { return name.length(); }
                 }
                 final Map<Integer, TaskDisplayAreaHandle> mPlanes = new LinkedHashMap<>();
                 final List<Integer> mPlaneOrder = new ArrayList<>();
                 void requirePlaneAnchor(Object service, int display, TaskDisplayAreaHandle plane) { }
                 """ + RuntimeSourceFixture.methods("ShellFullscreenTaskPlanes",
-                        "applyPlaneExitFocus", "addPlaneExitFocusOperations")
+                        "applyPlaneExitFocus", "addPlaneExitFocusOperations", "findPlaneTaskId",
+                        "withdrawPlaneFocus", "residentTokens")
                 + "public static void verify() throws Exception {"
                 + "Fixture f = new Fixture(); TaskDisplayAreaHandle closing = new TaskDisplayAreaHandle(\"closing\");"
                 + body + "}");
@@ -157,6 +168,24 @@ public final class TaskSelectionSubmissionTest {
                 check(submitted.operations.equals(List.of("focusable:closing:false",
                         "order:closing:false:false", "order:42:true:true")),
                         "fullscreen exit split or changed its transaction");
+                """);
+    }
+
+    @Test public void aClosingPlaneDropsItsResidentsFocusPreference() throws Exception {
+        verifyPlaneExit("""
+                // The closing task 17 is inside its plane, whose feature id is its name's length.
+                f.mPlanes.put(17, closing);
+                HiddenTaskApi.areas.put(17, "closing".length());
+                f.applyPlaneExitFocus(new Object(), 4, closing, 42);
+                check(submitted.operations.equals(List.of("focusable:closing:false",
+                        "order:17:true:false", "order:closing:false:false", "order:42:true:true")),
+                        "the closing plane kept its focus preference: " + submitted.operations);
+                // A resident that already left its plane is not moved back to a top position.
+                HiddenTaskApi.areas.put(17, 1);
+                f.applyPlaneExitFocus(new Object(), 4, closing, 42);
+                check(submitted.operations.equals(List.of("focusable:closing:false",
+                        "order:closing:false:false", "order:42:true:true")),
+                        "a task outside the closing plane was moved: " + submitted.operations);
                 """);
     }
 

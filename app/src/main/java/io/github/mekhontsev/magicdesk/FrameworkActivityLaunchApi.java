@@ -26,6 +26,12 @@ final class FrameworkActivityLaunchApi {
                 FrameworkRuntime.current().windowing().tokenClass()).invoke(options, areaToken);
     }
 
+    /** Starts the Activity's new task as a child of {@code rootToken}, such as a window root. */
+    static void setRootTask(ActivityOptions options, Object rootToken) throws ReflectiveOperationException {
+        ActivityOptions.class.getMethod("setLaunchRootTask",
+                FrameworkRuntime.current().windowing().tokenClass()).invoke(options, rootToken);
+    }
+
     static void setTask(ActivityOptions options, int taskId) throws ReflectiveOperationException {
         ActivityOptions.class.getMethod("setLaunchTaskId", int.class).invoke(options, taskId);
     }

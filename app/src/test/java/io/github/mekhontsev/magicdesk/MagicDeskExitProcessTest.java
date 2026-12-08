@@ -62,6 +62,7 @@ public final class MagicDeskExitProcessTest {
                     Object mShellStateListener;
                     final Handler mHandler = new Handler();
                     Resource mDisplayCoordinator = new Resource("displays");
+                    Resource mDisplayAutoStart = new Resource("display-auto-start");
                     Resource mDisplayInput = new Resource("input");
                     Resource mMcpRuntime = new Resource("mcp");
                     Runnable released;
@@ -76,10 +77,11 @@ public final class MagicDeskExitProcessTest {
                     service.released.run();
                     check(events.isEmpty(), "service cleanup ran on task worker");
                     service.mHandler.dispatch();
-                    check(events.equals(List.of("detach", "listener", "phone-restore", "displays", "desktop", "input",
-                            "terminals", "external-stop-request", "guest-operations", "graphics", "mcp", "cli", "handler", "complete")), "shutdown order: " + events);
+                    check(events.equals(List.of("detach", "listener", "phone-restore", "displays", "display-auto-start",
+                            "desktop", "input", "terminals", "external-stop-request", "guest-operations", "graphics",
+                            "mcp", "cli", "handler", "complete")), "shutdown order: " + events);
                     service.closeRuntime();
-                    check(events.size() == 14, "onDestroy repeated completed cleanup");
+                    check(events.size() == 15, "onDestroy repeated completed cleanup");
                     check(service.mDestroyed && service.mDisplayInput == null && service.mMcpRuntime == null,
                             "runtime retained resources");
                 }

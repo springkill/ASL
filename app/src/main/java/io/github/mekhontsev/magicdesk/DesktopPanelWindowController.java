@@ -343,12 +343,20 @@ final class DesktopPanelWindowController {
         return show(panel, placement, focusable, true, title);
     }
 
+    /**
+     * Shows {@code panel} as the Desktop popup panel in place of any other. Showing the panel that
+     * is already on screen again, with the same input flags, updates its window in place.
+     */
     // The listener observes ACTION_OUTSIDE only and does not implement clicks.
     @SuppressLint("ClickableViewAccessibility")
     boolean show(final View panel, final ShellPanelPlacement placement, final boolean focusable,
             final boolean inputMethodTarget, final String title) {
         if (mReleased || panel == null || placement == null) {
             return false;
+        }
+        if (showsInPlace(panel, focusable, inputMethodTarget)) {
+            updateVisiblePanel(placement, title);
+            return true;
         }
         final boolean replacingSamePanel = mVisibleRequested
                 && mVisiblePanel == panel;
@@ -405,6 +413,38 @@ final class DesktopPanelWindowController {
             return false;
         }
         return true;
+    }
+
+    /**
+     * A panel shown again while its window is on screen only changes its content, geometry or
+     * title. Removing and re-adding the window would flash, replay its reveal and detach its
+     * views, and owners that start work on attachment would re-show it again.
+     */
+    private boolean showsInPlace(final View panel, final boolean focusable,
+            final boolean inputMethodTarget) {
+        return mVisibleAdded && mVisiblePanel == panel && mVisibleParams != null
+                && mPanelLayout != null && mVisibleFocusable == focusable
+                && ((mVisibleParams.flags & WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM) == 0)
+                        == inputMethodTarget;
+    }
+
+    /** Like a replacement, a new presentation closes the previous one's child, transient and dialog. */
+    private void updateVisiblePanel(final ShellPanelPlacement placement, final String title) {
+        hideChild(false);
+        hideTransient();
+        dismissDialog();
+        mPanelPlacement = placement;
+        final ShellBounds bounds = place(mPanelLayout, placement, mVisibleFocusable);
+        mBounds.set(bounds.left(), bounds.top(), bounds.right(), bounds.bottom());
+        final String visibleTitle = safeTitle(title);
+        final boolean retitled = !visibleTitle.equals(mVisibleTitle);
+        if (retitled) {
+            mVisibleTitle = visibleTitle;
+            mVisibleParams.setTitle(visibleTitle);
+        }
+        if (updateGeometry(mVisiblePanel, mVisibleParams, bounds, true, retitled)) {
+            recordPanelState(true, mVisibleTitle, mBounds);
+        }
     }
 
     /** Shows one modal child while retaining its owning desktop panel. */
@@ -638,14 +678,35 @@ final class DesktopPanelWindowController {
             boolean endAligned, int inset, int gap) {
         final ShellLayout.Surface owner = mLayout.panelFor(component);
         if (owner == null) throw new IllegalStateException("Native panel is not mapped");
-        final ShellPanel.Edge edge = switch (owner.request().reservations().get(0).edge()) {
+        return new ShellPanelPlacement.BesideSurface(owner.request().id(), edgeOf(owner),
+                width, height, endAligned, inset, gap);
+    }
+
+    private static ShellPanel.Edge edgeOf(final ShellLayout.Surface panel) {
+        return switch (panel.request().reservations().get(0).edge()) {
             case TOP -> ShellPanel.Edge.TOP;
             case BOTTOM -> ShellPanel.Edge.BOTTOM;
             case LEFT -> ShellPanel.Edge.LEFT;
             case RIGHT -> ShellPanel.Edge.RIGHT;
         };
-        return new ShellPanelPlacement.BesideSurface(owner.request().id(), edge,
-                width, height, endAligned, inset, gap);
+    }
+
+    /**
+     * Opens beside a control of a native panel, such as a tray icon, centered on it. A control
+     * that is not laid out on screen falls back to the end of its component, {@code gap} inside.
+     */
+    ShellPanelPlacement besideControl(ShellComposition.Kind component, View control, int width, int height, int gap) {
+        final ShellLayout.Surface owner = mLayout.panelFor(component);
+        if (owner == null) throw new IllegalStateException("Native panel is not mapped");
+        if (control == null || !control.isAttachedToWindow() || !control.isShown()
+                || control.getWidth() <= 0 || control.getHeight() <= 0) {
+            return besideComponent(component, width, height, true, gap, gap);
+        }
+        final int[] location = new int[2];
+        control.getLocationOnScreen(location);
+        return new ShellPanelPlacement.BesideControl(owner.request().id(), edgeOf(owner), owner.content(),
+                new ShellBounds(location[0], location[1], location[0] + control.getWidth(),
+                        location[1] + control.getHeight()), width, height, gap);
     }
 
     boolean hasVisiblePanel() {
@@ -1119,7 +1180,7 @@ final class DesktopPanelWindowController {
             if (mVisibleRequested && mPanelLayout != null && mPanelLayout.surface("panel") != null) {
                 final var bounds = place(mPanelLayout, mPanelPlacement, mVisibleFocusable);
                 mBounds.set(bounds.left(), bounds.top(), bounds.right(), bounds.bottom());
-                updateGeometry(mVisiblePanel, mVisibleParams, bounds, mVisibleAdded);
+                updateGeometry(mVisiblePanel, mVisibleParams, bounds, mVisibleAdded, false);
             }
             if (mChildRequested && mChildLayout != null && mChildLayout.surface("panel") != null) {
                 final var bounds = place(mChildLayout, mChildPlacement, mChildFocusable);
@@ -1138,19 +1199,23 @@ final class DesktopPanelWindowController {
                     menu.setLayoutParams(params);
                 }
                 updateGeometry(mChildHost, mChildParams,
-                        new ShellBounds(host.left, host.top, host.right, host.bottom), mChildAdded);
+                        new ShellBounds(host.left, host.top, host.right, host.bottom), mChildAdded, false);
             }
             if (mTransientRequested && mTransientLayout != null && mTransientLayout.surface("panel") != null) {
                 updateGeometry(mTransientView, mTransientParams,
-                        place(mTransientLayout, mTransientPlacement, false), mTransientAdded);
+                        place(mTransientLayout, mTransientPlacement, false), mTransientAdded, false);
             }
         } finally { mRelayout = false; }
     }
 
-    private void updateGeometry(final View view, final WindowManager.LayoutParams params,
-            final ShellBounds bounds, final boolean added) {
-        if (params == null || (params.x == bounds.left() && params.y == bounds.top()
-                && params.width == bounds.width() && params.height == bounds.height())) return;
+    /**
+     * Moves or resizes a window in place; {@code force} also applies other changed attributes.
+     * Returns whether the attributes changed.
+     */
+    private boolean updateGeometry(final View view, final WindowManager.LayoutParams params,
+            final ShellBounds bounds, final boolean added, final boolean force) {
+        if (params == null || (!force && params.x == bounds.left() && params.y == bounds.top()
+                && params.width == bounds.width() && params.height == bounds.height())) return false;
         params.x = bounds.left(); params.y = bounds.top();
         params.width = bounds.width(); params.height = bounds.height();
         if (added && mWindowManager != null) {
@@ -1160,6 +1225,7 @@ final class DesktopPanelWindowController {
                         "display=" + mDisplayId, error);
             }
         }
+        return true;
     }
 
     private void restoreOwnerFocus(final View ownerFocus) {
