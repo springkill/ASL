@@ -1795,7 +1795,7 @@ final class ShellTaskObserver extends TaskStackListener implements Closeable {
     @Override
     public void onActivityRestartAttempt(ActivityManager.RunningTaskInfo taskInfo,
             boolean homeTaskVisible, boolean clearedTask, boolean wasVisible) {
-        if (!mClosed) mPhoneChromeHome.onFront(taskInfo);
+        if (!mClosed) mPhoneChromeHome.onRestart(taskInfo);
     }
 
     @Override

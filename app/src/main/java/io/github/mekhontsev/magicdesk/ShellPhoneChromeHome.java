@@ -11,6 +11,8 @@ final class ShellPhoneChromeHome {
     private final java.util.function.IntSupplier chromeArea;
     private volatile boolean enabled;
     private volatile int contained = -1;
+    /** The task whose flags hold the containment: the HOME leaf itself or its root HOME task. */
+    private volatile int containedRoot = -1;
     private volatile int lastVisible = -1;
 
     ShellPhoneChromeHome(Object service, IActivityLaunchCallback launcher,
@@ -36,6 +38,15 @@ final class ShellPhoneChromeHome {
                 && component.equals(top) && !component.startsWith(BuildConfig.APPLICATION_ID + "/");
     }
 
+    /** The firmware launcher of the phone in its ordinary task area, started by the Home key. */
+    static boolean restartsPhoneLauncher(int feature, int display, int type, int user,
+            String component, String top) {
+        return feature == TaskDisplayAreaHandle.Parent.DEFAULT_TASK_CONTAINER.featureId()
+                && display == Display.DEFAULT_DISPLAY && user >= 0
+                && type == FrameworkTaskSnapshot.ACTIVITY_TYPE_HOME && !component.isEmpty()
+                && component.equals(top) && !component.startsWith(BuildConfig.APPLICATION_ID + "/");
+    }
+
     void onFront(android.app.ActivityManager.RunningTaskInfo info) {
         if (!enabled || info == null) return;
         try {
@@ -47,6 +58,32 @@ final class ShellPhoneChromeHome {
             if (task != null) route(area, task);
         } catch (ReflectiveOperationException | RuntimeException error) {
             Log.w("MagicDeskChromeHost", "cannot inspect phone HOME", error);
+        }
+    }
+
+    /**
+     * A repeated Home key restarts the launcher that is already running. In the chrome area the
+     * contained task is routed again; in the phone's ordinary area the active lease presents the
+     * Desktop. Recents gestures do not restart an activity and remain with the firmware.
+     */
+    void onRestart(android.app.ActivityManager.RunningTaskInfo info) {
+        if (!enabled || info == null) return;
+        try {
+            if (HiddenTaskApi.getTaskActivityType(info) != FrameworkTaskSnapshot.ACTIVITY_TYPE_HOME) return;
+            final int area = chromeArea.getAsInt();
+            if (area < 0) return;
+            final FrameworkTaskSnapshot task = FrameworkTaskSnapshotSource.findTask(
+                    service, Display.DEFAULT_DISPLAY, info.taskId);
+            if (task == null) return;
+            if (task.displayAreaFeatureId == area) {
+                route(area, task);
+            } else if (restartsPhoneLauncher(task.displayAreaFeatureId, task.displayId,
+                    task.activityType, task.userId, task.componentName, task.topActivityName)) {
+                // No shell lock across the call into the owner of the active role lease.
+                launcher.presentPhoneHomeForLauncher(task.userId, task.componentName);
+            }
+        } catch (ReflectiveOperationException | RemoteException | RuntimeException error) {
+            Log.w("MagicDeskChromeHost", "cannot route restarted phone HOME", error);
         }
     }
 
@@ -82,9 +119,12 @@ final class ShellPhoneChromeHome {
                         || !task.componentName.equals(current.componentName)
                         || !task.topActivityName.equals(current.topActivityName)) return;
                 restore();
+                final Object container = containerOf(current, area);
+                if (container == null) return;
                 // Keep the HOME slot occupied without cancelling a start or disabling sibling tasks.
-                setContained(current.task, true);
+                setContained(container, true);
                 contained = task.taskId;
+                containedRoot = container == current.task ? task.taskId : current.rootTaskId;
             }
         } catch (ReflectiveOperationException | RemoteException | RuntimeException error) {
             Log.w("MagicDeskChromeHost", "cannot route phone chrome HOME", error);
@@ -96,18 +136,44 @@ final class ShellPhoneChromeHome {
     }
 
     synchronized void removed(int taskId) {
-        if (taskId == contained) contained = -1;
+        if (taskId == contained) {
+            contained = -1;
+            containedRoot = -1;
+        }
     }
 
     private void restore() {
         if (contained < 0) return;
         try {
-            Object task = HiddenTaskApi.findTask(service, Display.INVALID_DISPLAY, contained);
+            final Object task = containedRoot != contained ? findRoot(containedRoot)
+                    : HiddenTaskApi.findTask(service, Display.INVALID_DISPLAY, contained);
             if (task != null) setContained(task, false);
             contained = -1;
+            containedRoot = -1;
         } catch (ReflectiveOperationException error) {
             throw new IllegalStateException("cannot restore phone chrome HOME", error);
         }
+    }
+
+    /**
+     * Some firmware starts its launcher as a leaf below a new root HOME task. The task display area
+     * keeps that root as its preferred focusable task, so containment acts on the root; a leaf that
+     * shares its root with other tasks is left alone.
+     */
+    private Object containerOf(FrameworkTaskSnapshot task, int area) throws ReflectiveOperationException {
+        if (task.rootTaskId == task.taskId) return task.task;
+        final Object root = findRoot(task.rootTaskId);
+        if (root == null || HiddenTaskApi.getTaskActivityType(root) != FrameworkTaskSnapshot.ACTIVITY_TYPE_HOME
+                || HiddenTaskApi.getTaskDisplayAreaFeatureId(root) != area) return null;
+        final int[] children = HiddenTaskApi.getRootTaskChildTaskIds(root);
+        return children.length == 1 && children[0] == task.taskId ? root : null;
+    }
+
+    private Object findRoot(int taskId) throws ReflectiveOperationException {
+        for (Object root : HiddenTaskApi.getRootTaskInfos(service, Display.INVALID_DISPLAY)) {
+            if (HiddenTaskApi.getTaskId(root) == taskId) return root;
+        }
+        return null;
     }
 
     private void setContained(Object task, boolean value) throws ReflectiveOperationException {
@@ -116,6 +182,8 @@ final class ShellPhoneChromeHome {
         final Object transaction = api.newTransaction();
         api.setFocusable(transaction, token, !value);
         api.setHidden(transaction, token, value);
+        // A task display area returns its preferred root before any other; only a reorder clears it.
+        if (value) api.reorder(transaction, token, false);
         ShellWindowTransitionExecutor.applyAtomic(service, api.transactionClass(), transaction);
     }
 }

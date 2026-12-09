@@ -81,9 +81,19 @@ If firmware starts the previous system launcher explicitly in the phone's
 chrome area ([ColorOS reproduction](https://github.com/mekhontsev/magicdesk/issues/42)),
 MagicDesk uses the task's actual display, area, user and HOME
 component to route navigation to the phone workspace. Only that misplaced
-task is kept hidden and non-focusable. Its HOME slot stays occupied; no
-system-wide launch is cancelled. Independent desktops, other profiles and
-launchers in the standard workspace are not redirected.
+task is kept hidden and non-focusable. ColorOS starts the launcher as a leaf
+below a new root HOME task; a task display area returns its preferred root
+before any other, so containment acts on that root when the leaf is its only
+child and moves it to the bottom of the chrome area. Containing only the leaf
+leaves display focus on the hidden launcher and drops keyboard input. The HOME
+slot stays occupied; no system-wide launch is cancelled.
+
+A repeated Home key restarts a launcher that is already running. A restart in
+the chrome area is routed again. A restart of the previous system launcher in
+the phone's standard workspace presents the Desktop through the active HOME
+lease. Recents gestures do not restart an activity and remain with the
+firmware. Independent desktops, other profiles and other launchers in the
+standard workspace are not redirected.
 
 ## Fullscreen Transactions
 
