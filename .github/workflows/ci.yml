@@ -26,6 +26,9 @@ jobs:
       ANDROID_HOME: /usr/local/lib/android/sdk
       ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
       ANDROID_NDK_HOME: /usr/local/lib/android/sdk/ndk/27.3.13750724
+      # Pushes build signed APKs only when the repository has release signing secrets;
+      # otherwise they take the unsigned path that pull requests use.
+      SIGNED: ${{ github.event_name == 'push' && secrets.MAGICDESK_RELEASE_KEYSTORE_BASE64 != '' }}
 
     steps:
       - name: Check out source
@@ -110,7 +113,7 @@ jobs:
         run: ./gradlew --no-daemon verifyDevelopment
 
       - name: Restore release keystore
-        if: github.event_name == 'push'
+        if: env.SIGNED == 'true'
         shell: bash
         env:
           KEYSTORE_BASE64: ${{ secrets.MAGICDESK_RELEASE_KEYSTORE_BASE64 }}
@@ -123,7 +126,7 @@ jobs:
           chmod 600 "$RUNNER_TEMP/magicdesk-signing/release.jks"
 
       - name: Lint and build signed APKs
-        if: github.event_name == 'push'
+        if: env.SIGNED == 'true'
         env:
           ORG_GRADLE_PROJECT_MAGICDESK_RELEASE_STORE_FILE: ${{ runner.temp }}/magicdesk-signing/release.jks
           ORG_GRADLE_PROJECT_MAGICDESK_RELEASE_STORE_PASSWORD: ${{ secrets.MAGICDESK_RELEASE_STORE_PASSWORD }}
@@ -157,7 +160,7 @@ jobs:
             :kernel-fixes:assembleRelease
 
       - name: Lint and build unsigned release APKs
-        if: github.event_name != 'push'
+        if: env.SIGNED != 'true'
         run: |
           ./gradlew --no-daemon \
             :app:testDebugUnitTest \
@@ -185,7 +188,7 @@ jobs:
         run: ./gradlew --no-daemon :wayland-runtime:exportRuntime :audio-runtime:exportRuntime
 
       - name: Verify signed APK and package boundaries
-        if: github.event_name == 'push'
+        if: env.SIGNED == 'true'
         shell: bash
         run: |
           build_tools="$ANDROID_SDK_ROOT/build-tools/37.0.0"
@@ -196,14 +199,14 @@ jobs:
             kernel-fixes/build/outputs/apk/release/kernel-fixes-release.apk
 
       - name: Verify unsigned APK boundaries
-        if: github.event_name != 'push'
+        if: env.SIGNED != 'true'
         run: |
           ./scripts/verify-apks.sh \
             app/build/outputs/apk/release/app-release-unsigned.apk \
             kernel-fixes/build/outputs/apk/release/kernel-fixes-release-unsigned.apk
 
       - name: Prepare signed branch artifact
-        if: github.event_name == 'push'
+        if: env.SIGNED == 'true'
         shell: bash
         run: |
           build_tools="$ANDROID_SDK_ROOT/build-tools/37.0.0"
@@ -221,7 +224,7 @@ jobs:
           )
 
       - name: Upload signed branch APKs
-        if: github.event_name == 'push'
+        if: env.SIGNED == 'true'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: magicdesk-${{ github.ref_name }}-${{ github.run_number }}
@@ -230,7 +233,7 @@ jobs:
           path: dist/
 
       - name: Upload unsigned CI APKs and lint reports
-        if: github.event_name != 'push'
+        if: env.SIGNED != 'true'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: magicdesk-ci-unsigned
