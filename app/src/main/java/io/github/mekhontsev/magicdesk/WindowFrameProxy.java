@@ -93,6 +93,7 @@ final class WindowFrameProxy {
         private final Rect mTarget = new Rect();
         private final RectF mShape = new RectF();
         private final RectF mContentArea = new RectF();
+        private final RectF mContentImage = new RectF();
         private final Paint mFill = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint mStroke = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint mTitle = new Paint();
@@ -170,9 +171,10 @@ final class WindowFrameProxy {
             canvas.save();
             canvas.clipRect(mContentArea);
             canvas.drawRect(mContentArea, mBackground);
-            canvas.drawBitmap(mContent, null, new RectF(mContentArea.left, mContentArea.top,
+            mContentImage.set(mContentArea.left, mContentArea.top,
                     mContentArea.left + mContent.getWidth() * mScale,
-                    mContentArea.top + mContent.getHeight() * mScale), mImage);
+                    mContentArea.top + mContent.getHeight() * mScale);
+            canvas.drawBitmap(mContent, null, mContentImage, mImage);
             canvas.restore();
             mShape.inset(-inset, -inset);
             canvas.drawRect(mShape, mStroke);
