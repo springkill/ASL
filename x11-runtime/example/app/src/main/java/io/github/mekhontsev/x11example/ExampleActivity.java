@@ -5,9 +5,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
-import android.os.Binder;
 import android.os.Bundle;
-import android.os.IBinder;
 import android.os.RemoteException;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -17,6 +15,7 @@ import android.view.WindowManager;
 import android.view.WindowInsets;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import io.github.mekhontsev.magicdesk.x11.IX11Owner;
 import io.github.mekhontsev.magicdesk.x11.IX11Server;
 import io.github.mekhontsev.magicdesk.x11.X11Session;
 import io.github.mekhontsev.magicdesk.x11.X11Server;
@@ -30,7 +29,17 @@ public final class ExampleActivity extends Activity {
     private boolean registered;
 
     private final class Connection {
-        final IBinder lifetime = new Binder();
+        /** Owns the retained server; this minimal host declines URI, notification and tray requests. */
+        final IX11Owner lifetime = new IX11Owner.Stub() {
+            @Override public void openUri(String uri) { }
+            @Override public void postNotification(int peer, int id, int urgency, int flags, int timeout,
+                    String app, String summary, String body, String[] actions) { }
+            @Override public void withdrawNotification(int peer, int id) { }
+            @Override public void notificationPeerClosed(int peer) { }
+            @Override public void trayItem(int peer, byte[] item) { }
+            @Override public void trayRemoved(int peer, int id) { }
+            @Override public void trayMenu(int peer, byte[] menu) { }
+        };
         final Map<Integer, Pane> panes = new LinkedHashMap<>();
         final X11Session session = new X11Session(io.github.mekhontsev.magicdesk.hosted.HostedRenderer.AUTOMATIC,
                 getMainExecutor(), new X11Session.Listener() {
