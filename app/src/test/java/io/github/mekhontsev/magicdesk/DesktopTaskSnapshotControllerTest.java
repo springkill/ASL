@@ -16,7 +16,7 @@ public final class DesktopTaskSnapshotControllerTest {
     @Test
     public void auxiliaryHomeDoesNotCoverDesktopOrDisableChrome() {
         final TaskRepository.TaskEntry home = desktopHost(true);
-        final String component = BuildConfig.APPLICATION_ID + "/.PhoneHomeActivity";
+        final String component = BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.PhoneHomeActivity";
         final TaskRepository.TaskEntry delegate = new TaskRepository.TaskEntry(
                 91, 92, home.displayId, BuildConfig.APPLICATION_ID, component,
                 component, "fullscreen", new Rect(0, 0, 1920, 1080),
@@ -205,7 +205,7 @@ public final class DesktopTaskSnapshotControllerTest {
 
     private static TaskRepository.TaskEntry unmanageable(
             final String mode, final boolean visible) {
-        final String component = BuildConfig.APPLICATION_ID + "/.ControlActivity";
+        final String component = BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.ControlActivity";
         return new TaskRepository.TaskEntry(40, 40, 2, BuildConfig.APPLICATION_ID,
                 component, component, mode, new Rect(100, 100, 900, 700),
                 false, visible, true);
@@ -218,8 +218,8 @@ public final class DesktopTaskSnapshotControllerTest {
                 11,
                 2,
                 BuildConfig.APPLICATION_ID,
-                BuildConfig.APPLICATION_ID + "/.DesktopActivity",
-                BuildConfig.APPLICATION_ID + "/.DesktopActivity",
+                BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.DesktopActivity",
+                BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.DesktopActivity",
                 "fullscreen",
                 new Rect(0, 0, 1920, 1080),
                 true,
@@ -270,8 +270,8 @@ public final class DesktopTaskSnapshotControllerTest {
                 30,
                 2,
                 BuildConfig.APPLICATION_ID,
-                BuildConfig.APPLICATION_ID + "/.TaskAreaBackstopActivity",
-                BuildConfig.APPLICATION_ID + "/.TaskAreaBackstopActivity",
+                BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.TaskAreaBackstopActivity",
+                BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.TaskAreaBackstopActivity",
                 "fullscreen",
                 new Rect(0, 0, 1920, 1080),
                 true,
@@ -285,8 +285,8 @@ public final class DesktopTaskSnapshotControllerTest {
                 31,
                 2,
                 BuildConfig.APPLICATION_ID,
-                BuildConfig.APPLICATION_ID + "/.DesktopChromeActivity",
-                BuildConfig.APPLICATION_ID + "/.DesktopChromeActivity",
+                BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.DesktopChromeActivity",
+                BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.DesktopChromeActivity",
                 "fullscreen",
                 new Rect(0, 1000, 1920, 1080),
                 false,

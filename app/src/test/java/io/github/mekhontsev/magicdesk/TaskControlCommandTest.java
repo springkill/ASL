@@ -19,9 +19,9 @@ public final class TaskControlCommandTest {
     @Test
     public void flattenedHostNamesRequireTheMagicDeskPackage() {
         assertTrue(DesktopHostComponents.isHostComponentName(
-                "io.github.mekhontsev.magicdesk/.PhoneHomeActivity"));
+                BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.PhoneHomeActivity"));
         assertTrue(DesktopHostComponents.isHostComponentName(
-                "io.github.mekhontsev.magicdesk/"
+                BuildConfig.APPLICATION_ID + "/"
                         + "io.github.mekhontsev.magicdesk.DesktopActivity"));
         assertFalse(DesktopHostComponents.isHostComponentName(
                 "com.example/.PhoneHomeActivity"));

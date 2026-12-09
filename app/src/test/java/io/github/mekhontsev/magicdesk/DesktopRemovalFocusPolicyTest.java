@@ -18,7 +18,7 @@ public final class DesktopRemovalFocusPolicyTest {
     @Test
     public void homeStopsSearchBeforeStaleFocusedFullscreen() {
         final FrameworkTaskSnapshot home = task(20, 3, true, false,
-                BuildConfig.APPLICATION_ID + "/.DesktopActivity");
+                BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.DesktopActivity");
         assertSame(home, DesktopRemovalFocusPolicy.exposedTask(Arrays.asList(
                 home, task(11, 3, true, true, "example/.Fullscreen")), 3, 10));
     }
@@ -47,9 +47,9 @@ public final class DesktopRemovalFocusPolicyTest {
                 task(10, 0, true, true, "example/.Phone"),
                 task(13, 3, false, true, "example/.Hidden"),
                 task(14, 3, true, false,
-                        BuildConfig.APPLICATION_ID + "/.DesktopChromeActivity"),
+                        BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.DesktopChromeActivity"),
                 task(15, 3, true, false,
-                        BuildConfig.APPLICATION_ID + "/.TaskAreaBackstopActivity"),
+                        BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.TaskAreaBackstopActivity"),
                 survivor), 3, 10));
     }
 

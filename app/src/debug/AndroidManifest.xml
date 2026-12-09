@@ -15,7 +15,7 @@
             android:exported="true"
             android:permission="android.permission.MANAGE_ACTIVITY_TASKS"
             android:process=":diagnostic_crash"
-            android:taskAffinity="io.github.mekhontsev.magicdesk.debug.crash" />
+            android:taskAffinity="${applicationId}.debug.crash" />
         <service android:name=".HostedFixtureIme" android:exported="true"
             android:permission="android.permission.BIND_INPUT_METHOD" android:label="MagicDesk IME verification">
             <intent-filter><action android:name="android.view.InputMethod" /></intent-filter>
@@ -26,67 +26,67 @@
             android:exported="true"
             android:excludeFromRecents="true"
             android:permission="android.permission.MANAGE_ACTIVITY_TASKS"
-            android:taskAffinity="io.github.mekhontsev.magicdesk.debug.dependent" />
+            android:taskAffinity="${applicationId}.debug.dependent" />
         <activity
             android:name=".DebugContentExchangeActivity"
             android:theme="@style/TransparentActivityTheme"
             android:exported="true"
             android:excludeFromRecents="true"
             android:permission="android.permission.MANAGE_ACTIVITY_TASKS"
-            android:taskAffinity="io.github.mekhontsev.magicdesk.debug.content" />
+            android:taskAffinity="${applicationId}.debug.content" />
         <activity
             android:name=".DebugUiAutomationActivity"
             android:exported="true"
             android:excludeFromRecents="true"
             android:permission="android.permission.MANAGE_ACTIVITY_TASKS"
-            android:taskAffinity="io.github.mekhontsev.magicdesk.debug.automation" />
+            android:taskAffinity="${applicationId}.debug.automation" />
         <activity
             android:name=".DebugSelfTestActivity"
             android:excludeFromRecents="true"
             android:exported="true"
             android:noHistory="true"
             android:permission="android.permission.MANAGE_ACTIVITY_TASKS"
-            android:taskAffinity="io.github.mekhontsev.magicdesk.debug.selftest"
+            android:taskAffinity="${applicationId}.debug.selftest"
             android:theme="@style/TransparentActivityTheme" />
     </application>
 
     <instrumentation
         android:name=".ConnectionRuntimeInstrumentation"
         android:functionalTest="true"
-        android:targetPackage="io.github.mekhontsev.magicdesk" />
+        android:targetPackage="${applicationId}" />
     <instrumentation
         android:name=".LinuxAudioInstrumentation"
         android:functionalTest="true"
-        android:targetPackage="io.github.mekhontsev.magicdesk" />
+        android:targetPackage="${applicationId}" />
     <instrumentation
         android:name=".GuestFilesInstrumentation"
-        android:targetPackage="io.github.mekhontsev.magicdesk" />
+        android:targetPackage="${applicationId}" />
     <instrumentation
         android:name=".ShellPanelInstrumentation"
         android:functionalTest="true"
-        android:targetPackage="io.github.mekhontsev.magicdesk" />
+        android:targetPackage="${applicationId}" />
     <instrumentation
         android:name=".ShellProbeInstrumentation"
         android:functionalTest="true"
-        android:targetPackage="io.github.mekhontsev.magicdesk" />
+        android:targetPackage="${applicationId}" />
     <instrumentation
         android:name=".WaylandRuntimeInstrumentation"
         android:functionalTest="true"
-        android:targetPackage="io.github.mekhontsev.magicdesk" />
+        android:targetPackage="${applicationId}" />
     <instrumentation
         android:name=".HostedInputInstrumentation"
         android:functionalTest="true"
-        android:targetPackage="io.github.mekhontsev.magicdesk" />
+        android:targetPackage="${applicationId}" />
     <instrumentation
         android:name=".HostedGuestEditorInstrumentation"
         android:functionalTest="true"
-        android:targetPackage="io.github.mekhontsev.magicdesk" />
+        android:targetPackage="${applicationId}" />
     <instrumentation
         android:name="com.termux.terminal.TerminalRenderingInstrumentation"
         android:functionalTest="true"
-        android:targetPackage="io.github.mekhontsev.magicdesk" />
+        android:targetPackage="${applicationId}" />
     <instrumentation
         android:name=".platform.nubia.NubiaVendorProbeInstrumentation"
         android:functionalTest="true"
-        android:targetPackage="io.github.mekhontsev.magicdesk" />
+        android:targetPackage="${applicationId}" />
 </manifest>

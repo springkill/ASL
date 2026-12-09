@@ -13,7 +13,7 @@ public final class FrameworkSecondaryHomeApiTest {
                     check(api.capture(context).equals("chosen/.Secondary"), "preserve selected launcher");
                     api.current = null;
                     check(api.capture(context).equals("system/.Secondary"), "Android system fallback");
-                    api.current = component(BuildConfig.APPLICATION_ID + "/.DesktopActivity");
+                    api.current = component(BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.DesktopActivity");
                     check(api.capture(context).equals("system/.Secondary"), "never save ourselves");
                     api.system = null;
                     try { api.capture(context); throw new AssertionError("unresolved system fallback"); }
@@ -41,7 +41,7 @@ public final class FrameworkSecondaryHomeApiTest {
                     check(api.replaced.equals(component("system/.Secondary")), "removed launcher fallback");
                     api.replaced = null;
                     try {
-                        api.restore(context, BuildConfig.APPLICATION_ID + "/.DesktopActivity");
+                        api.restore(context, BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.DesktopActivity");
                         throw new AssertionError("must not restore ourselves");
                     } catch (IllegalArgumentException expected) { }
                     check(api.replaced == null, "invalid snapshot did not change preference");

@@ -105,15 +105,15 @@ public final class ShellDesktopFocusControllerTest {
         assertTrue(ShellDesktopFocusController.isDesktopHostTarget(
                 2,
                 BuildConfig.APPLICATION_ID,
-                BuildConfig.APPLICATION_ID + ".DesktopActivity"));
+                "io.github.mekhontsev.magicdesk.DesktopActivity"));
         assertTrue(ShellDesktopFocusController.isDesktopHostTarget(
                 2,
                 BuildConfig.APPLICATION_ID,
-                BuildConfig.APPLICATION_ID + ".PhoneHomeActivity"));
+                "io.github.mekhontsev.magicdesk.PhoneHomeActivity"));
         assertFalse(ShellDesktopFocusController.isDesktopHostTarget(
                 1,
                 BuildConfig.APPLICATION_ID,
-                BuildConfig.APPLICATION_ID + ".DesktopActivity"));
+                "io.github.mekhontsev.magicdesk.DesktopActivity"));
         assertFalse(ShellDesktopFocusController.isDesktopHostTarget(
                 2,
                 "example.launcher",
@@ -202,7 +202,7 @@ public final class ShellDesktopFocusControllerTest {
         final FrameworkTaskSnapshot phoneHome = snapshot(
                 43,
                 FrameworkTaskSnapshot.ACTIVITY_TYPE_HOME,
-                BuildConfig.APPLICATION_ID + "/.PhoneHomeActivity",
+                BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.PhoneHomeActivity",
                 true,
                 true);
 
@@ -219,7 +219,7 @@ public final class ShellDesktopFocusControllerTest {
         final FrameworkTaskSnapshot panelHost = snapshot(
                 44,
                 1,
-                BuildConfig.APPLICATION_ID + "/.DesktopChromeActivity",
+                BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.DesktopChromeActivity",
                 true,
                 true);
         assertFalse(ShellDesktopFocusController.isFocusConfirmationReady(

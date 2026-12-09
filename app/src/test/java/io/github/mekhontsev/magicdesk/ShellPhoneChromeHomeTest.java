@@ -109,8 +109,8 @@ public final class ShellPhoneChromeHomeTest {
         check(!ShellPhoneChromeHome.restartsPhoneLauncher(1, 0, 2, 0, "vendor/.Home", "vendor/.Other"),
                 "another activity above the launcher");
         check(!ShellPhoneChromeHome.restartsPhoneLauncher(1, 0, 2, 0,
-                        BuildConfig.APPLICATION_ID + "/.PhoneHomeActivity",
-                        BuildConfig.APPLICATION_ID + "/.PhoneHomeActivity"),
+                        BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.PhoneHomeActivity",
+                        BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.PhoneHomeActivity"),
                 "this application's own HOME");
     }
 

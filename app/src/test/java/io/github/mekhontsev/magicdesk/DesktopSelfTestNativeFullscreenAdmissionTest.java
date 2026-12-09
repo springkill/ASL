@@ -6,7 +6,7 @@ public final class DesktopSelfTestNativeFullscreenAdmissionTest {
     @Test public void acceptsBothHomeAndIndependentDesktopHosts() throws Exception {
         verify("""
                 for (String name : List.of("DesktopActivity", "PhoneHomeActivity", "IndependentDesktopActivity")) {
-                    host.componentName = BuildConfig.APPLICATION_ID + "/." + name;
+                    host.componentName = BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk." + name;
                     host.activityType = name.startsWith("Independent") ? 1 : 2;
                     check(isFixtureBesideDesktop(task, host), "desktop host rejected: " + name);
                 }
@@ -17,7 +17,7 @@ public final class DesktopSelfTestNativeFullscreenAdmissionTest {
         verify("""
                 host.componentName = "example.launcher/.Home";
                 check(!isFixtureBesideDesktop(task, host), "foreign HOME accepted");
-                host.componentName = BuildConfig.APPLICATION_ID + "/.IndependentDesktopActivity";
+                host.componentName = BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.IndependentDesktopActivity";
                 host.activityType = 2;
                 check(!isFixtureBesideDesktop(task, host), "wrong Activity type accepted");
                 host.activityType = 1; host.windowingMode = 5;
@@ -59,9 +59,9 @@ public final class DesktopSelfTestNativeFullscreenAdmissionTest {
                 }
                 static class DesktopHostComponents {
                     static final String PACKAGE_NAME = BuildConfig.APPLICATION_ID;
-                    static final String INDEPENDENT_CLASS = PACKAGE_NAME + ".IndependentDesktopActivity";
-                    static final String EXTERNAL_HOME_CLASS = PACKAGE_NAME + ".DesktopActivity";
-                    static final String PHONE_HOME_CLASS = PACKAGE_NAME + ".PhoneHomeActivity";
+                    static final String INDEPENDENT_CLASS = "io.github.mekhontsev.magicdesk.IndependentDesktopActivity";
+                    static final String EXTERNAL_HOME_CLASS = "io.github.mekhontsev.magicdesk.DesktopActivity";
+                    static final String PHONE_HOME_CLASS = "io.github.mekhontsev.magicdesk.PhoneHomeActivity";
                 """ + RuntimeSourceFixture.methods("DesktopHostComponents", "hostActivityType", "activityTypeForClass")
                 + "}\n" + RuntimeSourceFixture.methods("DesktopSelfTestNativeFullscreenCommand", "isFixtureBesideDesktop")
                 + """
@@ -69,7 +69,7 @@ public final class DesktopSelfTestNativeFullscreenAdmissionTest {
                     var task = new FrameworkTaskSnapshot();
                     var host = new FrameworkTaskSnapshot();
                     host.windowingMode = 1;
-                    host.componentName = BuildConfig.APPLICATION_ID + "/.DesktopActivity";
+                    host.componentName = BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.DesktopActivity";
                 """ + scenario + "}");
     }
 }

@@ -9,7 +9,7 @@ import org.junit.Test;
 
 public final class DesktopManagedTaskPolicyTest {
     private static final String PACKAGE_NAME =
-            "io.github.mekhontsev.magicdesk";
+            BuildConfig.APPLICATION_ID;
 
     @Test
     public void managesExternalApplicationTasks() {
@@ -18,28 +18,18 @@ public final class DesktopManagedTaskPolicyTest {
     }
 
     @Test
-    public void managesBuiltInFilesWithShortOrFullComponentName() {
+    public void managesBuiltInFilesByComponentName() {
         assertTrue(DesktopManagedTaskPolicy.isManagedApplicationTask(task(
                 PACKAGE_NAME,
-                PACKAGE_NAME + "/.FileManagerActivity",
-                false)));
-        assertTrue(DesktopManagedTaskPolicy.isManagedApplicationTask(task(
-                PACKAGE_NAME,
-                PACKAGE_NAME + "/" + PACKAGE_NAME
-                        + ".FileManagerActivity",
+                PACKAGE_NAME + "/" + FileManagerActivity.class.getName(),
                 false)));
     }
 
     @Test
-    public void managesBuiltInSettingsWithShortOrFullComponentName() {
+    public void managesBuiltInSettingsByComponentName() {
         assertTrue(DesktopManagedTaskPolicy.isManagedApplicationTask(task(
                 PACKAGE_NAME,
-                PACKAGE_NAME + "/.SettingsActivity",
-                false)));
-        assertTrue(DesktopManagedTaskPolicy.isManagedApplicationTask(task(
-                PACKAGE_NAME,
-                PACKAGE_NAME + "/" + PACKAGE_NAME
-                        + ".SettingsActivity",
+                PACKAGE_NAME + "/" + SettingsActivity.class.getName(),
                 false)));
     }
 
@@ -47,11 +37,11 @@ public final class DesktopManagedTaskPolicyTest {
     public void excludesMagicDeskInfrastructureAndHomeTasks() {
         assertFalse(DesktopManagedTaskPolicy.isManagedApplicationTask(task(
                 PACKAGE_NAME,
-                PACKAGE_NAME + "/.DesktopActivity",
+                PACKAGE_NAME + "/" + DesktopActivity.class.getName(),
                 false)));
         assertFalse(DesktopManagedTaskPolicy.isManagedApplicationTask(task(
                 PACKAGE_NAME,
-                PACKAGE_NAME + "/.ControlActivity",
+                PACKAGE_NAME + "/" + ControlActivity.class.getName(),
                 false)));
         assertFalse(DesktopManagedTaskPolicy.isManagedApplicationTask(task(
                 "com.example",

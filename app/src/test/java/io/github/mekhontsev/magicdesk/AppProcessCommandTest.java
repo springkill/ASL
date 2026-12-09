@@ -16,7 +16,7 @@ public final class AppProcessCommandTest {
                 "one two");
 
         assertTrue(command.contains(
-                "pm path io.github.mekhontsev.magicdesk"));
+                "pm path " + BuildConfig.APPLICATION_ID));
         assertTrue(command.contains(
                 "CLASSPATH=\"$APK\" /system/bin/app_process / "
                         + AppProcessCommand.class.getName() + " "

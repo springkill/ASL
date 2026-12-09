@@ -129,7 +129,7 @@ public final class FrameworkTaskObservationSourceTest {
                 10,
                 BuildConfig.APPLICATION_ID,
                 BuildConfig.APPLICATION_ID,
-                BuildConfig.APPLICATION_ID + "/.DesktopShellActivity");
+                BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.DesktopShellActivity");
 
         assertFalse(FrameworkTaskObservationSource.collectFreeformBounds(
                 Collections.singletonList(task)).containsKey(

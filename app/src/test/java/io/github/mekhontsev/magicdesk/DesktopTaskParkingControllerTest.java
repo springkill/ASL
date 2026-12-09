@@ -87,14 +87,14 @@ public final class DesktopTaskParkingControllerTest {
         final TaskRepository.TaskEntry files = task(
                 11,
                 BuildConfig.APPLICATION_ID,
-                BuildConfig.APPLICATION_ID + "/.FileManagerActivity",
+                BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.FileManagerActivity",
                 "fullscreen",
                 new Rect(0, 0, 2000, 1000),
                 false);
         final TaskRepository.TaskEntry desktop = task(
                 12,
                 BuildConfig.APPLICATION_ID,
-                BuildConfig.APPLICATION_ID + "/.DesktopActivity",
+                BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.DesktopActivity",
                 "fullscreen",
                 new Rect(0, 0, 2000, 1000),
                 true);

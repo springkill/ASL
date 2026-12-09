@@ -20,7 +20,7 @@ import java.util.List;
 
 public final class DesktopHomeRoleLeaseTest {
     private static final String MAGICDESK =
-            "io.github.mekhontsev.magicdesk";
+            BuildConfig.APPLICATION_ID;
     private static final String LAUNCHER = "com.example.launcher";
     private static final String SECONDARY = LAUNCHER + "/.SecondaryHome";
 

@@ -16,7 +16,7 @@ import org.junit.Test;
  */
 public final class TaskRepositoryFrameTest {
     private static final String FRAME = BuildConfig.APPLICATION_ID + "/" + WindowFrameActivity.class.getName();
-    private static final String SHORT_FRAME = BuildConfig.APPLICATION_ID + "/.WindowFrameActivity";
+    private static final String SHORT_FRAME = BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.WindowFrameActivity";
 
     private static FrameworkTaskSnapshot task(final int root, final int id, final String component) {
         final String pkg = component.substring(0, component.indexOf('/'));

@@ -29,10 +29,12 @@ public final class DesktopSelfTestTasksTest {
     }
 
     @Test
-    public void resolvesAbbreviatedActivityAgainstRequestedClassPackage() {
+    public void resolvesAbbreviatedActivityAgainstInstalledPackage() {
         String owner = DesktopSelfTestComponents.PACKAGE_NAME;
         String fixture = DesktopSelfTestComponents.FIXTURE_CLASS;
-        assertTrue(DesktopSelfTestTasks.hasClass(owner + "/.DesktopSelfTestActivity", fixture));
+        // An abbreviated name resolves against the installed package, not the Java namespace.
+        assertEquals(fixture.equals(owner + ".DesktopSelfTestActivity"),
+                DesktopSelfTestTasks.hasClass(owner + "/.DesktopSelfTestActivity", fixture));
         assertTrue(DesktopSelfTestTasks.hasClass(owner + "/" + fixture, fixture));
         assertFalse(DesktopSelfTestComponents.isFixtureComponent("com.other/" + fixture));
         assertFalse(DesktopSelfTestComponents.isFixtureComponent("com.other/.DesktopSelfTestActivity"));
@@ -43,18 +45,18 @@ public final class DesktopSelfTestTasksTest {
         final String stack =
                 "RootTask id=11 displayId=0\n"
                         + " configuration={mWindowingMode=fullscreen}\n"
-                        + " taskId=21: io.github.mekhontsev.magicdesk/"
-                        + ".DesktopSelfTestActivity "
+                        + " taskId=21: " + BuildConfig.APPLICATION_ID + "/"
+                        + "io.github.mekhontsev.magicdesk.DesktopSelfTestActivity "
                         + "topActivity=ComponentInfo{"
-                        + "io.github.mekhontsev.magicdesk/"
-                        + ".DesktopSelfTestActivity} visible=true\n"
+                        + BuildConfig.APPLICATION_ID + "/"
+                        + "io.github.mekhontsev.magicdesk.DesktopSelfTestActivity} visible=true\n"
                         + "RootTask id=12 displayId=8\n"
                         + " configuration={mWindowingMode=freeform}\n"
-                        + " taskId=22: io.github.mekhontsev.magicdesk/"
-                        + ".DesktopSelfTestActivity "
+                        + " taskId=22: " + BuildConfig.APPLICATION_ID + "/"
+                        + "io.github.mekhontsev.magicdesk.DesktopSelfTestActivity "
                         + "topActivity=ComponentInfo{"
-                        + "io.github.mekhontsev.magicdesk/"
-                        + ".DesktopSelfTestActivity} visible=true\n";
+                        + BuildConfig.APPLICATION_ID + "/"
+                        + "io.github.mekhontsev.magicdesk.DesktopSelfTestActivity} visible=true\n";
 
         assertEquals(22, DesktopSelfTestTasks.findTask(
                 TaskStackParser.parse(stack), 8,
@@ -70,10 +72,10 @@ public final class DesktopSelfTestTasksTest {
                 "RootTask id=1 displayId=0\n"
                         + " configuration={mWindowingMode=fullscreen "
                         + "mActivityType=home}\n"
-                        + " taskId=20: io.github.mekhontsev.magicdesk/"
-                        + ".PhoneHomeActivity topActivity=ComponentInfo{"
-                        + "io.github.mekhontsev.magicdesk/"
-                        + ".PhoneHomeActivity} "
+                        + " taskId=20: " + BuildConfig.APPLICATION_ID + "/"
+                        + "io.github.mekhontsev.magicdesk.PhoneHomeActivity topActivity=ComponentInfo{"
+                        + BuildConfig.APPLICATION_ID + "/"
+                        + "io.github.mekhontsev.magicdesk.PhoneHomeActivity} "
                         + "visible=true\n";
 
         assertEquals(20, DesktopSelfTestTasks.findDesktopTaskOnAnyDisplay(
@@ -87,16 +89,16 @@ public final class DesktopSelfTestTasksTest {
         final String stack =
                 "RootTask id=12 displayId=8\n"
                         + " configuration={mWindowingMode=freeform}\n"
-                        + " taskId=22: io.github.mekhontsev.magicdesk/"
-                        + ".DesktopSelfTestActivity topActivity=ComponentInfo{"
-                        + "io.github.mekhontsev.magicdesk/"
-                        + ".DesktopSelfTestActivity} visible=true\n"
+                        + " taskId=22: " + BuildConfig.APPLICATION_ID + "/"
+                        + "io.github.mekhontsev.magicdesk.DesktopSelfTestActivity topActivity=ComponentInfo{"
+                        + BuildConfig.APPLICATION_ID + "/"
+                        + "io.github.mekhontsev.magicdesk.DesktopSelfTestActivity} visible=true\n"
                         + "RootTask id=13 displayId=8\n"
                         + " configuration={mWindowingMode=freeform}\n"
-                        + " taskId=23: io.github.mekhontsev.magicdesk/"
-                        + ".DesktopSelfTestActivity topActivity=ComponentInfo{"
-                        + "io.github.mekhontsev.magicdesk/"
-                        + ".DesktopSelfTestActivity} visible=true\n";
+                        + " taskId=23: " + BuildConfig.APPLICATION_ID + "/"
+                        + "io.github.mekhontsev.magicdesk.DesktopSelfTestActivity topActivity=ComponentInfo{"
+                        + BuildConfig.APPLICATION_ID + "/"
+                        + "io.github.mekhontsev.magicdesk.DesktopSelfTestActivity} visible=true\n";
 
         assertEquals(23, DesktopSelfTestTasks.findTask(
                 TaskStackParser.parse(stack), 8, fixture, task -> task.taskId == 23).taskId);
@@ -107,22 +109,22 @@ public final class DesktopSelfTestTasksTest {
         final String stack =
                 "RootTask id=10 displayId=8\n"
                         + " configuration={mWindowingMode=fullscreen}\n"
-                        + " taskId=20: io.github.mekhontsev.magicdesk/"
-                        + ".DesktopActivity topActivity=ComponentInfo{"
-                        + "io.github.mekhontsev.magicdesk/.DesktopActivity} "
+                        + " taskId=20: " + BuildConfig.APPLICATION_ID + "/"
+                        + "io.github.mekhontsev.magicdesk.DesktopActivity topActivity=ComponentInfo{"
+                        + BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.DesktopActivity} "
                         + "visible=true\n"
                         + "RootTask id=12 displayId=8\n"
                         + " configuration={mWindowingMode=freeform}\n"
-                        + " taskId=22: io.github.mekhontsev.magicdesk/"
-                        + ".DesktopSelfTestActivity topActivity=ComponentInfo{"
-                        + "io.github.mekhontsev.magicdesk/"
-                        + ".DesktopSelfTestActivity} visible=true\n"
+                        + " taskId=22: " + BuildConfig.APPLICATION_ID + "/"
+                        + "io.github.mekhontsev.magicdesk.DesktopSelfTestActivity topActivity=ComponentInfo{"
+                        + BuildConfig.APPLICATION_ID + "/"
+                        + "io.github.mekhontsev.magicdesk.DesktopSelfTestActivity} visible=true\n"
                         + "RootTask id=13 displayId=8\n"
                         + " configuration={mWindowingMode=freeform}\n"
-                        + " taskId=23: io.github.mekhontsev.magicdesk/"
-                        + ".DesktopSelfTestActivity topActivity=ComponentInfo{"
-                        + "io.github.mekhontsev.magicdesk/"
-                        + ".DesktopSelfTestActivity} visible=true\n";
+                        + " taskId=23: " + BuildConfig.APPLICATION_ID + "/"
+                        + "io.github.mekhontsev.magicdesk.DesktopSelfTestActivity topActivity=ComponentInfo{"
+                        + BuildConfig.APPLICATION_ID + "/"
+                        + "io.github.mekhontsev.magicdesk.DesktopSelfTestActivity} visible=true\n";
 
         assertEquals(20, DesktopSelfTestTasks.findFrontTask(
                 TaskStackParser.parse(stack), 8).taskId);
@@ -133,16 +135,16 @@ public final class DesktopSelfTestTasksTest {
         final String stack =
                 "RootTask id=12 displayId=8\n"
                         + " configuration={mWindowingMode=fullscreen}\n"
-                        + " taskId=22: io.github.mekhontsev.magicdesk/"
-                        + ".TaskAreaBackstopActivity "
+                        + " taskId=22: " + BuildConfig.APPLICATION_ID + "/"
+                        + "io.github.mekhontsev.magicdesk.TaskAreaBackstopActivity "
                         + "topActivity=ComponentInfo{"
-                        + "io.github.mekhontsev.magicdesk/"
-                        + ".TaskAreaBackstopActivity} visible=true\n"
+                        + BuildConfig.APPLICATION_ID + "/"
+                        + "io.github.mekhontsev.magicdesk.TaskAreaBackstopActivity} visible=true\n"
                         + "RootTask id=10 displayId=8\n"
                         + " configuration={mWindowingMode=fullscreen}\n"
-                        + " taskId=20: io.github.mekhontsev.magicdesk/"
-                        + ".DesktopActivity topActivity=ComponentInfo{"
-                        + "io.github.mekhontsev.magicdesk/.DesktopActivity} "
+                        + " taskId=20: " + BuildConfig.APPLICATION_ID + "/"
+                        + "io.github.mekhontsev.magicdesk.DesktopActivity topActivity=ComponentInfo{"
+                        + BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.DesktopActivity} "
                         + "visible=true\n";
 
         assertEquals(20, DesktopSelfTestTasks.findFrontTask(
@@ -154,16 +156,16 @@ public final class DesktopSelfTestTasksTest {
         final String stack =
                 "RootTask id=14 displayId=8\n"
                         + " configuration={mWindowingMode=fullscreen}\n"
-                        + " taskId=24: io.github.mekhontsev.magicdesk/"
-                        + ".DesktopChromeActivity "
+                        + " taskId=24: " + BuildConfig.APPLICATION_ID + "/"
+                        + "io.github.mekhontsev.magicdesk.DesktopChromeActivity "
                         + "topActivity=ComponentInfo{"
-                        + "io.github.mekhontsev.magicdesk/"
-                        + ".DesktopChromeActivity} visible=true\n"
+                        + BuildConfig.APPLICATION_ID + "/"
+                        + "io.github.mekhontsev.magicdesk.DesktopChromeActivity} visible=true\n"
                         + "RootTask id=10 displayId=8\n"
                         + " configuration={mWindowingMode=fullscreen}\n"
-                        + " taskId=20: io.github.mekhontsev.magicdesk/"
-                        + ".DesktopActivity topActivity=ComponentInfo{"
-                        + "io.github.mekhontsev.magicdesk/.DesktopActivity} "
+                        + " taskId=20: " + BuildConfig.APPLICATION_ID + "/"
+                        + "io.github.mekhontsev.magicdesk.DesktopActivity topActivity=ComponentInfo{"
+                        + BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.DesktopActivity} "
                         + "visible=true\n";
 
         assertEquals(20, DesktopSelfTestTasks.findFrontTask(

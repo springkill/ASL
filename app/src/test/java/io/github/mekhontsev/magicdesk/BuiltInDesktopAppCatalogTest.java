@@ -83,8 +83,8 @@ public final class BuiltInDesktopAppCatalogTest {
                 2,
                 3,
                 BuildConfig.APPLICATION_ID,
-                BuildConfig.APPLICATION_ID + "/.CommandConsoleActivity",
-                BuildConfig.APPLICATION_ID + "/.CommandConsoleActivity",
+                BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.CommandConsoleActivity",
+                BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.CommandConsoleActivity",
                 "freeform",
                 new Rect(0, 0, 400, 300),
                 false,
@@ -126,6 +126,6 @@ public final class BuiltInDesktopAppCatalogTest {
         assertEquals(console, BuiltInDesktopAppCatalog.findComponent(
                 console.activityClassName).launchTarget);
         assertNull(BuiltInDesktopAppCatalog.findComponent(
-                BuildConfig.APPLICATION_ID + ".DesktopShellActivity"));
+                "io.github.mekhontsev.magicdesk.DesktopShellActivity"));
     }
 }

@@ -42,7 +42,7 @@ public final class DesktopInfrastructureTasksTest {
     }
 
     private static String componentName(final String className) {
-        return BuildConfig.APPLICATION_ID + "/."
+        return BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk."
                 + className;
     }
 

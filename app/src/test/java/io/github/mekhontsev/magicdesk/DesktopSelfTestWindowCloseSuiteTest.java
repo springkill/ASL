@@ -13,18 +13,18 @@ public final class DesktopSelfTestWindowCloseSuiteTest {
                     + "  configuration={mWindowingMode=multi-window}\n"
                     + "  taskId=12: io.github.mekhontsev.magicdesk/.WindowFrameActivity"
                     + " bounds=[100,200][1100,900] userId=0 visible=true"
-                    + " topActivity=ComponentInfo{io.github.mekhontsev.magicdesk/"
-                    + ".DesktopSelfTestActivity}\n"
+                    + " topActivity=ComponentInfo{" + BuildConfig.APPLICATION_ID + "/"
+                    + "io.github.mekhontsev.magicdesk.DesktopSelfTestActivity}\n"
                     + "  taskId=10: io.github.mekhontsev.magicdesk/.DesktopSelfTestActivity"
                     + " bounds=[108,250][1092,892] userId=0 visible=true"
-                    + " topActivity=ComponentInfo{io.github.mekhontsev.magicdesk/"
-                    + ".DesktopSelfTestActivity}\n"
+                    + " topActivity=ComponentInfo{" + BuildConfig.APPLICATION_ID + "/"
+                    + "io.github.mekhontsev.magicdesk.DesktopSelfTestActivity}\n"
                     + "RootTask id=21 bounds=[0,0][3392,2400] displayId=0 userId=0\n"
                     + "  configuration={mWindowingMode=fullscreen mActivityType=home}\n"
                     + "  taskId=21: io.github.mekhontsev.magicdesk/.PhoneHomeActivity"
                     + " bounds=[0,0][3392,2400] userId=0 visible=true"
-                    + " topActivity=ComponentInfo{io.github.mekhontsev.magicdesk/"
-                    + ".PhoneHomeActivity}\n";
+                    + " topActivity=ComponentInfo{" + BuildConfig.APPLICATION_ID + "/"
+                    + "io.github.mekhontsev.magicdesk.PhoneHomeActivity}\n";
 
     /**
      * The desktop shown over a fullscreen task: HOME root 21 lists first, window 30 is hidden

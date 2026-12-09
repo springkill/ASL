@@ -18,14 +18,14 @@ public final class DesktopTaskControllerTest {
     public void desktopWorkspaceRetainsOnlyShellOwnedTasks() {
         final TaskRepository.TaskEntry host = task(
                 40,
-                BuildConfig.APPLICATION_ID + "/.DesktopActivity",
+                BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.DesktopActivity",
                 "fullscreen", true, true);
         final TaskRepository.TaskEntry desktopWindow = task(
                 41, "org.example.desktop/.MainActivity",
                 "freeform", true, false);
         final TaskRepository.TaskEntry phoneDiagnostics = task(
                 42,
-                BuildConfig.APPLICATION_ID + "/.DiagnosticsActivity",
+                BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.DiagnosticsActivity",
                 "fullscreen", false, false);
 
         assertEquals(
@@ -40,7 +40,7 @@ public final class DesktopTaskControllerTest {
     public void desktopSnapshotExcludesForeignPhoneTasks() {
         final TaskRepository.TaskEntry host = task(
                 40,
-                BuildConfig.APPLICATION_ID + "/.DesktopActivity",
+                BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.DesktopActivity",
                 "fullscreen", true, true);
         final TaskRepository.TaskEntry desktopWindow = task(
                 41, "org.example.desktop/.MainActivity",
@@ -90,20 +90,20 @@ public final class DesktopTaskControllerTest {
     @Test
     public void identifiesBothDesktopHostActivities() {
         assertTrue(DesktopTaskController.isDesktopHostTask(task(
-                "io.github.mekhontsev.magicdesk/.DesktopActivity")));
+                BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.DesktopActivity")));
         assertTrue(DesktopTaskController.isDesktopHostTask(task(
-                "io.github.mekhontsev.magicdesk/"
+                BuildConfig.APPLICATION_ID + "/"
                         + "io.github.mekhontsev.magicdesk.DesktopActivity")));
         assertTrue(DesktopTaskController.isDesktopHostTask(task(
-                "io.github.mekhontsev.magicdesk/.PhoneHomeActivity")));
+                BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.PhoneHomeActivity")));
         assertTrue(DesktopTaskController.isDesktopHostTask(task(
-                "io.github.mekhontsev.magicdesk/"
+                BuildConfig.APPLICATION_ID + "/"
                         + "io.github.mekhontsev.magicdesk."
                         + "PhoneHomeActivity")));
         assertFalse(DesktopTaskController.isDesktopHostTask(task(
-                "io.github.mekhontsev.magicdesk/.DesktopSelfTestActivity")));
+                BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.DesktopSelfTestActivity")));
         assertFalse(DesktopTaskController.isDesktopHostTask(task(
-                "io.github.mekhontsev.magicdesk/.DiagnosticsActivity")));
+                BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.DiagnosticsActivity")));
     }
 
     @Test
@@ -267,7 +267,7 @@ public final class DesktopTaskControllerTest {
         final TaskRepository.TaskEntry bottom = task(
                 11, "com.example.bottom/.MainActivity", true, false);
         final TaskRepository.TaskEntry host = task(
-                "io.github.mekhontsev.magicdesk/.DesktopActivity");
+                BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.DesktopActivity");
         final TaskbarTaskOrder.DesktopPresentation presentation =
                 TaskbarTaskOrder.presentDesktop(
                         new TaskRepository.Snapshot(
@@ -295,7 +295,7 @@ public final class DesktopTaskControllerTest {
         final TaskRepository.TaskEntry bottom = task(
                 11, "com.example.bottom/.MainActivity", true, false);
         final TaskRepository.TaskEntry host = task(
-                "io.github.mekhontsev.magicdesk/.DesktopActivity");
+                BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.DesktopActivity");
 
         final TaskbarTaskOrder.DesktopPresentation presentation =
                 TaskbarTaskOrder.presentDesktop(
@@ -324,7 +324,7 @@ public final class DesktopTaskControllerTest {
         final TaskRepository.TaskEntry lower = task(
                 11, "com.example.lower/.MainActivity", false, false);
         final TaskRepository.TaskEntry host = task(
-                "io.github.mekhontsev.magicdesk/.DesktopActivity");
+                BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.DesktopActivity");
 
         final TaskbarTaskOrder.WorkspacePresentation presentation =
                 TaskbarTaskOrder.presentWorkspace(
@@ -350,7 +350,7 @@ public final class DesktopTaskControllerTest {
                 12, "com.example.fullscreen/.MainActivity",
                 "fullscreen", true, true);
         final TaskRepository.TaskEntry host = task(
-                "io.github.mekhontsev.magicdesk/.DesktopActivity");
+                BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.DesktopActivity");
 
         final TaskbarTaskOrder.WorkspacePresentation presentation =
                 TaskbarTaskOrder.presentWorkspace(
@@ -387,7 +387,7 @@ public final class DesktopTaskControllerTest {
                 1,
                 1,
                 2,
-                "io.github.mekhontsev.magicdesk",
+                BuildConfig.APPLICATION_ID,
                 componentName,
                 componentName,
                 "fullscreen",

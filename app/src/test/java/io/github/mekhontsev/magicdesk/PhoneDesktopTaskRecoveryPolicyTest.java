@@ -19,43 +19,43 @@ public final class PhoneDesktopTaskRecoveryPolicyTest {
     @Test
     public void magicDeskTaskIsNotRecoveredAsUserApplication() {
         assertFalse(PhoneDesktopTaskRecovery.isRecoverable(
-                "io.github.mekhontsev.magicdesk", false));
+                BuildConfig.APPLICATION_ID, false));
     }
 
     @Test
     public void magicDeskUiTaskIsRecovered() {
         assertTrue(PhoneDesktopTaskRecovery.isRecoverable(
-                "io.github.mekhontsev.magicdesk",
-                "io.github.mekhontsev.magicdesk/.DiagnosticsActivity",
+                BuildConfig.APPLICATION_ID,
+                BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.DiagnosticsActivity",
                 false));
     }
 
     @Test
     public void magicDeskDesktopHostIsNotRecoveredToPhone() {
         assertFalse(PhoneDesktopTaskRecovery.isRecoverable(
-                "io.github.mekhontsev.magicdesk",
-                "io.github.mekhontsev.magicdesk/.DesktopActivity",
+                BuildConfig.APPLICATION_ID,
+                BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.DesktopActivity",
                 false));
         assertFalse(PhoneDesktopTaskRecovery.isRecoverable(
-                "io.github.mekhontsev.magicdesk",
-                "io.github.mekhontsev.magicdesk/"
+                BuildConfig.APPLICATION_ID,
+                BuildConfig.APPLICATION_ID + "/"
                         + "io.github.mekhontsev.magicdesk.DesktopActivity",
                 false));
         assertFalse(PhoneDesktopTaskRecovery.isRecoverable(
-                "io.github.mekhontsev.magicdesk",
-                "io.github.mekhontsev.magicdesk/.PhoneHomeActivity",
+                BuildConfig.APPLICATION_ID,
+                BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.PhoneHomeActivity",
                 false));
     }
 
     @Test
     public void magicDeskInfrastructureIsNotRecoveredToPhone() {
         assertFalse(PhoneDesktopTaskRecovery.isRecoverable(
-                "io.github.mekhontsev.magicdesk",
-                "io.github.mekhontsev.magicdesk/.DesktopChromeActivity",
+                BuildConfig.APPLICATION_ID,
+                BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.DesktopChromeActivity",
                 false));
         assertFalse(PhoneDesktopTaskRecovery.isRecoverable(
-                "io.github.mekhontsev.magicdesk",
-                "io.github.mekhontsev.magicdesk/.TaskAreaBackstopActivity",
+                BuildConfig.APPLICATION_ID,
+                BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.TaskAreaBackstopActivity",
                 false));
     }
 
@@ -173,8 +173,8 @@ public final class PhoneDesktopTaskRecoveryPolicyTest {
     @Test
     public void revivedMagicDeskTaskIsExcludedFromRecovery() {
         final FakeEnvironment environment = new FakeEnvironment(false);
-        environment.packageName = "io.github.mekhontsev.magicdesk";
-        environment.componentName = ".DesktopActivity";
+        environment.packageName = BuildConfig.APPLICATION_ID;
+        environment.componentName = DesktopActivity.class.getName();
 
         final PhoneDesktopTaskRecovery.Result result =
                 PhoneDesktopTaskRecovery.recoverForTest(
@@ -188,8 +188,8 @@ public final class PhoneDesktopTaskRecoveryPolicyTest {
     @Test
     public void desktopHostRemainsExcludedWithSystemActivityOnTop() {
         final FakeEnvironment environment = new FakeEnvironment(true);
-        environment.packageName = "io.github.mekhontsev.magicdesk";
-        environment.componentName = ".DesktopActivity";
+        environment.packageName = BuildConfig.APPLICATION_ID;
+        environment.componentName = DesktopActivity.class.getName();
         environment.topActivityComponent =
                 "com.android.settings/.Settings";
 
@@ -293,8 +293,8 @@ public final class PhoneDesktopTaskRecoveryPolicyTest {
         environment.freeform = false;
         environment.repositoryContainsTask = false;
         environment.removedRepositoryContainsTask = true;
-        environment.packageName = "io.github.mekhontsev.magicdesk";
-        environment.componentName = ".TaskAreaBackstopActivity";
+        environment.packageName = BuildConfig.APPLICATION_ID;
+        environment.componentName = TaskAreaBackstopActivity.class.getName();
 
         final PhoneDesktopTaskRecovery.Result result =
                 PhoneDesktopTaskRecovery.recoverForTest(

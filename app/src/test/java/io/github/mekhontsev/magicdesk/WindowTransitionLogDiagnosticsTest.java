@@ -36,7 +36,7 @@ public final class WindowTransitionLogDiagnosticsTest {
                                 + "1787815119.369  3420 E TransitionChain: "
                                 + "container=Display{#19 state=ON}\n"
                                 + "1787815119.369  3420 E TransitionChain: "
-                                + "io.github.mekhontsev.magicdesk\n"
+                                + BuildConfig.APPLICATION_ID + "\n"
                                 + "1787815120.000  3420 E TransitionChain: "
                                 + "Can't collect into a chain with no transition\n",
                         1_787_815_109_000L,

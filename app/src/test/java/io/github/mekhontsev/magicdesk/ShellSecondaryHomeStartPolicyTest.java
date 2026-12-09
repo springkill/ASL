@@ -43,7 +43,7 @@ public final class ShellSecondaryHomeStartPolicyTest {
                 Fixture policy = new Fixture();
                 policy.configure(4);
                 Intent request = new Intent();
-                request.component = "io.github.mekhontsev.magicdesk/.DesktopActivity";
+                request.component = BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.DesktopActivity";
                 check(!policy.onActivityStarting(request, "io.github.mekhontsev.magicdesk"),
                         "resolved preferred handler bypassed the guard");
                 request.packageName = "io.github.mekhontsev.magicdesk";

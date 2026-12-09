@@ -35,7 +35,7 @@ public final class RunningTasksTest {
         }
         for (String component : List.of("CommandConsoleActivity", "X11Activity", "WaylandActivity",
                 "DisplayViewerActivity", "SettingsActivity", "DiagnosticsActivity")) {
-            final var tool = BuiltInDesktopAppCatalog.findComponent(BuildConfig.APPLICATION_ID + "." + component);
+            final var tool = BuiltInDesktopAppCatalog.findComponent("io.github.mekhontsev.magicdesk." + component);
             assertNotNull(component, tool);
             final var first = task(id++, tool.launchTarget);
             final var second = task(id++, tool.launchTarget);

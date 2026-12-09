@@ -212,8 +212,8 @@ public final class DesktopWindowObservationTest {
         return normalDump(pid).replace(
                 "displayId=20, name='app1 " + PACKAGE + "/.MainActivity'",
                 "displayId=0, name='touchpad "
-                        + "io.github.mekhontsev.magicdesk/"
-                        + ".MagicDeskTouchpadActivity'")
+                        + BuildConfig.APPLICATION_ID + "/"
+                        + "io.github.mekhontsev.magicdesk.MagicDeskTouchpadActivity'")
                 + "      1: name=error1 Application Error: " + PACKAGE
                 + ", id=1, displayId=20, inputConfig=0x0, alpha=1, "
                 + "applicationInfo.name=, ownerPid=1000, ownerUid=1000, "

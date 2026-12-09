@@ -12,7 +12,7 @@ import java.util.List;
 
 public final class PhoneTouchpadReconcilerTest {
     private static final String TOUCHPAD =
-            "io.github.mekhontsev.magicdesk/"
+            BuildConfig.APPLICATION_ID + "/"
                     + "io.github.mekhontsev.magicdesk.MagicDeskTouchpadActivity";
 
     @Test
@@ -20,7 +20,7 @@ public final class PhoneTouchpadReconcilerTest {
         final PhoneTouchpadReconciler reconciler =
                 new PhoneTouchpadReconciler();
         final List<TaskRepository.TaskEntry> hidden = Arrays.asList(
-                task(10, "io.github.mekhontsev.magicdesk/.PhoneHomeActivity",
+                task(10, BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.PhoneHomeActivity",
                         true),
                 task(11, TOUCHPAD, false));
 
@@ -35,12 +35,12 @@ public final class PhoneTouchpadReconcilerTest {
         final PhoneTouchpadReconciler reconciler =
                 new PhoneTouchpadReconciler();
         final List<TaskRepository.TaskEntry> hidden = Arrays.asList(
-                task(10, "io.github.mekhontsev.magicdesk/.PhoneHomeActivity",
+                task(10, BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.PhoneHomeActivity",
                         true),
                 task(11, TOUCHPAD, false));
         final List<TaskRepository.TaskEntry> visible = Arrays.asList(
                 task(11, TOUCHPAD, true),
-                task(10, "io.github.mekhontsev.magicdesk/.PhoneHomeActivity",
+                task(10, BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.PhoneHomeActivity",
                         false));
 
         assertEquals(PhoneTouchpadReconciler.RepairAction.BRING_EXISTING,
@@ -56,7 +56,7 @@ public final class PhoneTouchpadReconcilerTest {
         final PhoneTouchpadReconciler reconciler =
                 new PhoneTouchpadReconciler();
         final List<TaskRepository.TaskEntry> first = Arrays.asList(
-                task(10, "io.github.mekhontsev.magicdesk/.PhoneHomeActivity",
+                task(10, BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.PhoneHomeActivity",
                         true),
                 task(11, TOUCHPAD, false));
         final List<TaskRepository.TaskEntry> changed = Arrays.asList(
@@ -76,8 +76,8 @@ public final class PhoneTouchpadReconcilerTest {
     @Test
     public void diagnosticsAndControlsAreOrdinaryPhoneDestinations() {
         for (final String component : Arrays.asList(
-                "io.github.mekhontsev.magicdesk/.DiagnosticsActivity",
-                "io.github.mekhontsev.magicdesk/.ControlActivity")) {
+                BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.DiagnosticsActivity",
+                BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.ControlActivity")) {
             final PhoneTouchpadReconciler reconciler = new PhoneTouchpadReconciler();
             assertEquals(PhoneTouchpadReconciler.RepairAction.NONE,
                     reconciler.nextRepair(true, Collections.singletonList(
@@ -95,7 +95,7 @@ public final class PhoneTouchpadReconcilerTest {
                 reconciler.nextRepair(true, Collections.emptyList()));
         assertEquals(PhoneTouchpadReconciler.RepairAction.NONE,
                 reconciler.nextRepair(true, Collections.singletonList(
-                        task(11, "io.github.mekhontsev.magicdesk/.MagicDeskTouchpadActivity",
+                        task(11, BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.MagicDeskTouchpadActivity",
                                 true))));
         assertEquals(PhoneTouchpadReconciler.RepairAction.START_MISSING,
                 reconciler.nextRepair(true, Collections.emptyList()));
@@ -119,7 +119,7 @@ public final class PhoneTouchpadReconcilerTest {
         final PhoneTouchpadReconciler reconciler =
                 new PhoneTouchpadReconciler();
         final List<TaskRepository.TaskEntry> tasks = Collections.singletonList(
-                task(10, "io.github.mekhontsev.magicdesk/.PhoneHomeActivity",
+                task(10, BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.PhoneHomeActivity",
                         true));
 
         assertEquals(PhoneTouchpadReconciler.RepairAction.START_MISSING,
@@ -132,7 +132,7 @@ public final class PhoneTouchpadReconcilerTest {
     public void controlPanelCoversTouchpadWithoutCancellingItsRequest() {
         final PhoneTouchpadReconciler reconciler = new PhoneTouchpadReconciler();
         final List<TaskRepository.TaskEntry> panel = Arrays.asList(
-                task(12, "io.github.mekhontsev.magicdesk/.ControlActivity", true),
+                task(12, BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.ControlActivity", true),
                 task(11, TOUCHPAD, false));
         assertEquals(PhoneTouchpadReconciler.RepairAction.NONE,
                 reconciler.nextRepair(true, panel));
@@ -140,7 +140,7 @@ public final class PhoneTouchpadReconcilerTest {
                 reconciler.nextRepair(true, panel));
 
         final List<TaskRepository.TaskEntry> home = Arrays.asList(
-                task(10, "io.github.mekhontsev.magicdesk/.PhoneHomeActivity", true),
+                task(10, BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.PhoneHomeActivity", true),
                 task(11, TOUCHPAD, false));
         assertEquals(PhoneTouchpadReconciler.RepairAction.BRING_EXISTING,
                 reconciler.nextRepair(true, home));
@@ -151,7 +151,7 @@ public final class PhoneTouchpadReconcilerTest {
         final PhoneTouchpadReconciler reconciler = new PhoneTouchpadReconciler();
         assertEquals(PhoneTouchpadReconciler.RepairAction.NONE,
                 reconciler.nextRepair(true, Collections.singletonList(
-                        task(12, "io.github.mekhontsev.magicdesk/"
+                        task(12, BuildConfig.APPLICATION_ID + "/"
                                 + "io.github.mekhontsev.magicdesk.ControlActivity",
                                 true))));
     }
@@ -161,9 +161,9 @@ public final class PhoneTouchpadReconcilerTest {
         final PhoneTouchpadReconciler reconciler = new PhoneTouchpadReconciler();
         assertEquals(PhoneTouchpadReconciler.RepairAction.BRING_EXISTING,
                 reconciler.nextRepair(true, Arrays.asList(
-                        task(10, "io.github.mekhontsev.magicdesk/.PhoneHomeActivity",
+                        task(10, BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.PhoneHomeActivity",
                                 true),
-                        task(12, "io.github.mekhontsev.magicdesk/.ControlActivity",
+                        task(12, BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.ControlActivity",
                                 false),
                         task(11, TOUCHPAD, false))));
     }
@@ -173,7 +173,7 @@ public final class PhoneTouchpadReconcilerTest {
         final PhoneTouchpadReconciler reconciler =
                 new PhoneTouchpadReconciler();
         final List<TaskRepository.TaskEntry> tasks = Arrays.asList(
-                task(10, "io.github.mekhontsev.magicdesk/.PhoneHomeActivity",
+                task(10, BuildConfig.APPLICATION_ID + "/io.github.mekhontsev.magicdesk.PhoneHomeActivity",
                         true),
                 task(11, TOUCHPAD, false));
 
