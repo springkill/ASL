@@ -45,7 +45,7 @@
     <string name="appearance_palette_fixed">Cores do tema</string>
     <string name="appearance_palette_system">Cores do Android</string>
     <string name="appearance_mode">Modo de aparência</string>
-    <string name="appearance_shell">Aparência do MagicDesk</string>
+    <string name="appearance_shell">Aparência do ASL</string>
     <string name="appearance_android">Android</string>
     <string name="appearance_custom_colors">Cores personalizadas</string>
     <string name="appearance_palette_follow">Seguir Android</string>

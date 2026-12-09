@@ -1,36 +1,37 @@
-# MagicDesk
+# ASL
 
 **An open-source Android workstation.**
 
-MagicDesk combines native Android app windows, Linux graphical applications,
+ASL combines native Android app windows, Linux graphical applications,
 terminals and independent workspaces on multiple displays. Use the phone,
 an external monitor, or a computer connected through scrcpy. Files, clipboard,
 application launchers and automation connect the same tools whether or not a
 managed Desktop is running.
 
-**MagicDesk requires ARM64 Android 14+. Managed Desktop requires Android 15+.
+ASL is an independently maintained fork of
+[MagicDesk](https://github.com/mekhontsev/magicdesk) by mekhontsev,
+distributed under the same [GNU GPL v3](LICENSE). It installs as
+`io.github.springkill.asl` beside MagicDesk and does not share its data. The
+rest of this documentation still uses MagicDesk for internal component names.
+
+**ASL requires ARM64 Android 14+. Managed Desktop requires Android 15+.
 Running Linux with Shroot requires a Linux 5.15+ host kernel.**
 
 - **Android Desktop:** [set up Desktop](docs/getting-started.md#prepare-and-start-desktop),
   choose a display in Phone Control Panel and tap **Start desktop**. This uses
-  Shizuku, a compatible provider such as Shevery, or direct root.
-- **Linux inside MagicDesk:** open a **User** console to [install a distribution](#install-linux)
-  and run its programs without Shizuku, Android root or managed Desktop.
+  the ADB shell on the device, Shizuku, a compatible provider such as Shevery,
+  or direct root.
+- **Linux inside ASL:** open a **User** console or **Install Linux** in the
+  Control Panel to [install a distribution](#install-linux) and run its
+  programs without Shizuku, Android root or managed Desktop.
 - **Standalone Linux Capsule:** [package an installed distribution as an Android app](#a-linux-distribution-as-its-own-android-app).
-  It gets its own Android UID, files and terminal and runs without MagicDesk or a VM.
+  It gets its own Android UID, files and terminal and runs without ASL or a VM.
 
-[Latest release](https://github.com/mekhontsev/magicdesk/releases/latest) |
-[Development APK](https://github.com/mekhontsev/magicdesk/releases/download/development/MagicDesk-development.apk) |
+[Releases](https://github.com/springkill/ASL/releases) |
 [Getting started](docs/getting-started.md) |
 [Documentation](docs/README.md)
 
-[Reddit r/MagicDesk](https://www.reddit.com/r/MagicDesk/) |
-[Telegram community](https://t.me/magicdesk_android) |
-[Support bot](https://t.me/MagicDeskSupportBot)
-
-This README describes the selected branch. The stable APK may not include every
-feature below; use its release notes for that version and the development APK
-to try unreleased changes. See [downloads and channels](#downloads).
+This README describes the selected branch. See [downloads](#downloads).
 
 [Desktop](#native-android-desktop) |
 [Terminals and tools](#tools-without-desktop) |
@@ -510,15 +511,12 @@ See [automation](docs/automation.md) and [external commands](docs/run-command.md
 
 ## Downloads
 
-- [Stable releases](https://github.com/mekhontsev/magicdesk/releases/latest):
-  numbered APKs and their version-specific notes.
-- [Development APK](https://github.com/mekhontsev/magicdesk/releases/download/development/MagicDesk-development.apk):
-  rolling `develop` build published after required CI passes. It uses the normal
-  package/signing identity, not MagicDeskTest, and can be less stable. It updates
-  the installed MagicDesk rather than installing a separate application.
+- [ASL releases](https://github.com/springkill/ASL/releases): APKs built from
+  this repository's `main` branch.
+- Build from source with the instructions in [CONTRIBUTING.md](CONTRIBUTING.md).
+  ASL uses the package `io.github.springkill.asl` and installs beside MagicDesk.
 
-Development and external PRs target `develop`; verified releases use `main`.
-See [contribution workflow](CONTRIBUTING.md#branches-and-releases).
+ASL develops on `main`.
 
 ## Requirements And Setup
 

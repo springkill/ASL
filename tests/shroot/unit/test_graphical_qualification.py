@@ -275,7 +275,7 @@ class QualificationTest(unittest.TestCase):
                     test_qt.main()
             self.assertIs(primary, caught.exception)
             self.assertIn("ime set mine/.Ime", commands)
-            self.assertIn("ime disable io.github.mekhontsev.magicdesk/.HostedFixtureIme", commands)
+            self.assertIn("ime disable io.github.springkill.asl/io.github.mekhontsev.magicdesk.HostedFixtureIme", commands)
             client.call.assert_any_call("remove_display", {"displayId": 5, "uniqueId": "owned"})
             client.call.assert_any_call("console.close", {"sessionId": 81})
             report = json.loads((base / "qt-results.json").read_text())

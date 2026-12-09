@@ -30,16 +30,16 @@
     <string name="settings_page_about">About device</string>
     <string name="settings_page_developer">Developer options</string>
     <string name="settings_page_vpn" translatable="false">VPN</string>
-    <string name="phone_desktop_label">MagicDesk Desktop</string>
+    <string name="phone_desktop_label">ASL Desktop</string>
     <string name="phone_desktop_short_label">Desktop</string>
-    <string name="phone_desktop_shortcut_long_label">Start MagicDesk Desktop</string>
-    <string name="phone_desktop_entering">Entering MagicDesk Desktop…</string>
-    <string name="phone_desktop_failed">Could not enter MagicDesk Desktop: %1$s</string>
+    <string name="phone_desktop_shortcut_long_label">Start ASL Desktop</string>
+    <string name="phone_desktop_entering">Entering ASL Desktop…</string>
+    <string name="phone_desktop_failed">Could not enter ASL Desktop: %1$s</string>
     <string name="action_return_to_android">Return to Android</string>
     <string name="settings_add_phone_desktop_shortcut">Add Desktop to the home screen</string>
     <string name="settings_add_phone_desktop_tile">Add Desktop to Quick Settings</string>
-    <string name="phone_desktop_shortcut_unsupported">The home screen app cannot add shortcuts. Long-press the MagicDesk icon to find Desktop.</string>
-    <string name="phone_desktop_tile_added">MagicDesk Desktop was added to Quick Settings</string>
-    <string name="phone_desktop_tile_already_added">MagicDesk Desktop is already in Quick Settings</string>
-    <string name="phone_desktop_tile_unsupported">Quick Settings did not accept the tile. Edit Quick Settings to add MagicDesk Desktop.</string>
+    <string name="phone_desktop_shortcut_unsupported">The home screen app cannot add shortcuts. Long-press the ASL icon to find Desktop.</string>
+    <string name="phone_desktop_tile_added">ASL Desktop was added to Quick Settings</string>
+    <string name="phone_desktop_tile_already_added">ASL Desktop is already in Quick Settings</string>
+    <string name="phone_desktop_tile_unsupported">Quick Settings did not accept the tile. Edit Quick Settings to add ASL Desktop.</string>
 </resources>

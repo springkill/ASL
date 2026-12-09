@@ -196,7 +196,7 @@ def main():
             for name in names.values():
                 entry = next(e for e in client.call('guest.list')['environments'] if e['name'] == name)
                 receipt = command('am', 'instrument', '--no-restart', '-w', '-e', 'store', entry['store'],
-                                  'io.github.mekhontsev.magicdesk/.GuestFilesInstrumentation')
+                                  'io.github.springkill.asl/io.github.mekhontsev.magicdesk.GuestFilesInstrumentation')
                 assert 'guest_files=PASS' in receipt and 'INSTRUMENTATION_CODE: -1' in receipt, receipt
                 report['checks'].append({'files': name, 'receipt': receipt})
         if args.stage in ('graphics', 'all'):

@@ -2,7 +2,7 @@
 set -eu
 
 ADB=${ADB:-adb}
-PACKAGE=io.github.mekhontsev.magicdesk
+PACKAGE=io.github.springkill.asl
 ACTIVITY="$PACKAGE/.DebugSelfTestActivity"
 RESULT_FILE=files/desktop-self-test.json
 

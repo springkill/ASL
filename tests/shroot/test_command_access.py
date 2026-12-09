@@ -50,7 +50,7 @@ else:
     session = call('console.open', {'directory':'/data/local/tmp'})['sessionId']
     try:
         output = call('console.execute', {'sessionId':session, 'command':
-            'id -u; pm path io.github.mekhontsev.magicdesk; am get-current-user; '
+            'id -u; pm path io.github.springkill.asl; am get-current-user; '
             'test -z "$MAGICDESK_COMMAND_ENDPOINT" && echo NO_BASE_KEY'})
         assert output['exitCode'] == 0 and '2000' in output['output'] and 'NO_BASE_KEY' in output['output'], output
     finally:
@@ -251,7 +251,7 @@ def main():
             assert args.access == 'app_only'
             terminal = 'terminal-'+uuid.uuid4().hex
             prefix = 'io.github.mekhontsev.magicdesk.extra.CONSOLE_'
-            intent = ['/system/bin/am','start','-n','io.github.mekhontsev.magicdesk/.CommandConsoleActivity',
+            intent = ['/system/bin/am','start','-n','io.github.springkill.asl/io.github.mekhontsev.magicdesk.CommandConsoleActivity',
                 '--es',prefix+'BACKEND','termux','--es',prefix+'TERMINAL_ID',terminal,
                 '--es',prefix+'DIRECTORY',str(Path.home()),'--es',prefix+'AUTO_RUN',command]
             launch = subprocess.run(['su','-c',shlex.join(intent)],capture_output=True,text=True,check=True,timeout=30)

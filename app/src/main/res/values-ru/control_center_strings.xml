@@ -34,7 +34,7 @@
     <string name="control_charging">Недоступно при зарядке</string>
     <string name="control_wifi_off">Wi-Fi выключен.</string>
     <string name="control_bluetooth_off">Bluetooth выключен.</string>
-    <string name="control_list_needs_access">Для списка нужен привилегированный доступ MagicDesk. Используйте настройки Android ниже.</string>
+    <string name="control_list_needs_access">Для списка нужен привилегированный доступ ASL. Используйте настройки Android ниже.</string>
     <string name="control_searching">Поиск…</string>
     <string name="control_no_networks">Нет сетей поблизости.</string>
     <string name="control_no_devices">Нет сопряженных устройств.</string>

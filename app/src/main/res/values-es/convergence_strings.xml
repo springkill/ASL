@@ -29,16 +29,16 @@
     <string name="settings_page_security">Seguridad</string>
     <string name="settings_page_about">Información del dispositivo</string>
     <string name="settings_page_developer">Opciones para desarrolladores</string>
-    <string name="phone_desktop_label">Escritorio MagicDesk</string>
+    <string name="phone_desktop_label">Escritorio ASL</string>
     <string name="phone_desktop_short_label">Escritorio</string>
-    <string name="phone_desktop_shortcut_long_label">Iniciar el escritorio MagicDesk</string>
-    <string name="phone_desktop_entering">Entrando en el escritorio MagicDesk…</string>
-    <string name="phone_desktop_failed">No se pudo entrar en el escritorio MagicDesk: %1$s</string>
+    <string name="phone_desktop_shortcut_long_label">Iniciar el escritorio ASL</string>
+    <string name="phone_desktop_entering">Entrando en el escritorio ASL…</string>
+    <string name="phone_desktop_failed">No se pudo entrar en el escritorio ASL: %1$s</string>
     <string name="action_return_to_android">Volver a Android</string>
     <string name="settings_add_phone_desktop_shortcut">Añadir el escritorio a la pantalla de inicio</string>
     <string name="settings_add_phone_desktop_tile">Añadir el escritorio a los ajustes rápidos</string>
-    <string name="phone_desktop_shortcut_unsupported">La aplicación de la pantalla de inicio no puede añadir accesos directos. Mantén pulsado el icono de MagicDesk para encontrar Escritorio.</string>
-    <string name="phone_desktop_tile_added">Se añadió Escritorio MagicDesk a los ajustes rápidos</string>
-    <string name="phone_desktop_tile_already_added">Escritorio MagicDesk ya está en los ajustes rápidos</string>
-    <string name="phone_desktop_tile_unsupported">Los ajustes rápidos no aceptaron el botón. Edita los ajustes rápidos para añadir Escritorio MagicDesk.</string>
+    <string name="phone_desktop_shortcut_unsupported">La aplicación de la pantalla de inicio no puede añadir accesos directos. Mantén pulsado el icono de ASL para encontrar Escritorio.</string>
+    <string name="phone_desktop_tile_added">Se añadió Escritorio ASL a los ajustes rápidos</string>
+    <string name="phone_desktop_tile_already_added">Escritorio ASL ya está en los ajustes rápidos</string>
+    <string name="phone_desktop_tile_unsupported">Los ajustes rápidos no aceptaron el botón. Edita los ajustes rápidos para añadir Escritorio ASL.</string>
 </resources>

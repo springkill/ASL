@@ -29,16 +29,16 @@
     <string name="settings_page_security">セキュリティ</string>
     <string name="settings_page_about">デバイス情報</string>
     <string name="settings_page_developer">開発者向けオプション</string>
-    <string name="phone_desktop_label">MagicDesk デスクトップ</string>
+    <string name="phone_desktop_label">ASL デスクトップ</string>
     <string name="phone_desktop_short_label">デスクトップ</string>
-    <string name="phone_desktop_shortcut_long_label">MagicDesk デスクトップを開始</string>
-    <string name="phone_desktop_entering">MagicDesk デスクトップを開いています…</string>
-    <string name="phone_desktop_failed">MagicDesk デスクトップを開けませんでした: %1$s</string>
+    <string name="phone_desktop_shortcut_long_label">ASL デスクトップを開始</string>
+    <string name="phone_desktop_entering">ASL デスクトップを開いています…</string>
+    <string name="phone_desktop_failed">ASL デスクトップを開けませんでした: %1$s</string>
     <string name="action_return_to_android">Android に戻る</string>
     <string name="settings_add_phone_desktop_shortcut">デスクトップをホーム画面に追加</string>
     <string name="settings_add_phone_desktop_tile">デスクトップをクイック設定に追加</string>
-    <string name="phone_desktop_shortcut_unsupported">ホーム画面アプリはショートカットを追加できません。MagicDesk アイコンを長押しすると「デスクトップ」があります。</string>
-    <string name="phone_desktop_tile_added">MagicDesk デスクトップをクイック設定に追加しました</string>
-    <string name="phone_desktop_tile_already_added">MagicDesk デスクトップはすでにクイック設定にあります</string>
-    <string name="phone_desktop_tile_unsupported">クイック設定がタイルを受け付けませんでした。クイック設定を編集して MagicDesk デスクトップを追加してください。</string>
+    <string name="phone_desktop_shortcut_unsupported">ホーム画面アプリはショートカットを追加できません。ASL アイコンを長押しすると「デスクトップ」があります。</string>
+    <string name="phone_desktop_tile_added">ASL デスクトップをクイック設定に追加しました</string>
+    <string name="phone_desktop_tile_already_added">ASL デスクトップはすでにクイック設定にあります</string>
+    <string name="phone_desktop_tile_unsupported">クイック設定がタイルを受け付けませんでした。クイック設定を編集して ASL デスクトップを追加してください。</string>
 </resources>

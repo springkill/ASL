@@ -16,7 +16,7 @@ from fixture_executor import deadline_seconds
 from fixture_channel import run_channel
 from shell_workspace import workspace_leaf
 
-PACKAGE = 'io.github.mekhontsev.magicdesk'
+PACKAGE = 'io.github.springkill.asl'
 PRIVATE_DIRECTORY = 'cache/guest-fixtures'
 
 

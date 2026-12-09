@@ -34,7 +34,7 @@
     <string name="control_charging">充電中は使用できません</string>
     <string name="control_wifi_off">Wi-Fi はオフです。</string>
     <string name="control_bluetooth_off">Bluetooth はオフです。</string>
-    <string name="control_list_needs_access">一覧の表示には MagicDesk の特権アクセスが必要です。下の Android の設定を使ってください。</string>
+    <string name="control_list_needs_access">一覧の表示には ASL の特権アクセスが必要です。下の Android の設定を使ってください。</string>
     <string name="control_searching">検索中…</string>
     <string name="control_no_networks">範囲内にネットワークがありません。</string>
     <string name="control_no_devices">ペアリング済みのデバイスはありません。</string>

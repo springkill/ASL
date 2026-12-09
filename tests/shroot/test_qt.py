@@ -42,7 +42,7 @@ def exercise(args, transport, client, report, console, root, cleanup):
     clipboard_changed = False
     prior_ime = None
     restore_ime = disable_fixture_ime = False
-    fixture_ime = "io.github.mekhontsev.magicdesk/.HostedFixtureIme"
+    fixture_ime = "io.github.springkill.asl/io.github.mekhontsev.magicdesk.HostedFixtureIme"
     path = None
     guest_dir = "/tmp/md-qt-" + tag
     editor, trace = guest_dir + "/editor.qml", guest_dir + "/ime.log"
@@ -92,14 +92,14 @@ def exercise(args, transport, client, report, console, root, cleanup):
             "-e", "correction", "false" if args.skip_correction else "true",
             "-e", "guestStore", store, "-e", "keyboard", root + "/rootfs/usr/share/X11/xkb",
             "-e", "command", launch + " 2> " + trace,
-            "io.github.mekhontsev.magicdesk/.HostedGuestEditorInstrumentation"]))
+            "io.github.springkill.asl/io.github.mekhontsev.magicdesk.HostedGuestEditorInstrumentation"]))
         trace_copy = root + "/" + tag + "-qt-ime.log"
         command(installed + " " + shlex.quote("cat " + trace) + " > " + shlex.quote(trace_copy))
         transport.download(client, trace_copy, args.build / (tag + "-qt-ime.log"))
         report["imeTrace"] = tag + "-qt-ime.log"
         assert "guest_editor=PASS" in report["instrumentation"], report["instrumentation"]
         print("PASS Qt Android IME, Unicode, purpose/privacy, caret and dialog", flush=True)
-        apk = command("pm path io.github.mekhontsev.magicdesk").strip().removeprefix("package:")
+        apk = command("pm path io.github.springkill.asl").strip().removeprefix("package:")
         path = root + "/" + tag + "-qt.desktop"
         encoder = shlex.join(["/system/bin/app_process", "-Xnoimage-dex2oat", "/",
             "io.github.mekhontsev.magicdesk.GuestRecipeFixture", "wayland", store,

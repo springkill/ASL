@@ -109,7 +109,7 @@ def exercise(args, transport, client, report, console, root, cleanup):
         opened_document = guest_dir + "/opened.txt"
         opened_text = "File picker content: " + tag
         guest("printf %s " + shlex.quote(opened_text) + " > " + shlex.quote(opened_document))
-        apk = command("pm path io.github.mekhontsev.magicdesk").strip().removeprefix("package:")
+        apk = command("pm path io.github.springkill.asl").strip().removeprefix("package:")
         assert apk.startswith("/") and "\n" not in apk
         awaiter = root + "/md-await-exit"
         display = client.call("create_display", {"type": "virtual", "width": 1000, "height": 700, "densityDpi": 160})

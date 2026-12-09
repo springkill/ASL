@@ -29,16 +29,16 @@
     <string name="settings_page_security">Sécurité</string>
     <string name="settings_page_about">À propos de l\'appareil</string>
     <string name="settings_page_developer">Options pour les développeurs</string>
-    <string name="phone_desktop_label">Bureau MagicDesk</string>
+    <string name="phone_desktop_label">Bureau ASL</string>
     <string name="phone_desktop_short_label">Bureau</string>
-    <string name="phone_desktop_shortcut_long_label">Démarrer le bureau MagicDesk</string>
-    <string name="phone_desktop_entering">Ouverture du bureau MagicDesk…</string>
-    <string name="phone_desktop_failed">Impossible d’ouvrir le bureau MagicDesk : %1$s</string>
+    <string name="phone_desktop_shortcut_long_label">Démarrer le bureau ASL</string>
+    <string name="phone_desktop_entering">Ouverture du bureau ASL…</string>
+    <string name="phone_desktop_failed">Impossible d’ouvrir le bureau ASL : %1$s</string>
     <string name="action_return_to_android">Revenir à Android</string>
     <string name="settings_add_phone_desktop_shortcut">Ajouter le bureau à l’écran d’accueil</string>
     <string name="settings_add_phone_desktop_tile">Ajouter le bureau aux réglages rapides</string>
-    <string name="phone_desktop_shortcut_unsupported">L’application d’écran d’accueil ne peut pas ajouter de raccourcis. Appuyez de manière prolongée sur l’icône MagicDesk pour trouver Bureau.</string>
-    <string name="phone_desktop_tile_added">Bureau MagicDesk a été ajouté aux réglages rapides</string>
-    <string name="phone_desktop_tile_already_added">Bureau MagicDesk figure déjà dans les réglages rapides</string>
-    <string name="phone_desktop_tile_unsupported">Les réglages rapides n’ont pas accepté le bloc. Modifiez les réglages rapides pour ajouter Bureau MagicDesk.</string>
+    <string name="phone_desktop_shortcut_unsupported">L’application d’écran d’accueil ne peut pas ajouter de raccourcis. Appuyez de manière prolongée sur l’icône ASL pour trouver Bureau.</string>
+    <string name="phone_desktop_tile_added">Bureau ASL a été ajouté aux réglages rapides</string>
+    <string name="phone_desktop_tile_already_added">Bureau ASL figure déjà dans les réglages rapides</string>
+    <string name="phone_desktop_tile_unsupported">Les réglages rapides n’ont pas accepté le bloc. Modifiez les réglages rapides pour ajouter Bureau ASL.</string>
 </resources>

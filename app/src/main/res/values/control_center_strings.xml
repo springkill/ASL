@@ -34,7 +34,7 @@
     <string name="control_charging">Unavailable while charging</string>
     <string name="control_wifi_off">Wi-Fi is off.</string>
     <string name="control_bluetooth_off">Bluetooth is off.</string>
-    <string name="control_list_needs_access">Listing needs MagicDesk privileged access. Use Android settings below.</string>
+    <string name="control_list_needs_access">Listing needs ASL privileged access. Use Android settings below.</string>
     <string name="control_searching">Searching…</string>
     <string name="control_no_networks">No networks in range.</string>
     <string name="control_no_devices">No paired devices.</string>

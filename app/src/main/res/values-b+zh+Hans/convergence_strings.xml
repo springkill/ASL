@@ -29,16 +29,16 @@
     <string name="settings_page_security">安全</string>
     <string name="settings_page_about">关于设备</string>
     <string name="settings_page_developer">开发者选项</string>
-    <string name="phone_desktop_label">MagicDesk 桌面</string>
-    <string name="phone_desktop_short_label">MagicDesk 桌面</string>
-    <string name="phone_desktop_shortcut_long_label">进入 MagicDesk 桌面</string>
-    <string name="phone_desktop_entering">正在进入 MagicDesk 桌面…</string>
-    <string name="phone_desktop_failed">无法进入 MagicDesk 桌面：%1$s</string>
+    <string name="phone_desktop_label">ASL 桌面</string>
+    <string name="phone_desktop_short_label">ASL 桌面</string>
+    <string name="phone_desktop_shortcut_long_label">进入 ASL 桌面</string>
+    <string name="phone_desktop_entering">正在进入 ASL 桌面…</string>
+    <string name="phone_desktop_failed">无法进入 ASL 桌面：%1$s</string>
     <string name="action_return_to_android">返回安卓</string>
-    <string name="settings_add_phone_desktop_shortcut">将“MagicDesk 桌面”添加到主屏幕</string>
-    <string name="settings_add_phone_desktop_tile">将“MagicDesk 桌面”开关添加到系统控制中心</string>
-    <string name="phone_desktop_shortcut_unsupported">当前主屏幕应用不支持添加快捷方式。长按 MagicDesk 图标即可找到“MagicDesk 桌面”。</string>
-    <string name="phone_desktop_tile_added">已将“MagicDesk 桌面”添加到系统控制中心</string>
-    <string name="phone_desktop_tile_already_added">系统控制中心里已有“MagicDesk 桌面”</string>
-    <string name="phone_desktop_tile_unsupported">系统未接受这个开关。请编辑系统控制中心，手动添加“MagicDesk 桌面”。</string>
+    <string name="settings_add_phone_desktop_shortcut">将“ASL 桌面”添加到主屏幕</string>
+    <string name="settings_add_phone_desktop_tile">将“ASL 桌面”开关添加到系统控制中心</string>
+    <string name="phone_desktop_shortcut_unsupported">当前主屏幕应用不支持添加快捷方式。长按 ASL 图标即可找到“ASL 桌面”。</string>
+    <string name="phone_desktop_tile_added">已将“ASL 桌面”添加到系统控制中心</string>
+    <string name="phone_desktop_tile_already_added">系统控制中心里已有“ASL 桌面”</string>
+    <string name="phone_desktop_tile_unsupported">系统未接受这个开关。请编辑系统控制中心，手动添加“ASL 桌面”。</string>
 </resources>

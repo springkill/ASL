@@ -45,7 +45,7 @@
     <string name="appearance_palette_fixed">Designfarben</string>
     <string name="appearance_palette_system">Android-Farben</string>
     <string name="appearance_mode">Darstellungsmodus</string>
-    <string name="appearance_shell">MagicDesk-Darstellung</string>
+    <string name="appearance_shell">ASL-Darstellung</string>
     <string name="appearance_android">Android</string>
     <string name="appearance_custom_colors">Eigene Farben</string>
     <string name="appearance_palette_follow">Wie Android</string>

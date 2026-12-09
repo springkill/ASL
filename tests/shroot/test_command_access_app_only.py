@@ -11,7 +11,7 @@ import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-PACKAGE = 'io.github.mekhontsev.magicdesk'
+PACKAGE = 'io.github.springkill.asl'
 PREFERENCES = 'shared_prefs/runtime_limits.xml'
 
 

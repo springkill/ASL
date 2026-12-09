@@ -34,7 +34,7 @@
     <string name="control_charging">充电时不可用</string>
     <string name="control_wifi_off">Wi-Fi 已关闭。</string>
     <string name="control_bluetooth_off">蓝牙已关闭。</string>
-    <string name="control_list_needs_access">列表需要 MagicDesk 特权访问。请使用下方的安卓设置。</string>
+    <string name="control_list_needs_access">列表需要 ASL 特权访问。请使用下方的安卓设置。</string>
     <string name="control_searching">正在搜索…</string>
     <string name="control_no_networks">附近没有网络。</string>
     <string name="control_no_devices">没有已配对的设备。</string>

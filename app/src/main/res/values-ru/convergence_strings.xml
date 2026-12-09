@@ -29,16 +29,16 @@
     <string name="settings_page_security">Безопасность</string>
     <string name="settings_page_about">Об устройстве</string>
     <string name="settings_page_developer">Для разработчиков</string>
-    <string name="phone_desktop_label">Рабочий стол MagicDesk</string>
+    <string name="phone_desktop_label">Рабочий стол ASL</string>
     <string name="phone_desktop_short_label">Рабочий стол</string>
-    <string name="phone_desktop_shortcut_long_label">Запустить рабочий стол MagicDesk</string>
-    <string name="phone_desktop_entering">Открывается рабочий стол MagicDesk…</string>
-    <string name="phone_desktop_failed">Не удалось открыть рабочий стол MagicDesk: %1$s</string>
+    <string name="phone_desktop_shortcut_long_label">Запустить рабочий стол ASL</string>
+    <string name="phone_desktop_entering">Открывается рабочий стол ASL…</string>
+    <string name="phone_desktop_failed">Не удалось открыть рабочий стол ASL: %1$s</string>
     <string name="action_return_to_android">Вернуться в Android</string>
     <string name="settings_add_phone_desktop_shortcut">Добавить рабочий стол на главный экран</string>
     <string name="settings_add_phone_desktop_tile">Добавить рабочий стол в быстрые настройки</string>
-    <string name="phone_desktop_shortcut_unsupported">Приложение главного экрана не может добавлять ярлыки. Нажмите и удерживайте значок MagicDesk, чтобы найти «Рабочий стол».</string>
-    <string name="phone_desktop_tile_added">Рабочий стол MagicDesk добавлен в быстрые настройки</string>
-    <string name="phone_desktop_tile_already_added">Рабочий стол MagicDesk уже есть в быстрых настройках</string>
-    <string name="phone_desktop_tile_unsupported">Быстрые настройки не приняли плитку. Измените быстрые настройки, чтобы добавить «Рабочий стол MagicDesk».</string>
+    <string name="phone_desktop_shortcut_unsupported">Приложение главного экрана не может добавлять ярлыки. Нажмите и удерживайте значок ASL, чтобы найти «Рабочий стол».</string>
+    <string name="phone_desktop_tile_added">Рабочий стол ASL добавлен в быстрые настройки</string>
+    <string name="phone_desktop_tile_already_added">Рабочий стол ASL уже есть в быстрых настройках</string>
+    <string name="phone_desktop_tile_unsupported">Быстрые настройки не приняли плитку. Измените быстрые настройки, чтобы добавить «Рабочий стол ASL».</string>
 </resources>

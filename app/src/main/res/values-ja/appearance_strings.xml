@@ -45,7 +45,7 @@
     <string name="appearance_palette_fixed">テーマの色</string>
     <string name="appearance_palette_system">Android の色</string>
     <string name="appearance_mode">表示モード</string>
-    <string name="appearance_shell">MagicDesk の外観</string>
+    <string name="appearance_shell">ASL の外観</string>
     <string name="appearance_android">Android</string>
     <string name="appearance_custom_colors">カスタムカラー</string>
     <string name="appearance_palette_follow">Android に従う</string>

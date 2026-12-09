@@ -34,7 +34,7 @@
     <string name="control_charging">Beim Laden nicht verfügbar</string>
     <string name="control_wifi_off">WLAN ist aus.</string>
     <string name="control_bluetooth_off">Bluetooth ist aus.</string>
-    <string name="control_list_needs_access">Die Liste erfordert privilegierten MagicDesk-Zugriff. Verwende die Android-Einstellungen unten.</string>
+    <string name="control_list_needs_access">Die Liste erfordert privilegierten ASL-Zugriff. Verwende die Android-Einstellungen unten.</string>
     <string name="control_searching">Suche…</string>
     <string name="control_no_networks">Keine Netzwerke in Reichweite.</string>
     <string name="control_no_devices">Keine gekoppelten Geräte.</string>

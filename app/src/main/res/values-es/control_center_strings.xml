@@ -34,7 +34,7 @@
     <string name="control_charging">No disponible durante la carga</string>
     <string name="control_wifi_off">El Wi-Fi está desactivado.</string>
     <string name="control_bluetooth_off">El Bluetooth está desactivado.</string>
-    <string name="control_list_needs_access">La lista requiere acceso privilegiado de MagicDesk. Usa los ajustes de Android de abajo.</string>
+    <string name="control_list_needs_access">La lista requiere acceso privilegiado de ASL. Usa los ajustes de Android de abajo.</string>
     <string name="control_searching">Buscando…</string>
     <string name="control_no_networks">No hay redes al alcance.</string>
     <string name="control_no_devices">No hay dispositivos vinculados.</string>
