@@ -977,6 +977,8 @@ final class DesktopSelfTestInputSuite {
             final int secondTaskId,
             final DesktopSelfTestGeometry geometry,
             final MaximizedPresentation presentation) throws IOException {
+        final DesktopSelfTestGeometry current =
+                DesktopSelfTestViewportProbe.current(geometry, displayId);
         TaskStackParser.Entry first = null;
         TaskStackParser.Entry second = null;
         for (final TaskStackParser.Entry task : DesktopSelfTestTasks.readStack()) {
@@ -992,8 +994,8 @@ final class DesktopSelfTestInputSuite {
         if (first == null || second == null
                 || !presentation.presents(first)
                 || !presentation.presents(second)
-                || !isMaximizedBounds(first.bounds, geometry)
-                || !isMaximizedBounds(second.bounds, geometry)) {
+                || !isMaximizedBounds(first.bounds, current)
+                || !isMaximizedBounds(second.bounds, current)) {
             return null;
         }
         return new MaximizedTaskPair(
