@@ -1,5 +1,10 @@
 # ASL
 
+> **This repository is archived.** ASL is now developed in
+> [springkill/magicdesk](https://github.com/springkill/magicdesk), a fork that
+> follows [MagicDesk](https://github.com/mekhontsev/magicdesk) upstream and
+> shares fixes in both directions. Get releases and file issues there.
+
 **An open-source Android workstation.**
 
 ASL combines native Android app windows, Linux graphical applications,
