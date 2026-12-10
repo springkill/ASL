@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="108" height="108" viewBox="0 0 108 108">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="108" y2="108" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#221A5C"/><stop offset="0.55" stop-color="#130F3A"/><stop offset="1" stop-color="#090720"/>
+    </linearGradient>
+    <radialGradient id="g1" cx="18" cy="14" r="62" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#6366F1" stop-opacity="0.75"/><stop offset="1" stop-color="#6366F1" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="g2" cx="98" cy="100" r="58" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#DB2777" stop-opacity="0.45"/><stop offset="1" stop-color="#DB2777" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="g3" cx="54" cy="62" r="34" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#22D3EE" stop-opacity="0.22"/><stop offset="1" stop-color="#22D3EE" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="dots" width="6" height="6" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="0.55" fill="#C7D2FE"/></pattern>
+    <radialGradient id="dotfade" cx="54" cy="54" r="60" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fff" stop-opacity="0.10"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+    <mask id="dotmask"><rect width="108" height="108" fill="url(#dotfade)"/></mask>
+  </defs>
+  <rect width="108" height="108" fill="url(#bg)"/>
+  <rect width="108" height="108" fill="url(#g1)"/>
+  <rect width="108" height="108" fill="url(#g2)"/>
+  <rect width="108" height="108" fill="url(#dots)" mask="url(#dotmask)"/>
+  <rect width="108" height="108" fill="url(#g3)"/>
+</svg>

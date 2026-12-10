@@ -931,7 +931,7 @@ public final class MagicDeskRuntimeService extends Service
         final Notification.Builder builder =
                 new Notification.Builder(this, CHANNEL_ID);
         builder
-                .setSmallIcon(R.drawable.ic_magicdesk)
+                .setSmallIcon(R.drawable.ic_stat_asl)
                 .setContentTitle(getString(R.string.app_name))
                 .setContentText(text)
                 .setOngoing(true)

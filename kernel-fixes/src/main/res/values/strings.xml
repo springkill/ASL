@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">MagicDesk Kernel Fixes</string>
+    <string name="app_name">ASL Kernel Fixes</string>
     <string name="screen_title">Kernel fixes</string>
     <string name="screen_subtitle">Optional, device-specific fixes distributed separately from MagicDesk</string>
     <string name="security_warning">Kernel modules run with full kernel privileges. This add-on activates a fix only after verifying the exact kernel, stock driver, and module checksums.</string>

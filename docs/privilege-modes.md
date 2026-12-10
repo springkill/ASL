@@ -368,6 +368,6 @@ Stable and development APKs use the same signing certificate. Its SHA-256 is:
 ```
 
 The main APK contains no kernel module or loader. The independent
-**MagicDesk Kernel Fixes** APK has its own explicit root workflow and is not
+**ASL Kernel Fixes** APK has its own explicit root workflow and is not
 discovered or launched by MagicDesk. Its exact firmware restrictions are in
 [VITURE XR resolution fix](xr-resolution-fix.md).

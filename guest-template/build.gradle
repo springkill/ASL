@@ -31,7 +31,7 @@ dependencies {
 }
 
 def icon = tasks.register('prepareTemplateIcon', Sync) {
-    from rootProject.file('app/src/main/res/mipmap-xxxhdpi/ic_launcher.png')
+    from rootProject.file('art/asl-icon-192.png')
     into layout.buildDirectory.dir('generated/templateIcon/drawable-nodpi')
     rename { 'launcher_icon.png' }
 }

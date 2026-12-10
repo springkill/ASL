@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="108" height="108" viewBox="0 0 108 108">
+  <defs>
+    <linearGradient id="teal" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#A7F3D0"/><stop offset="0.45" stop-color="#2DD4BF"/><stop offset="1" stop-color="#0369A1"/>
+    </linearGradient>
+    <linearGradient id="coral" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#FEF08A"/><stop offset="0.4" stop-color="#FB923C"/><stop offset="1" stop-color="#BE123C"/>
+    </linearGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="1" y2="0">
+      <stop stop-color="#FFFFFF" stop-opacity="0.55"/><stop offset="0.28" stop-color="#FFFFFF" stop-opacity="0.12"/>
+      <stop offset="0.62" stop-color="#000000" stop-opacity="0"/><stop offset="1" stop-color="#000000" stop-opacity="0.28"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#FFFFFF" stop-opacity="0.7"/><stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0.08"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0.25"/>
+    </linearGradient>
+    <linearGradient id="cursor" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#FFFFFF"/><stop offset="1" stop-color="#CFFAFE"/></linearGradient>
+    <filter id="drop" x="-40%" y="-40%" width="180%" height="180%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="4" stdDeviation="3.2" flood-color="#030014" flood-opacity="0.6"/>
+    </filter>
+    <filter id="fold" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="2"/></filter>
+    <filter id="halo" x="-60%" y="-300%" width="220%" height="700%"><feGaussianBlur stdDeviation="3.6"/></filter>
+    <clipPath id="leftclip"><g transform="translate(54.0 25.0) rotate(20.225)"><rect x="-7.5" y="-7.5" width="15.0" height="71.25" rx="7.5"/></g></clipPath>
+  </defs>
+  <g transform="translate(54 54) scale(0.72) translate(-54 -51.39)">
+    <g filter="url(#drop)"><g transform="translate(54.0 25.0) rotate(20.225)"><rect x="-7.5" y="-7.5" width="15.0" height="71.25" rx="7.5" fill="url(#teal)"/><rect x="-7.5" y="-7.5" width="15.0" height="71.25" rx="7.5" fill="url(#sheen)"/><rect x="-6.9" y="-6.9" width="13.8" height="70.05" rx="6.9" fill="none" stroke="url(#rim)" stroke-width="1.2"/></g></g>
+    <g clip-path="url(#leftclip)" opacity="0.55">
+      <g transform="translate(55.5 27.5) rotate(-20.225)" filter="url(#fold)">
+        <rect x="-7.5" y="-7.5" width="15.0" height="71.25" rx="7.5" fill="#1A0B2E"/>
+      </g>
+    </g>
+    <g filter="url(#drop)"><g transform="translate(54.0 25.0) rotate(-20.225)"><rect x="-7.5" y="-7.5" width="15.0" height="71.25" rx="7.5" fill="url(#coral)"/><rect x="-7.5" y="-7.5" width="15.0" height="71.25" rx="7.5" fill="url(#sheen)"/><rect x="-6.9" y="-6.9" width="13.8" height="70.05" rx="6.9" fill="none" stroke="url(#rim)" stroke-width="1.2"/></g></g>
+    <rect x="34" y="59" width="40" height="11" rx="3" fill="#67E8F9" opacity="0.85" filter="url(#halo)"/>
+    <g filter="url(#drop)"><rect x="35.5" y="60" width="37" height="9" rx="2.6" fill="url(#cursor)"/></g>
+    <rect x="36.5" y="60.6" width="35" height="2.2" rx="1.1" fill="#FFFFFF" opacity="0.9"/>
+  </g>
+</svg>
