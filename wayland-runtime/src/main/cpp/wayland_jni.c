@@ -31,7 +31,7 @@ struct Bridge {
     JNIEnv *env;
     jobject owner;
     jmethodID window, window_gesture, shell, geometry, toplevel_action, frame, wanted, can_render, error, text_input, cursor, pointer_capture;
-    jmethodID content_offer, content_request, content_reply, drag_event;
+    jmethodID content_offer, content_request, content_reply, drag_event, desktop_output_scale;
     jmethodID clock_frame;
     bool frame_posted;
 };
@@ -161,6 +161,12 @@ static void window_gesture(void *context, uint64_t id, uint32_t edges) {
     struct Bridge *bridge = context;
     if (!(*bridge->env)->ExceptionCheck(bridge->env))
         (*bridge->env)->CallVoidMethod(bridge->env, bridge->owner, bridge->window_gesture, (jlong)id, (jint)edges);
+}
+
+static void desktop_output_scale(void *context, uint32_t output, uint32_t scale) {
+    struct Bridge *bridge = context;
+    if (!(*bridge->env)->ExceptionCheck(bridge->env))
+        (*bridge->env)->CallVoidMethod(bridge->env, bridge->owner, bridge->desktop_output_scale, (jint)output, (jint)scale);
 }
 
 static void error_event(void *context, const char *message) {
@@ -361,6 +367,7 @@ JNIEXPORT jlong JNICALL JNI(nativeStart)(JNIEnv *env, jobject owner, jint width,
         {"onContentRequest", "(IJJLjava/lang/String;)V", &bridge->content_request},
         {"onContentReply", "(JI)V", &bridge->content_reply},
         {"onDragEvent", "(JJZZ)V", &bridge->drag_event},
+        {"onDesktopOutputScale", "(II)V", &bridge->desktop_output_scale},
     };
     if (hosted_jni_bind(env, owner, methods, sizeof(methods) / sizeof(methods[0])))
         bridge->server = mdw_server_create_import(software_only, import_driver);
@@ -378,7 +385,8 @@ JNIEXPORT jlong JNICALL JNI(nativeStart)(JNIEnv *env, jobject owner, jint width,
         .frame = frame_event, .can_render = can_render,
         .error = error_event, .text_input = text_input_event, .cursor = cursor_event,
         .pointer_capture = pointer_capture_event, .context = bridge,
-        .content_offer = content_offer, .content_request = content_request, .content_reply = content_reply, .drag_event = drag_event};
+        .content_offer = content_offer, .content_request = content_request, .content_reply = content_reply, .drag_event = drag_event,
+        .desktop_output_scale = desktop_output_scale};
     mdw_server_set_events(bridge->server, &events);
     return (jlong)(intptr_t)bridge;
 }

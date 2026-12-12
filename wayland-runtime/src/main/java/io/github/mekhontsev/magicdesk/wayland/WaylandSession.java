@@ -42,6 +42,8 @@ public final class WaylandSession implements AutoCloseable {
         default void geometryChanged(long window) { }
         default void textInputChanged(long output) { }
         default void windowGesture(long window, HostedWindowGesture gesture) { }
+        /** The nested desktop's user chose {@code scale}, in 120ths, for announced output {@code output}. */
+        default void desktopOutputScale(int output, int scale) { }
         default void contentOffer(WaylandDataExchange.Offer offer) { }
         default void dragEvent(long output, long offer, boolean finished, boolean accepted) { }
         default void cursor(long output, android.graphics.Bitmap image, int hotspotX, int hotspotY, boolean hidden) { }
@@ -260,6 +262,10 @@ public final class WaylandSession implements AutoCloseable {
                 default -> throw new IllegalArgumentException("Invalid Wayland resize edge");
             };
             main.post(() -> { if (!closed.get()) listener.windowGesture(window, gesture); });
+        }
+        @Override public void desktopOutputScale(int output, int scale) {
+            checkCaller();
+            main.post(() -> { if (!closed.get()) listener.desktopOutputScale(output, scale); });
         }
         @Override public void frame(long id, long serial, long generation, HostedFrame frame) {
             int width = frame == null ? 0 : frame.width, height = frame == null ? 0 : frame.height;

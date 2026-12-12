@@ -239,6 +239,13 @@ target_link_libraries(wayland-toplevel-cli-test PRIVATE PkgConfig::WAYLAND)
 target_compile_options(wayland-toplevel-cli-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 add_test(NAME wayland-toplevel-cli COMMAND wayland-toplevel-cli-test)
 set_tests_properties(wayland-toplevel-cli PROPERTIES TIMEOUT 15)
-foreach(fixture wayland-smoke wayland-window-test wayland-client-test wayland-shell-test wayland-geometry-test wayland-toplevel-test)
+add_executable(wayland-desktop-outputs-test ../../../tests/native/desktop_outputs.c
+    ${CMAKE_CURRENT_BINARY_DIR}/magicdesk-desktop-outputs-v1-client-protocol.h
+    ${CMAKE_CURRENT_BINARY_DIR}/magicdesk-desktop-outputs-v1-protocol.c)
+target_link_libraries(wayland-desktop-outputs-test PRIVATE magicdesk_wayland)
+add_test(NAME wayland-desktop-outputs COMMAND wayland-desktop-outputs-test)
+set_tests_properties(wayland-desktop-outputs PROPERTIES TIMEOUT 15)
+foreach(fixture wayland-smoke wayland-window-test wayland-client-test wayland-shell-test wayland-geometry-test wayland-toplevel-test
+        wayland-desktop-outputs-test)
 	target_compile_options(${fixture} PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 endforeach()

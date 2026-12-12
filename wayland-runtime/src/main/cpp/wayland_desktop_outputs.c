@@ -35,9 +35,20 @@ static void handle_assign(struct wl_client *client, struct wl_resource *resource
     }
 }
 
+static bool contains(const MdwDesktopOutput *outputs, size_t count, uint32_t id);
+
+static void handle_set_scale(struct wl_client *client, struct wl_resource *resource, uint32_t output, uint32_t scale) {
+    (void)client;
+    struct MdwDesktopOutputs *outputs = wl_resource_get_user_data(resource);
+    if (!outputs || !scale || !contains(outputs->outputs, outputs->count, output)) return;
+    MdwServer *server = outputs->server;
+    if (server->events.desktop_output_scale) server->events.desktop_output_scale(server->events.context, output, scale);
+}
+
 static const struct magicdesk_desktop_outputs_v1_interface implementation = {
     .destroy = handle_destroy,
     .assign = handle_assign,
+    .set_scale = handle_set_scale,
 };
 
 static void send_all(struct MdwDesktopOutputs *outputs, struct wl_resource *resource) {
@@ -82,7 +93,7 @@ bool mdw_server_desktop_outputs(MdwServer *server, const MdwDesktopOutput *next,
         if (!outputs) return false;
         outputs->server = server;
         wl_list_init(&outputs->resources);
-        outputs->global = wl_global_create(server->display, &magicdesk_desktop_outputs_v1_interface, 1, outputs, bind);
+        outputs->global = wl_global_create(server->display, &magicdesk_desktop_outputs_v1_interface, 2, outputs, bind);
         if (!outputs->global) { free(outputs); return false; }
         server->desktop_outputs = outputs;
     }
