@@ -30,6 +30,9 @@ import java.util.function.Consumer;
  * change. Each output opens in its own full-screen whole-desktop viewer, an ordinary
  * {@link WaylandActivity} with its own Surface, density, input and lifetime. A compositor that
  * does not implement the protocol keeps one window, and extending it fails.
+ *
+ * <p>An output's scale is its display's: the scale the desktop's user last chose there in the
+ * desktop's own display settings ({@link LinuxDisplayScales}), or else its viewer's automatic one.
  */
 final class WaylandExtendedDesktop implements WaylandSessions.Listener, DisplayManager.DisplayListener {
     private static final String TAG = "MagicDeskWaylandExtended";
@@ -185,6 +188,27 @@ final class WaylandExtendedDesktop implements WaylandSessions.Listener, DisplayM
         mSession.desktopOutputs(outputs);
     }
 
+    /**
+     * Main thread. The desktop's user chose {@code scale}, in 120ths, for {@code output}: its
+     * display keeps it, and the output's viewer applies it.
+     */
+    void scaleChosen(final int output, final int scale) {
+        if (mClosed) return;
+        observePlacement();
+        final Integer displayId = mOutputs.outputs().get(output);
+        final Context context = MagicDeskApplication.applicationContext();
+        final android.view.Display display = displayId == null || displayId < 0 ? null
+                : context.getSystemService(DisplayManager.class).getDisplay(displayId);
+        if (display == null) {
+            Log.w(TAG, "output " + output + " shows on no display; its scale is not kept");
+            return;
+        }
+        LinuxDisplayScales.save(context, display, scale);
+        Log.i(TAG, "display " + displayId + " keeps Linux desktop scale " + scale + "/120");
+        // Viewers apply their display's scale when the session changes.
+        mSession.changed();
+    }
+
     void arrangementChanged() {
         if (!mClosed && mOutputs.size() > 1) refreshArrangement();
     }
@@ -211,6 +235,7 @@ final class WaylandExtendedDesktop implements WaylandSessions.Listener, DisplayM
     }
 
     @Override public void onDisplayRemoved(final int displayId) {
+        LinuxDisplayScales.removed(displayId);
         if (mClosed || !mOutputs.remove(displayId)) return;
         // The compositor moves the windows of a removed output to the others; the last output
         // stays and shows wherever the desktop opens next.

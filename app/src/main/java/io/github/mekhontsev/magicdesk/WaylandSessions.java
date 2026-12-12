@@ -422,7 +422,10 @@ final class WaylandSessions {
                     : new io.github.mekhontsev.magicdesk.hosted.HostedWindowLayout(info.parent(), info.width(), info.height(), info.constraints());
         }
         @Override public float unitScale(android.app.Activity activity) {
-            return HostedStartupWindow.scale(activity, (float) HostedUiScale.adjust(HostedUiScale.resolve(activity), scalePercent));
+            // A whole desktop's own display settings choose each display's scale.
+            Float chosen = desktop ? LinuxDisplayScales.load(activity, activity.getDisplay()) : null;
+            return HostedStartupWindow.scale(activity, chosen != null ? chosen
+                    : (float) HostedUiScale.adjust(HostedUiScale.resolve(activity), scalePercent));
         }
         WaylandSurfaceOutput surfaceOutput(WaylandSession.Output output) {
             return new WaylandSurfaceOutput(output, WaylandTouchSettings.enabled(context));
@@ -459,6 +462,9 @@ final class WaylandSessions {
         }
         @Override public void windowGesture(long window, io.github.mekhontsev.magicdesk.hosted.HostedWindowGesture gesture) {
             if (!stopped()) for (var listener : listeners) listener.windowGesture(window, gesture);
+        }
+        @Override public void desktopOutputScale(int output, int scale) {
+            if (!stopped() && extension != null) extension.scaleChosen(output, scale);
         }
 
         void execute(String command, String directory) {

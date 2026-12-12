@@ -4,7 +4,7 @@
     SPDX-License-Identifier: MIT
   </copyright>
 
-  <interface name="magicdesk_desktop_outputs_v1" version="1">
+  <interface name="magicdesk_desktop_outputs_v1" version="2">
     <description summary="host monitors of one nested whole desktop">
       A host advertises this global to a nested compositor that shows a whole
       desktop. The host chooses the desktop's outputs: the nested compositor
@@ -15,7 +15,8 @@
 
       Each output toplevel is sized by ordinary xdg configure events, and its
       scale by the host's preferred scale, so positions are in the logical
-      pixels those sizes describe.
+      pixels those sizes describe. The host owns each output's scale; the
+      nested compositor forwards a scale its user chooses with set_scale.
     </description>
 
     <request name="destroy" type="destructor"/>
@@ -52,5 +53,17 @@
         set. A batch never removes every output.
       </description>
     </event>
+
+    <request name="set_scale" since="2">
+      <description summary="the user chose a scale for an output">
+        The nested compositor's user chose scale, in 120ths, for output. The
+        host keeps it for the output's monitor, also for later desktops shown
+        there, and applies it through the output toplevel's preferred scale
+        and a configure; the positions of the outputs follow. The host may
+        clamp the scale, and ignores a zero scale or an unknown output.
+      </description>
+      <arg name="output" type="uint"/>
+      <arg name="scale" type="uint"/>
+    </request>
   </interface>
 </protocol>

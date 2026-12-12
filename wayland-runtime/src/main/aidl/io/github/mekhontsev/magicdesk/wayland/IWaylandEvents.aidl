@@ -11,6 +11,8 @@ oneway interface IWaylandEvents {
             long requestSerial, boolean fullscreen, long maximizeSerial, boolean maximized,
             long minimizeSerial, boolean minimizeRequested, int desktopOutput, boolean removed);
     void windowGesture(long window, int edges);
+    /** The nested desktop's user chose {@code scale}, in 120ths, for announced output {@code output}. */
+    void desktopOutputScale(int output, int scale);
     void frame(long output, long serial, long generation, in @nullable HostedFrame frame);
     void failed(long output, long generation, String message);
     void client(long request, in @nullable ParcelFileDescriptor connection, String error);

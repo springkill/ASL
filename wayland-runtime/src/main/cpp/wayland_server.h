@@ -106,6 +106,8 @@ typedef struct {
     /* Borrowed sealed FD, or -1 when the producer rejected/timed out. */
     void (*content_reply)(void *context, uint64_t request, int fd);
     void (*drag_event)(void *context, MdwOutput *output, uint64_t offer, bool finished, bool accepted);
+    /* A nested desktop's user chose a scale, in 120ths, for an announced output. */
+    void (*desktop_output_scale)(void *context, uint32_t output, uint32_t scale);
 	void *context;
 } MdwEvents;
 

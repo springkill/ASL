@@ -253,7 +253,9 @@ implementations. `wayland_pointer` owns the request on the focused surface, or
 on the surface it is a subsurface of, and its lifetime: nested compositors lock
 their output surface but present through subsurfaces under the pointer; `HostedPointerCapture` owns the Android capture lease. A request is
 activated only after Android confirms capture for that exact output/request.
-Relative movement retains batched samples and viewport scale without clamping
+While captured, the hosted Surface asks Android not to batch relative mouse and
+touchpad motion until its next frame, because the guest still has to draw its
+own cursor. Relative movement retains batched samples and viewport scale without clamping
 at the screen edges, and terminates each pointer packet with `wl_pointer.frame`.
 Absolute positioning cannot warp a locked pointer.
 Focus loss, Surface removal, client destruction and host replacement revoke
@@ -537,6 +539,16 @@ shows on; `WaylandExtendedDesktop` adapts it to Android:
   touch keep touching. They are announced again when a toplevel resizes, a
   display changes or the user saves another arrangement. Outputs without an
   arranged display or a sized toplevel form a row beside the others.
+- Each output's scale is its display's. A scale chosen in the desktop's own
+  display settings reaches the host through the protocol's `set_scale`
+  request (version 2). `LinuxDisplayScales` keeps it (50% to 400%) for every
+  later whole Linux desktop shown on that display, keyed by the product identity
+  in the display's EDID, which public APIs expose without the privileged
+  service; a display without one keeps it until the app process ends. Displays
+  without a chosen scale use the viewer's automatic scale and the session's
+  scale setting. The host applies
+  a scale as the output toplevel's preferred scale and size, so the positions
+  follow.
 
 The Android pointer crosses between viewers through routed display input and
 enters each output's window like any host pointer. A compositor without the

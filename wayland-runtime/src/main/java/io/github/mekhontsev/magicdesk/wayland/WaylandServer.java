@@ -566,6 +566,10 @@ public final class WaylandServer extends IWaylandServer.Stub {
         try { owner.windowGesture(window, edges); }
         catch (RemoteException error) { requestStop(); }
     }
+    private void onDesktopOutputScale(int output, int scale) {
+        try { owner.desktopOutputScale(output, scale); }
+        catch (RemoteException error) { requestStop(); }
+    }
     private void onCursor(long pointer, int[] pixels, int width, int height, int hotspotX, int hotspotY, boolean hidden) {
         Output output = nativeOutputs.get(pointer);
         if (output == null) return;
