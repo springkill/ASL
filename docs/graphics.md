@@ -103,9 +103,11 @@ Retained X11/Wayland sessions can render without an Android Activity or display.
 offscreen output, request normal client closure, or force-stop the session.
 These controls share the actual protocol session owners with MCP and CLI.
 Closing a whole-desktop viewer retains its session, like detaching a PTY window.
-When the display showing a whole-desktop viewer is removed, `HostedViewerActivity`
-detaches the viewer instead of letting Android move it onto the phone; the session
-keeps running. A viewer the user moved to another display follows that display.
+When the display showing a whole-desktop viewer is removed, Android moves the
+viewer's task onto the phone. `HostedViewerActivity` detaches it there when its
+desktop still shows on another display, so the session keeps running on its other
+outputs. A Wayland desktop that shows nowhere else keeps its viewer, which continues
+full-screen on the phone; an X11 viewer detaches and its session keeps running. A viewer the user moved to another display follows that display.
 On the phone, a fullscreen whole-desktop viewer uses the entire screen.
 Swipe from the edge to reveal Android's bars; the on-screen keyboard still
 reserves its space. Opening an individual Linux application or moving the

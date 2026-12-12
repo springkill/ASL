@@ -808,7 +808,12 @@
     <string name="settings_display_role_none">Sin cambios</string>
     <string name="settings_display_role_desktop">Escritorio</string>
     <string name="settings_display_role_linux">Escritorio Linux</string>
-    <string name="settings_display_connection_extended">Un escritorio Linux en ambas pantallas</string>
+    <string name="settings_display_connection_choice">%1$s · %2$s</string>
+    <string name="settings_display_action_desktop">Iniciar el escritorio ASL</string>
+    <string name="settings_display_action_linux">Iniciar un escritorio Linux</string>
+    <string name="settings_display_placement">Dónde iniciar</string>
+    <string name="settings_display_placement_external">Solo la pantalla conectada</string>
+    <string name="settings_display_placement_all">Todas las pantallas</string>
     <string name="settings_display_connection_no_linux">No hay ningún escritorio Linux instalado. Instala primero un entorno Linux con una sesión de escritorio.</string>
     <string name="settings_open_touchpad_automatically">Abrir panel táctil automáticamente</string>
     <string name="settings_keyboard_on_app_display">Mostrar teclado en la pantalla de la app</string>

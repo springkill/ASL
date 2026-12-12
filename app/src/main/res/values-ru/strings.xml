@@ -820,7 +820,12 @@
     <string name="settings_display_role_none">Без изменений</string>
     <string name="settings_display_role_desktop">Рабочий стол</string>
     <string name="settings_display_role_linux">Рабочий стол Linux</string>
-    <string name="settings_display_connection_extended">Один рабочий стол Linux на обоих экранах</string>
+    <string name="settings_display_connection_choice">%1$s · %2$s</string>
+    <string name="settings_display_action_desktop">Запустить рабочий стол ASL</string>
+    <string name="settings_display_action_linux">Запустить рабочий стол Linux</string>
+    <string name="settings_display_placement">Где запускать</string>
+    <string name="settings_display_placement_external">Только подключённый дисплей</string>
+    <string name="settings_display_placement_all">Все дисплеи</string>
     <string name="settings_display_connection_no_linux">Рабочий стол Linux не установлен. Сначала установите окружение Linux с сеансом рабочего стола.</string>
     <string name="settings_open_touchpad_automatically">Открывать тачпад автоматически</string>
     <string name="settings_keyboard_on_app_display">Клавиатура на экране приложения</string>

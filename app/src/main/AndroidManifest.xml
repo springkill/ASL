@@ -17,6 +17,10 @@
         android:name="android.permission.WRITE_SETTINGS"
         tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+    <!-- Lets the app's own executor share the phone's storage with Linux; see AndroidStorageEnvironment. -->
+    <uses-permission
+        android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+        tools:ignore="ScopedStorage" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.REORDER_TASKS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
@@ -286,6 +290,13 @@
         <!-- Launcher shortcuts and the tile start it with MagicDesk's identity; no other app can. -->
         <activity
             android:name=".PhoneDesktopEntryActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/TransparentActivityTheme" />
+        <activity
+            android:name=".LinuxDesktopEntryActivity"
             android:excludeFromRecents="true"
             android:exported="false"
             android:noHistory="true"

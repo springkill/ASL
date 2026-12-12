@@ -25,4 +25,15 @@ public class LinuxDisplayScalesTest {
         assertEquals(210, LinuxDisplayScales.clamp(210));
         assertEquals(LinuxDisplayScales.MAX, LinuxDisplayScales.clamp(9_999));
     }
+
+    @Test public void displaysDefaultByWhereTheyAreAndTheirResolution() {
+        assertEquals(240, LinuxDisplayScales.defaultScale(true, 2400, 3392));
+        assertEquals(240, LinuxDisplayScales.defaultScale(true, 1080, 1920));
+        assertEquals(210, LinuxDisplayScales.defaultScale(false, 3840, 2160));
+        assertEquals(210, LinuxDisplayScales.defaultScale(false, 2160, 3840));
+        assertEquals(210, LinuxDisplayScales.defaultScale(false, 5120, 2880));
+        assertEquals(150, LinuxDisplayScales.defaultScale(false, 2560, 1440));
+        assertEquals(150, LinuxDisplayScales.defaultScale(false, 3440, 1440));
+        assertEquals(0, LinuxDisplayScales.defaultScale(false, 1920, 1080));
+    }
 }

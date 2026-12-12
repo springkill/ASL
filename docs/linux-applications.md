@@ -81,6 +81,19 @@ reserve the same host port and protocol at once.
 
 ## Android Folders
 
+To share the whole phone storage, allow **Settings > Session > Phone storage in
+Linux**, which opens Android's all-files access page for MagicDesk. New Shroot
+sessions of the User executor then see the storage at `/sdcard`, the name
+Android also uses for it. Shell executor sessions see it without that
+permission. A Linux image has no `/storage` directory, so Android's
+`/storage/emulated/0` paths are reached through `/sdcard`. This is the storage itself: Linux programs read and
+write the actual files, including **Download**, with the storage's own rules;
+Android does not allow executable files there. Revoking the access stops
+sharing it with later sessions.
+
+The document picker below shares individual folders without all-files access.
+Android does not offer the storage root or **Download** there.
+
 In a Linux APK, choose **Android folders** from the terminal menu. In MagicDesk
 choose **Console > New session > Shroot environments**, select the User or Shell
 environment, then **Android folders**. Select a directory in Android's picker

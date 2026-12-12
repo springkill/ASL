@@ -2,7 +2,6 @@ package io.github.mekhontsev.magicdesk;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
@@ -583,21 +582,27 @@ public final class ExternalDisplayDesktopAutoStartTest {
                 new DisplayConnectionLayout.Step(0, DisplayConnectionLayout.Role.DESKTOP)), layout.steps(9));
         assertTrue(DisplayConnectionLayout.OFF.steps(9).isEmpty());
         assertThrows(IllegalArgumentException.class, () -> layout.steps(0));
-        assertEquals(DisplayConnectionLayout.OFF, DisplayConnectionLayout.CHOICES.get(0));
-        int spanning = 0;
-        for (final DisplayConnectionLayout choice : DisplayConnectionLayout.CHOICES.subList(1,
-                DisplayConnectionLayout.CHOICES.size())) {
-            assertNotEquals("every choice answers the connection", DisplayConnectionLayout.Role.NONE,
-                    choice.external());
-            assertEquals(choice.external() == DisplayConnectionLayout.Role.LINUX
-                    && choice.builtIn() == DisplayConnectionLayout.Role.LINUX, choice.spansLinux());
-            if (choice.spansLinux()) spanning++;
+        assertEquals(DisplayConnectionLayout.Role.NONE, DisplayConnectionLayout.ACTIONS.get(0));
+        final String entry = layout.linuxEntry();
+        for (final DisplayConnectionLayout.Role action : DisplayConnectionLayout.ACTIONS) {
+            for (final DisplayConnectionLayout.Placement placement : DisplayConnectionLayout.Placement.values()) {
+                final DisplayConnectionLayout choice = DisplayConnectionLayout.of(action, placement, entry);
+                assertEquals("a later Linux choice keeps the selected entry", entry, choice.linuxEntry());
+                assertTrue(choice.isChoice());
+                assertEquals(action, choice.action());
+                if (action == DisplayConnectionLayout.Role.NONE) {
+                    assertFalse("doing nothing starts nothing anywhere", choice.active());
+                    continue;
+                }
+                assertEquals(placement, choice.placement());
+                assertEquals(List.of(new DisplayConnectionLayout.Step(9, action)), choice.steps(9).subList(0, 1));
+                assertEquals(placement == DisplayConnectionLayout.Placement.ALL ? 2 : 1, choice.steps(9).size());
+                assertEquals(action == DisplayConnectionLayout.Role.LINUX
+                        && placement == DisplayConnectionLayout.Placement.ALL, choice.spansLinux());
+            }
         }
-        assertEquals("one extended Linux desktop choice", 1, spanning);
         assertFalse(layout.spansLinux());
-        final DisplayConnectionLayout desktopOnly = layout.withRolesOf(DisplayConnectionLayout.CHOICES.get(1));
-        assertEquals("a later Linux choice keeps the selected entry", layout.linuxEntry(), desktopOnly.linuxEntry());
-        assertFalse(desktopOnly.usesLinux());
+        assertFalse("Settings cannot describe a layout with different roles", layout.isChoice());
         final String render = RuntimeSourceFixture.methods("SettingsView", "render");
         assertTrue(render.contains("mDisplayConnection.setText(displayConnectionLabel(mActivity, settings.displayConnection))"));
         assertFalse("a Linux layout does not depend on Desktop availability",

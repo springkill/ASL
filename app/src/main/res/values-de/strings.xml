@@ -800,7 +800,12 @@
     <string name="settings_display_role_none">Unverändert</string>
     <string name="settings_display_role_desktop">Desktop</string>
     <string name="settings_display_role_linux">Linux-Desktop</string>
-    <string name="settings_display_connection_extended">Ein Linux-Desktop über beide Bildschirme</string>
+    <string name="settings_display_connection_choice">%1$s · %2$s</string>
+    <string name="settings_display_action_desktop">ASL-Desktop starten</string>
+    <string name="settings_display_action_linux">Linux-Desktop starten</string>
+    <string name="settings_display_placement">Wo starten</string>
+    <string name="settings_display_placement_external">Nur der angeschlossene Bildschirm</string>
+    <string name="settings_display_placement_all">Alle Bildschirme</string>
     <string name="settings_display_connection_no_linux">Kein Linux-Desktop installiert. Installieren Sie zuerst eine Linux-Umgebung mit einer Desktop-Sitzung.</string>
     <string name="settings_open_touchpad_automatically">Touchpad automatisch öffnen</string>
     <string name="settings_keyboard_on_app_display">Tastatur auf App-Bildschirm anzeigen</string>

@@ -808,7 +808,12 @@
     <string name="settings_display_role_none">Sem alteração</string>
     <string name="settings_display_role_desktop">Área de trabalho</string>
     <string name="settings_display_role_linux">Área de trabalho Linux</string>
-    <string name="settings_display_connection_extended">Uma área de trabalho Linux nas duas telas</string>
+    <string name="settings_display_connection_choice">%1$s · %2$s</string>
+    <string name="settings_display_action_desktop">Iniciar a área de trabalho ASL</string>
+    <string name="settings_display_action_linux">Iniciar uma área de trabalho Linux</string>
+    <string name="settings_display_placement">Onde iniciar</string>
+    <string name="settings_display_placement_external">Somente a tela conectada</string>
+    <string name="settings_display_placement_all">Todas as telas</string>
     <string name="settings_display_connection_no_linux">Nenhuma área de trabalho Linux instalada. Instale primeiro um ambiente Linux com uma sessão de área de trabalho.</string>
     <string name="settings_open_touchpad_automatically">Abrir touchpad automaticamente</string>
     <string name="settings_keyboard_on_app_display">Mostrar teclado na tela do app</string>

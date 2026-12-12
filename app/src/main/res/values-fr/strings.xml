@@ -808,7 +808,12 @@
     <string name="settings_display_role_none">Inchangé</string>
     <string name="settings_display_role_desktop">Bureau</string>
     <string name="settings_display_role_linux">Bureau Linux</string>
-    <string name="settings_display_connection_extended">Un bureau Linux sur les deux écrans</string>
+    <string name="settings_display_connection_choice">%1$s · %2$s</string>
+    <string name="settings_display_action_desktop">Démarrer le bureau ASL</string>
+    <string name="settings_display_action_linux">Démarrer un bureau Linux</string>
+    <string name="settings_display_placement">Où démarrer</string>
+    <string name="settings_display_placement_external">Écran connecté uniquement</string>
+    <string name="settings_display_placement_all">Tous les écrans</string>
     <string name="settings_display_connection_no_linux">Aucun bureau Linux n’est installé. Installez d’abord un environnement Linux avec une session de bureau.</string>
     <string name="settings_open_touchpad_automatically">Ouvrir automatiquement le pavé tactile</string>
     <string name="settings_keyboard_on_app_display">Afficher le clavier sur l\'écran de l\'app</string>

@@ -18,6 +18,14 @@
     <string name="settings_add_phone_desktop_shortcut">Добавить рабочий стол на главный экран</string>
     <string name="settings_add_phone_desktop_tile">Добавить рабочий стол в быстрые настройки</string>
     <string name="phone_desktop_shortcut_unsupported">Приложение главного экрана не может добавлять ярлыки. Нажмите и удерживайте значок ASL, чтобы найти «Рабочий стол».</string>
+    <string name="settings_add_linux_desktop_shortcut">Добавить рабочий стол Linux на главный экран</string>
+    <string name="linux_desktop_shortcut_long_label">Открыть %1$s</string>
+    <string name="linux_desktop_opening">Открытие %1$s…</string>
+    <string name="linux_desktop_failed">Не удалось открыть рабочий стол Linux: %1$s</string>
+    <string name="linux_desktop_shortcut_unsupported">Приложение главного экрана не может добавлять ярлыки.</string>
+    <string name="settings_linux_storage">Память телефона в Linux</string>
+    <string name="settings_linux_storage_allowed">Разрешено: новые сеансы Linux видят её в /sdcard</string>
+    <string name="settings_linux_storage_denied">Не разрешено: нажмите, чтобы разрешить доступ ко всем файлам</string>
     <string name="phone_desktop_tile_added">Рабочий стол ASL добавлен в быстрые настройки</string>
     <string name="phone_desktop_tile_already_added">Рабочий стол ASL уже есть в быстрых настройках</string>
     <string name="phone_desktop_tile_unsupported">Быстрые настройки не приняли плитку. Измените быстрые настройки, чтобы добавить «Рабочий стол ASL».</string>

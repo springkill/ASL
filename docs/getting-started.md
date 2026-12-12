@@ -448,17 +448,19 @@ Each display can run its own Desktop. Select another display and start there
 without closing an existing workspace.
 
 **Settings > Session > Connecting a display** (**Do nothing** by default) chooses
-what starts as a wired, wireless or simulated secondary display connects: Desktop
-or a full-screen Linux desktop on the new display, and optionally Desktop or the
-Linux desktop on the phone's own screen. Choosing a Linux role asks which
-installed Linux desktop session to open; Wayland sessions are listed first and
-preselected. **One Linux desktop across both displays** opens a single desktop
-over both screens; the pointer moves between them. Both follow
+what starts as a wired, wireless or simulated secondary display connects: **Start
+ASL Desktop** or **Start a Linux desktop**, on the **Connected display only** or on
+**All displays**, which adds the phone's own screen. Choosing a Linux desktop asks
+which installed Linux desktop session to open; Wayland sessions are listed first and
+preselected. A Linux desktop on all displays is a single desktop over both
+screens; the pointer moves between them. Both follow
 **Settings > Display input > Display arrangement**. A Plasma Wayland session shows
 one of its monitors on each screen, with the new display as the primary one; it
 adds or removes a monitor as a display connects or disconnects while it runs, and
-moves its monitors when you save another arrangement. An X11 session extends one
-screen over both. A Wayland session must be installed with a current ShrootKit; run
+moves its monitors when you save another arrangement. Unplugging the last
+external display that shows a Wayland desktop moves it to the phone's own screen,
+as a computer's desktop returns to its own screen; connecting the display again
+applies the setting once more. An X11 session extends one screen over both. A Wayland session must be installed with a current ShrootKit; run
 **Continue setup** for older environments. It needs MagicDesk to be running, so open
 it once after each reboot, and it waits for the phone to be unlocked. Displays that
 were already connected, a Desktop or Linux desktop you closed, and virtual displays
@@ -473,6 +475,10 @@ Some launchers ask for their own shortcut permission first; on ColorOS, allow
 **Create desktop shortcuts** for MagicDesk when prompted. The
 **MagicDesk Desktop** tile and icon start Desktop on the phone. To return, tap
 the tile again or **Return to Android** at the bottom of Control Center.
+**Add a Linux desktop to the home screen** asks which installed Linux desktop
+session to add; its icon opens that desktop full-screen on the screen that shows
+the home screen, or shows it there if it is already running. It needs neither
+Desktop nor the privileged service.
 Applications keep running in Android, and their windows come back the next time
 the phone Desktop starts. **Close desktop** in the Start power menu still returns
 to the Control Panel. If the privileged service is not ready within 10 seconds,

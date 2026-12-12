@@ -26,23 +26,47 @@ record DisplayConnectionLayout(Role external, Role builtIn, String linuxEntry) {
         LINUX
     }
 
+    /** Where a connection starts its role. */
+    enum Placement {
+        /** Only the display the user connected. */
+        EXTERNAL,
+        /** The connected display and the built-in display. */
+        ALL
+    }
+
     static final DisplayConnectionLayout OFF = new DisplayConnectionLayout(Role.NONE, Role.NONE, "");
 
     private static final String EXTERNAL = "external";
     private static final String BUILT_IN = "builtIn";
     private static final String LINUX_ENTRY = "linuxEntry";
 
+    /** The actions Settings offers, {@link Role#NONE} first: a connection starts one role. */
+    static final List<Role> ACTIONS = List.of(Role.NONE, Role.DESKTOP, Role.LINUX);
+
     /**
-     * The role pairs Settings offers, {@link #OFF} first. The external display always takes a
-     * role: the layout answers a connection.
+     * Settings' choice: {@code action} on the connected display, and on the built-in display
+     * too for {@link Placement#ALL}. {@link Role#NONE} is {@link #OFF}.
      */
-    static final List<DisplayConnectionLayout> CHOICES = List.of(OFF,
-            new DisplayConnectionLayout(Role.DESKTOP, Role.NONE, ""),
-            new DisplayConnectionLayout(Role.DESKTOP, Role.DESKTOP, ""),
-            new DisplayConnectionLayout(Role.LINUX, Role.NONE, ""),
-            new DisplayConnectionLayout(Role.LINUX, Role.DESKTOP, ""),
-            new DisplayConnectionLayout(Role.DESKTOP, Role.LINUX, ""),
-            new DisplayConnectionLayout(Role.LINUX, Role.LINUX, ""));
+    static DisplayConnectionLayout of(final Role action, final Placement placement, final String linuxEntry) {
+        if (action == null || placement == null) throw new IllegalArgumentException("action and placement are required");
+        if (action == Role.NONE) return new DisplayConnectionLayout(Role.NONE, Role.NONE, linuxEntry);
+        return new DisplayConnectionLayout(action, placement == Placement.ALL ? action : Role.NONE, linuxEntry);
+    }
+
+    /** The action Settings shows; a layout that leaves the connected display unchanged has none. */
+    Role action() {
+        return external;
+    }
+
+    /** Where Settings shows the action starting. */
+    Placement placement() {
+        return builtIn == Role.NONE ? Placement.EXTERNAL : Placement.ALL;
+    }
+
+    /** Whether Settings' action and placement describe this layout completely. */
+    boolean isChoice() {
+        return builtIn == Role.NONE || builtIn == external;
+    }
 
     /** One display and the role it takes, in start order. */
     record Step(int displayId, Role role) { }
@@ -67,16 +91,6 @@ record DisplayConnectionLayout(Role external, Role builtIn, String linuxEntry) {
      */
     boolean spansLinux() {
         return external == Role.LINUX && builtIn == Role.LINUX;
-    }
-
-    /** Whether both displays take the same roles, whichever Linux entry each names. */
-    boolean sameRoles(final DisplayConnectionLayout other) {
-        return other != null && external == other.external && builtIn == other.builtIn;
-    }
-
-    /** The roles of {@code choice} with this layout's Linux entry, kept for a later Linux choice. */
-    DisplayConnectionLayout withRolesOf(final DisplayConnectionLayout choice) {
-        return new DisplayConnectionLayout(choice.external, choice.builtIn, linuxEntry);
     }
 
     DisplayConnectionLayout withLinuxEntry(final String entry) {

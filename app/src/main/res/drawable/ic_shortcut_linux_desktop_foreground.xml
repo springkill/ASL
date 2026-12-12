@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A monitor showing a shell prompt, inside the 66dp adaptive-icon safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#F8FAFC"
+        android:pathData="M33,32H75C77.76,32 80,34.24 80,37V65C80,67.76 77.76,70 75,70H33C30.24,70 28,67.76 28,65V37C28,34.24 30.24,32 33,32Z" />
+    <path
+        android:fillColor="#0B1220"
+        android:pathData="M34,36H74C75.1,36 76,36.9 76,38V64C76,65.1 75.1,66 74,66H34C32.9,66 32,65.1 32,64V38C32,36.9 32.9,36 34,36Z" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M39,44L47,51L39,58"
+        android:strokeColor="#A3E635"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="3.5" />
+    <path
+        android:fillColor="#22D3EE"
+        android:pathData="M51,56H65C65.83,56 66.5,56.67 66.5,57.5C66.5,58.33 65.83,59 65,59H51C50.17,59 49.5,58.33 49.5,57.5C49.5,56.67 50.17,56 51,56Z" />
+    <path
+        android:fillColor="#CBD5E1"
+        android:pathData="M48,70H60L62,76H46Z" />
+    <path
+        android:fillColor="#E2E8F0"
+        android:pathData="M42,76H66C67.1,76 68,76.9 68,78C68,79.1 67.1,80 66,80H42C40.9,80 40,79.1 40,78C40,76.9 40.9,76 42,76Z" />
+</vector>

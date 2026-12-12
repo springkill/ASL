@@ -217,24 +217,80 @@ public final class SettingsActivity extends Activity
     @Override
     public void chooseDisplayConnection() {
         final DisplayConnectionLayout current = MagicDeskSettings.load().displayConnection;
-        final List<DisplayConnectionLayout> choices = DisplayConnectionLayout.CHOICES;
-        final String[] labels = new String[choices.size()];
+        final List<DisplayConnectionLayout.Role> actions = DisplayConnectionLayout.ACTIONS;
+        final String[] labels = new String[actions.size()];
         int checked = 0;
         for (int i = 0; i < labels.length; i++) {
-            labels[i] = SettingsView.displayConnectionLabel(this, choices.get(i));
-            if (choices.get(i).sameRoles(current)) checked = i;
+            labels[i] = SettingsView.displayActionLabel(this, actions.get(i));
+            if (actions.get(i) == current.action()) checked = i;
         }
         UiDialogs.builder(this).setTitle(R.string.settings_display_connection)
                 .setSingleChoiceItems(labels, checked, (dialog, which) -> {
                     dialog.dismiss();
-                    final DisplayConnectionLayout selected = current.withRolesOf(choices.get(which));
+                    final DisplayConnectionLayout.Role action = actions.get(which);
+                    if (action == DisplayConnectionLayout.Role.NONE) {
+                        saveSetting(MagicDeskSettings.setDisplayConnection(DisplayConnectionLayout.of(action,
+                                DisplayConnectionLayout.Placement.EXTERNAL, current.linuxEntry())));
+                    } else {
+                        chooseDisplayPlacement(current, action);
+                    }
+                }).setNegativeButton(android.R.string.cancel, null).show();
+    }
+
+    private void chooseDisplayPlacement(final DisplayConnectionLayout current,
+            final DisplayConnectionLayout.Role action) {
+        final DisplayConnectionLayout.Placement[] placements = DisplayConnectionLayout.Placement.values();
+        final String[] labels = new String[placements.length];
+        int checked = 0;
+        for (int i = 0; i < labels.length; i++) {
+            labels[i] = SettingsView.displayPlacementLabel(this, placements[i]);
+            if (current.active() && placements[i] == current.placement()) checked = i;
+        }
+        UiDialogs.builder(this).setTitle(R.string.settings_display_placement)
+                .setSingleChoiceItems(labels, checked, (dialog, which) -> {
+                    dialog.dismiss();
+                    final DisplayConnectionLayout selected = DisplayConnectionLayout.of(action, placements[which],
+                            current.linuxEntry());
                     if (selected.usesLinux()) chooseLinuxDesktop(selected);
                     else saveSetting(MagicDeskSettings.setDisplayConnection(selected));
                 }).setNegativeButton(android.R.string.cancel, null).show();
     }
 
-    /** The guest catalog blocks until it is inspected; read it off the UI thread. */
+    @Override
+    public void addLinuxDesktopShortcut() {
+        loadLinuxDesktops((desktops, error) -> showLinuxDesktopChoice(desktops, error, "",
+                entry -> {
+                    // The launcher shows its own confirmation; it reports nothing back to MagicDesk.
+                    if (!LinuxDesktopEntryActivity.requestPinnedShortcut(this, entry.desktopFilePath,
+                            entry.shortcut.name)) {
+                        Toast.makeText(this, R.string.linux_desktop_shortcut_unsupported, Toast.LENGTH_LONG).show();
+                    }
+                }));
+    }
+
+    @Override
+    public void chooseLinuxStorageAccess() {
+        // Android's own page grants or revokes the access; returning renders its state.
+        try {
+            startActivity(new android.content.Intent(
+                    android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                    android.net.Uri.fromParts("package", getPackageName(), null)));
+        } catch (android.content.ActivityNotFoundException unavailable) {
+            startActivity(new android.content.Intent(
+                    android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+        }
+    }
+
+    /** The connection's Linux desktop completes {@code layout}. */
     private void chooseLinuxDesktop(final DisplayConnectionLayout layout) {
+        loadLinuxDesktops((desktops, error) -> showLinuxDesktopChoice(desktops, error, layout.linuxEntry(),
+                entry -> saveSetting(MagicDeskSettings.setDisplayConnection(
+                        layout.withLinuxEntry(entry.desktopFilePath)))));
+    }
+
+    /** The guest catalog blocks until it is inspected; read it off the UI thread. */
+    private void loadLinuxDesktops(
+            final java.util.function.BiConsumer<List<DesktopApplicationRepository.Entry>, String> loaded) {
         new Thread(() -> {
             List<DesktopApplicationRepository.Entry> found;
             String failure = null;
@@ -247,13 +303,13 @@ public final class SettingsActivity extends Activity
             final List<DesktopApplicationRepository.Entry> desktops = found;
             final String error = failure;
             runOnUiThread(() -> {
-                if (!isFinishing() && !isDestroyed()) showLinuxDesktopChoice(layout, desktops, error);
+                if (!isFinishing() && !isDestroyed()) loaded.accept(desktops, error);
             });
         }, "MagicDeskLinuxDesktops").start();
     }
 
-    private void showLinuxDesktopChoice(final DisplayConnectionLayout layout,
-            final List<DesktopApplicationRepository.Entry> found, final String error) {
+    private void showLinuxDesktopChoice(final List<DesktopApplicationRepository.Entry> found, final String error,
+            final String selected, final java.util.function.Consumer<DesktopApplicationRepository.Entry> chosen) {
         final List<DesktopApplicationRepository.Entry> desktops = LinuxDesktopDisplayLaunch.forLayout(
                 found, entry -> entry.shortcut.graphics.protocol());
         if (desktops.isEmpty()) {
@@ -270,13 +326,12 @@ public final class SettingsActivity extends Activity
             // Guest names usually carry their environment already.
             labels[i] = entry.environmentName.isEmpty() || entry.shortcut.name.contains(environment)
                     ? entry.shortcut.name : entry.shortcut.name + environment;
-            if (entry.desktopFilePath.equals(layout.linuxEntry())) checked = i;
+            if (entry.desktopFilePath.equals(selected)) checked = i;
         }
         UiDialogs.builder(this).setTitle(R.string.settings_display_role_linux)
                 .setSingleChoiceItems(labels, checked, (dialog, which) -> {
                     dialog.dismiss();
-                    saveSetting(MagicDeskSettings.setDisplayConnection(
-                            layout.withLinuxEntry(desktops.get(which).desktopFilePath)));
+                    chosen.accept(desktops.get(which));
                 }).setNegativeButton(android.R.string.cancel, null).show();
     }
 

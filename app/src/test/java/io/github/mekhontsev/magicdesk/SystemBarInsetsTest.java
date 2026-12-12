@@ -131,7 +131,8 @@ public final class SystemBarInsetsTest {
                 """ + "static " + RuntimeSourceFixture.nestedClass("HostedViewerActivity", "HostedViewerActivity")
                         + "static " + RuntimeSourceFixture.nestedClass("CaptionInsetsHandoff", "CaptionInsetsHandoff") + """
                 static class Viewer extends HostedViewerActivity {
-                    boolean desktop=true; int detached; public boolean wholeDesktopViewer(){return desktop;}
+                    boolean desktop=true, follows; int detached; public boolean wholeDesktopViewer(){return desktop;}
+                    protected boolean followsToDefaultDisplay(int removed) { return follows; }
                     public void detachHostedWindow() { detached++; finishing=true; }
                 }
                 static class SystemBarInsets {
@@ -206,6 +207,14 @@ public final class SystemBarInsetsTest {
                     check(external.detached==1, "an evacuated whole desktop stayed on the phone");
                     removal.onDisplayRemoved(2);
                     check(external.detached==1, "a removal detached twice");
+                    Viewer lone=new Viewer(); lone.follows=true; lone.display.id=4; lone.onCreate(null);
+                    lone.manager.remove(4); lone.display.id=0; lone.onConfigurationChanged(new Configuration());
+                    lone.manager.listener.onDisplayRemoved(4);
+                    check(lone.detached==0, "a desktop shown nowhere else did not return to the built-in display");
+                    lone.manager.listener.onDisplayRemoved(4);
+                    lone.manager.listener.onDisplayRemoved(0);
+                    check(lone.detached==0, "a desktop that returned to the built-in display detached later");
+                    lone.onDestroy();
                     check(external.w.attributes.softInputMode==0x10, "a touch-only viewer hid the IME on focus");
                     PhysicalKeyboardSoftInput.keyboard=true;
                     external.input.listener.onInputDeviceAdded(7);

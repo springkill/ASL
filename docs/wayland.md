@@ -531,9 +531,11 @@ shows on; `WaylandExtendedDesktop` adapts it to Android:
   whole-desktop `WaylandActivity` with its own Surface, density, input and
   lifetime. Toplevels tied to an output are never presented beside a viewer.
 - A disconnected display removes its output; the compositor moves that
-  output's windows to the others. The last output stays and shows wherever the
-  desktop opens next. Reconnecting the display extends the running session
-  again through the connection layout.
+  output's windows to the others. The last output stays: its viewer follows
+  Android's move of the removed display's tasks onto the built-in display, and
+  the output shows there. Reconnecting the display applies the connection
+  layout to the running session again: all displays extend it, the connected
+  display alone moves it back there.
 - Positions follow the Android display arrangement with each output as large
   as its toplevel, as `ExtendedDisplayLayout` places them, so displays that
   touch keep touching. They are announced again when a toplevel resizes, a
@@ -544,9 +546,10 @@ shows on; `WaylandExtendedDesktop` adapts it to Android:
   request (version 2). `LinuxDisplayScales` keeps it (50% to 400%) for every
   later whole Linux desktop shown on that display, keyed by the product identity
   in the display's EDID, which public APIs expose without the privileged
-  service; a display without one keeps it until the app process ends. Displays
-  without a chosen scale use the viewer's automatic scale and the session's
-  scale setting. The host applies
+  service; a display without one keeps it until the app process ends. Without a
+  chosen scale, the built-in display defaults to 200%, an external display to
+  175% at 4K and 125% at 1440p; smaller and unidentified displays use the
+  viewer's automatic scale and the session's scale setting. The host applies
   a scale as the output toplevel's preferred scale and size, so the positions
   follow.
 

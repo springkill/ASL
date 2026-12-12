@@ -123,7 +123,7 @@ final class WaylandSessions {
         private final Map<Integer, Long> hosts = new LinkedHashMap<>();
         private final HostedWindowOwners windowControlOwners = new HostedWindowOwners();
         private volatile WaylandSession renderer;
-        private volatile String state = "STARTING", error = "";
+        private volatile String state = "STARTING", error = "", startupFailure = "";
         private IBinder serverIdentity;
         private boolean registered;
         private final Runnable timeout = () -> fail(new IOException("Wayland server startup deadline expired"));
@@ -294,6 +294,8 @@ final class WaylandSessions {
         }
         String state() { return state; }
         String error() { return error; }
+        /** Why the session's own program failed; empty while it runs or after it succeeded. */
+        String startupFailure() { return startupFailure; }
         boolean stopped() { return state.equals("CLOSED") || state.equals("FAILED"); }
         @Override public boolean ready() { return state.equals("READY") && renderer != null && !renderer.isClosed(); }
         GraphicalConnection connect(int uid, ExecutorSocketEndpoint.Factory factory, Runnable ended) throws IOException {
@@ -477,9 +479,11 @@ final class WaylandSessions {
             MAIN.post(() -> {
                 if (stopped()) return;
                 if (startup) applicationLifetime.completeLaunch();
-                if (failure != null || code != 0) presentationFailed(failure != null ? failure
-                        : new IOException("Wayland command exited (" + code + "): " + output));
-                else changed();
+                if (failure != null || code != 0) {
+                    var error = failure != null ? failure : new IOException("Wayland command exited (" + code + "): " + output);
+                    if (startup) startupFailure = ShellAccess.usefulMessage(error);
+                    presentationFailed(error);
+                } else changed();
             });
         }
 

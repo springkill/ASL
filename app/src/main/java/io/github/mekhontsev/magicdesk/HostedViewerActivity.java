@@ -15,9 +15,11 @@ import android.view.WindowInsetsController;
 /**
  * System bars belong to the Android window, not its current X11 or Wayland client.
  *
- * <p>A whole-desktop viewer also ends with its output. Android moves the tasks of a removed
- * display onto the default display, where a full-screen Linux desktop would cover the phone or
- * its Desktop. The viewer detaches instead; the session keeps running and can be reopened.
+ * <p>Android moves the tasks of a removed display onto the default display. A whole-desktop
+ * viewer whose desktop still shows on another display ends with its output instead: it detaches,
+ * and the session keeps running there. A desktop that shows nowhere else follows its viewer to
+ * the default display, as a computer's desktop returns to its own screen when a monitor is
+ * unplugged, if its viewer {@linkplain #followsToDefaultDisplay follows}.
  */
 abstract class HostedViewerActivity extends Activity {
     private boolean clientFullscreen, hidden, imeVisible, edgeToEdge;
@@ -33,7 +35,9 @@ abstract class HostedViewerActivity extends Activity {
         @Override public void onDisplayRemoved(int displayId) {
             if (displayId != output || displayId == Display.DEFAULT_DISPLAY) return;
             output = Display.INVALID_DISPLAY;
-            if (wholeDesktopViewer() && !isFinishing() && !isDestroyed()) detachHostedWindow();
+            if (!wholeDesktopViewer() || isFinishing() || isDestroyed()) return;
+            if (followsToDefaultDisplay(displayId)) trackOutput();
+            else detachHostedWindow();
         }
     };
 
@@ -48,6 +52,12 @@ abstract class HostedViewerActivity extends Activity {
 
     /** The display that shows this viewer changed its mode or state. */
     protected void outputChanged() { }
+
+    /**
+     * Whether this whole-desktop viewer stays open when {@code removedDisplay}, its display, is
+     * removed, and moves with its task to the default display.
+     */
+    protected boolean followsToDefaultDisplay(int removedDisplay) { return false; }
 
     /** Ends this viewer without closing its client or session. */
     public abstract void detachHostedWindow();

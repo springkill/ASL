@@ -792,7 +792,12 @@
     <string name="settings_display_role_none">変更しない</string>
     <string name="settings_display_role_desktop">デスクトップ</string>
     <string name="settings_display_role_linux">Linux デスクトップ</string>
-    <string name="settings_display_connection_extended">両方の画面にまたがる Linux デスクトップ</string>
+    <string name="settings_display_connection_choice">%1$s · %2$s</string>
+    <string name="settings_display_action_desktop">ASL デスクトップを起動</string>
+    <string name="settings_display_action_linux">Linux デスクトップを起動</string>
+    <string name="settings_display_placement">起動する場所</string>
+    <string name="settings_display_placement_external">接続したディスプレイのみ</string>
+    <string name="settings_display_placement_all">すべてのディスプレイ</string>
     <string name="settings_display_connection_no_linux">Linux デスクトップがインストールされていません。先にデスクトップセッションを含む Linux 環境をインストールしてください。</string>
     <string name="settings_open_touchpad_automatically">タッチパッドを自動的に開く</string>
     <string name="settings_keyboard_on_app_display">アプリの画面にキーボードを表示</string>

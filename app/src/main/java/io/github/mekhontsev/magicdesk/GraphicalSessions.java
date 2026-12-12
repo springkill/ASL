@@ -27,6 +27,11 @@ final class GraphicalSessions {
         default Map<String, Object> windowDetails(long window) { return Map.of(); }
         String state();
         String error();
+        /**
+         * Why the program the session was started for failed, while the session itself remains;
+         * empty while it runs or after it succeeded. A launch still waiting for its window ends.
+         */
+        default String startupFailure() { return ""; }
         boolean ready();
         boolean stopped();
         boolean canExecute();
@@ -252,6 +257,7 @@ final class GraphicalSessions {
         public Identity identity() { return new Identity(session.execution.commands.backend, session.execution.commands.uid, session.execution.serverUid); }
         public String state() { return session.state(); }
         public String error() { return session.error(); }
+        public String startupFailure() { return session.startupFailure(); }
         public boolean ready() { return session.ready(); }
         public boolean stopped() { return session.stopped(); }
         public boolean canExecute() { return session.execution.canExecuteHostCommand(); }
