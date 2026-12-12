@@ -157,15 +157,12 @@ final class WaylandExtendedDesktop implements WaylandSessions.Listener, DisplayM
         }
         mContext = context.getApplicationContext();
         mEntryPath = entryPath;
+        watchDisplays();
         observePlacement();
         if (!mOutputs.extend(displays, ExtendedDisplayLayout.MONITOR_LIMIT)) {
             Log.w(TAG, "the desktop already has " + ExtendedDisplayLayout.MONITOR_LIMIT + " outputs");
         }
         claimDisplays();
-        if (!mWatchingDisplays) {
-            mWatchingDisplays = true;
-            mContext.getSystemService(DisplayManager.class).registerDisplayListener(this, MAIN);
-        }
         mPending = complete;
         // EVENT_WAIT: window changes map and show each output; expiry reports the outputs that
         // did not open and leaves the shown ones in place.
@@ -183,6 +180,7 @@ final class WaylandExtendedDesktop implements WaylandSessions.Listener, DisplayM
     /** Main thread. Announces the current outputs; the session calls this before its command starts. */
     void publish() {
         if (mClosed) return;
+        watchDisplays();
         final List<WaylandSession.DesktopOutput> outputs = mOutputs.layout(mSession.windows(), mArranged);
         mPublished = outputs;
         mSession.desktopOutputs(outputs);
@@ -250,18 +248,40 @@ final class WaylandExtendedDesktop implements WaylandSessions.Listener, DisplayM
         if (mClosed) return;
         mClosed = true;
         mSession.unlisten(this);
-        if (mWatchingDisplays && mContext != null) {
-            mContext.getSystemService(DisplayManager.class).unregisterDisplayListener(this);
-        }
+        if (mWatchingDisplays) displays().unregisterDisplayListener(this);
         mWatchingDisplays = false;
         finish(new IllegalStateException("the Linux desktop session ended"));
         TaskCommandQueue.execute(() -> ExtendedDisplayDefaults.dropShared(this));
     }
 
-    /** An output shows on the display where a viewer of its toplevel is. */
+    /**
+     * Main thread. A placed output may outlive its display, whichever display it shows on and
+     * whether or not the desktop was ever extended, so the desktop follows displays from its
+     * first announcement until it closes.
+     */
+    private void watchDisplays() {
+        if (mWatchingDisplays) return;
+        mWatchingDisplays = true;
+        displays().registerDisplayListener(this, MAIN);
+    }
+
+    private static DisplayManager displays() {
+        return MagicDeskApplication.applicationContext().getSystemService(DisplayManager.class);
+    }
+
+    /**
+     * An output shows on the display where a viewer of its toplevel is. A display that is gone
+     * places nothing, even before its removal is reported or while its viewer is still closing,
+     * and an output still placed there loses it.
+     */
     private void observePlacement() {
+        final DisplayManager displays = displays();
+        for (final int displayId : mOutputs.displays()) {
+            if (displays.getDisplay(displayId) == null) mOutputs.remove(displayId);
+        }
         final List<WaylandSession.Window> catalog = mSession.windows();
         for (final HostedWindowPresentation.Observation observation : mSession.presentation.observations()) {
+            if (displays.getDisplay(observation.displayId()) == null) continue;
             mOutputs.observe(catalog, observation.windowId(), observation.displayId());
         }
     }
