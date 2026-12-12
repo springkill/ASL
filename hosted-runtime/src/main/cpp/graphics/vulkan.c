@@ -129,6 +129,7 @@ bool mdg_vk_create(MdgDevice *device) {
 #define SURFACE(name) gpu->name = (PFN_vk##name)get(gpu->instance, "vk" #name); if (!gpu->name) goto fail
     SURFACE(CreateAndroidSurfaceKHR); SURFACE(DestroySurfaceKHR); SURFACE(GetPhysicalDeviceSurfaceSupportKHR);
     SURFACE(GetPhysicalDeviceSurfaceCapabilitiesKHR); SURFACE(GetPhysicalDeviceSurfaceFormatsKHR);
+    SURFACE(GetPhysicalDeviceSurfacePresentModesKHR);
 #undef SURFACE
 #define INSTANCE(name) PFN_vk##name name = (PFN_vk##name)get(gpu->instance, "vk" #name); if (!name) goto fail
     INSTANCE(EnumeratePhysicalDevices); INSTANCE(EnumerateDeviceExtensionProperties);

@@ -11,6 +11,31 @@ static PFN_vkGetPhysicalDeviceSurfaceFormatsKHR real_formats;
 static PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR real_caps;
 static PFN_vkGetSwapchainImagesKHR real_images;
 static uint32_t image_count;
+static PFN_vkGetPhysicalDeviceSurfacePresentModesKHR real_modes;
+static PFN_vkCreateSwapchainKHR real_create;
+static bool offered_mailbox, fifo_only;
+static VkPresentModeKHR created_mode = VK_PRESENT_MODE_MAX_ENUM_KHR;
+
+/* Report what the surface offers, or only FIFO, the one mode every surface supports. */
+static VKAPI_ATTR VkResult VKAPI_CALL offered_modes(VkPhysicalDevice gpu, VkSurfaceKHR surface,
+        uint32_t *count, VkPresentModeKHR *modes) {
+    if (fifo_only) {
+        if (modes && !*count) return VK_INCOMPLETE;
+        if (modes) modes[0] = VK_PRESENT_MODE_FIFO_KHR;
+        *count = 1;
+        return VK_SUCCESS;
+    }
+    VkResult status = real_modes(gpu, surface, count, modes);
+    for (uint32_t i = 0; modes && !status && i < *count; ++i)
+        offered_mailbox |= modes[i] == VK_PRESENT_MODE_MAILBOX_KHR;
+    return status;
+}
+
+static VKAPI_ATTR VkResult VKAPI_CALL record_swapchain(VkDevice device, const VkSwapchainCreateInfoKHR *info,
+        const VkAllocationCallbacks *allocator, VkSwapchainKHR *swapchain) {
+    created_mode = info->presentMode;
+    return real_create(device, info, allocator, swapchain);
+}
 
 /* Keep the real formats and GPU handles, but put the usable formats after a long prefix. */
 static VKAPI_ATTR VkResult VKAPI_CALL wide_formats(VkPhysicalDevice gpu, VkSurfaceKHR surface,
@@ -53,6 +78,7 @@ int32_t __wrap_ANativeWindow_setBuffersGeometry(ANativeWindow *window, int32_t w
 int main(int argc, char **argv) {
     bool software = argc == 2 && !strcmp(argv[1], "--software");
     bool wide = argc == 2 && !strcmp(argv[1], "--wide");
+    fifo_only = argc == 2 && !strcmp(argv[1], "--fifo");
     AImageReader *reader;
     assert(AImageReader_newWithUsage(32, 32, AIMAGE_FORMAT_RGBA_8888,
         AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN, 2, &reader) == AMEDIA_OK);
@@ -61,6 +87,13 @@ int main(int argc, char **argv) {
     MdgDevice *device = mdg_device_create(software);
     MdgSurface *surface = mdg_surface_create(device, window);
     assert(surface);
+    Gpu *gpu = device->gpu;
+    if (gpu) {
+        real_modes = gpu->GetPhysicalDeviceSurfacePresentModesKHR;
+        real_create = gpu->CreateSwapchainKHR;
+        gpu->GetPhysicalDeviceSurfacePresentModesKHR = offered_modes;
+        gpu->CreateSwapchainKHR = record_swapchain;
+    }
     int result = 0;
     for (unsigned i = 0; i < 6; ++i) {
         unsigned edge = i < 4 ? 32 : 24;
@@ -71,6 +104,12 @@ int main(int argc, char **argv) {
             break;
         }
         if (wide && i >= 4) assert(target->gpu && ((Image *)target->gpu)->swapchain && image_count);
+        if (target->gpu && ((Image *)target->gpu)->swapchain)
+            assert(created_mode == (offered_mailbox ? VK_PRESENT_MODE_MAILBOX_KHR : VK_PRESENT_MODE_FIFO_KHR));
+        else if (fifo_only && i == 0) {
+            result = 77; /* No native WSI control on this device. */
+            break;
+        }
         unsigned red = i % 2;
         MdgPass *pass = mdg_pass_begin(device, target, (float[]){red, 0, 1 - red, 1}, false);
         assert(pass && mdg_pass_submit_when_ready(pass) && mdg_surface_present(surface));
@@ -89,7 +128,6 @@ int main(int argc, char **argv) {
         AImage_delete(image);
         assert(software ? configurations == 1u + (i >= 4) : configurations <= 1u + (i >= 4));
         if (wide && i == 3) {
-            Gpu *gpu = device->gpu;
             real_formats = gpu->GetPhysicalDeviceSurfaceFormatsKHR;
             real_caps = gpu->GetPhysicalDeviceSurfaceCapabilitiesKHR;
             real_images = gpu->GetSwapchainImagesKHR;
@@ -99,6 +137,8 @@ int main(int argc, char **argv) {
         }
     }
     if (wide && !result) printf("Resized WSI: %u real swapchain images with extended format list\n", image_count);
+    if (created_mode != VK_PRESENT_MODE_MAX_ENUM_KHR)
+        printf("Swapchain presents in %s mode\n", created_mode == VK_PRESENT_MODE_MAILBOX_KHR ? "mailbox" : "FIFO");
     printf("%s: %u buffer configurations for six frames and two requested sizes\n", mdg_device_name(device), configurations);
     mdg_surface_destroy(surface);
     mdg_device_destroy(device);

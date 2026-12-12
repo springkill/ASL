@@ -92,6 +92,22 @@ static bool supports_rgba_surface(Gpu *gpu, VkSurfaceKHR surface) {
     return supported;
 }
 
+/*
+ * A frame waits for its display's refresh. In FIFO mode Android queues every frame behind the
+ * ones it has not shown yet, so a producer faster than the display (one Wayland clock for host
+ * displays with different refresh rates) shows each frame several refreshes late. MAILBOX
+ * replaces a frame that Android has not latched yet, so the newest frame is the next one shown.
+ */
+static VkPresentModeKHR present_mode(Gpu *gpu, VkSurfaceKHR surface) {
+    VkPresentModeKHR modes[16];
+    uint32_t count = sizeof(modes) / sizeof(*modes);
+    VkResult result = gpu->GetPhysicalDeviceSurfacePresentModesKHR(gpu->physical, surface, &count, modes);
+    if (result != VK_SUCCESS && result != VK_INCOMPLETE) return VK_PRESENT_MODE_FIFO_KHR;
+    for (uint32_t i = 0; i < count; ++i)
+        if (modes[i] == VK_PRESENT_MODE_MAILBOX_KHR) return VK_PRESENT_MODE_MAILBOX_KHR;
+    return VK_PRESENT_MODE_FIFO_KHR;
+}
+
 static bool create_swapchain(MdgSurface *surface, unsigned width, unsigned height) {
     Gpu *gpu = surface->device->gpu;
     VkSurfaceCapabilitiesKHR capabilities;
@@ -115,7 +131,7 @@ static bool create_swapchain(MdgSurface *surface, unsigned width, unsigned heigh
         .imageColorSpace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR, .imageExtent = size, .imageArrayLayers = 1,
         .imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, .imageSharingMode = VK_SHARING_MODE_EXCLUSIVE,
         .preTransform = capabilities.currentTransform, .compositeAlpha = alpha,
-        .presentMode = VK_PRESENT_MODE_FIFO_KHR, .clipped = true};
+        .presentMode = present_mode(gpu, surface->surface), .clipped = true};
     VkResult result = gpu->CreateSwapchainKHR(gpu->device, &info, NULL, &surface->swapchain);
     if (result) return failed("create swapchain", result);
     count = 0;

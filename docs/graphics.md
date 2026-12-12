@@ -537,7 +537,11 @@ or a sealed RGBA memfd for software-only storage. One outstanding frame per
 output limits producer work. The wlroots buffer remains locked until the host
 finishes reading it. `HostedFramePresenter` owns the Android output worker,
 generation checks and imported-buffer cache. It draws the source into Android's
-swapchain; this is a GPU copy, not direct scanout or CPU readback. Android's WSI
+swapchain; this is a GPU copy, not direct scanout or CPU readback. The
+swapchain uses mailbox presentation where Android offers it: one Wayland clock
+serves displays with different refresh rates, and FIFO would queue each frame
+behind ones the display has not shown yet. A frame Android has not latched is
+replaced by the newer one; FIFO remains the fallback. Android's WSI
 acquire fence is waited on that worker; it is not exported as a cross-process
 semaphore. Session control and input remain independent of the output queue.
 
