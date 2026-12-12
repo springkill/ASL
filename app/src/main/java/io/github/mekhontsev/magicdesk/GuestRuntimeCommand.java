@@ -50,11 +50,12 @@ public final class GuestRuntimeCommand {
                   */*|.|..) [ -z "$md_selected" ] || md_cli "$md_action" "$md_store" "$@" ;;
                 esac
             """ + GuestLaunchSettings.arguments() + VenusEnvironment.arguments() + LinuxAudioEnvironment.shrootArguments()
-                + GamepadWire.shrootArguments() + TerminalFilesEnvironment.shrootArguments() + """
+                + GamepadWire.shrootArguments() + TerminalFilesEnvironment.shrootArguments()
+                + AndroidStorageEnvironment.shrootArguments() + """
                 md_bridged=yes; md_cli "$md_action" "$md_store" "$@" ;;
               --store)
             """ + VenusEnvironment.arguments() + LinuxAudioEnvironment.shrootArguments() + GamepadWire.shrootArguments()
-                + TerminalFilesEnvironment.shrootArguments() + """
+                + TerminalFilesEnvironment.shrootArguments() + AndroidStorageEnvironment.shrootArguments() + """
                 md_launch "$md_guest/libshroot_guest_run.so" "$@" ;;
               help|-h) set -- --help ;;
             esac

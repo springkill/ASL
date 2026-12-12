@@ -23,6 +23,9 @@
     <string name="linux_desktop_opening">Opening %1$s…</string>
     <string name="linux_desktop_failed">Could not open the Linux desktop: %1$s</string>
     <string name="linux_desktop_shortcut_unsupported">The home screen app cannot add shortcuts.</string>
+    <string name="settings_linux_storage">Phone storage in Linux</string>
+    <string name="settings_linux_storage_allowed">Allowed: new Linux sessions see it at /sdcard</string>
+    <string name="settings_linux_storage_denied">Not allowed: tap to allow all files access</string>
     <string name="phone_desktop_tile_added">ASL Desktop was added to Quick Settings</string>
     <string name="phone_desktop_tile_already_added">ASL Desktop is already in Quick Settings</string>
     <string name="phone_desktop_tile_unsupported">Quick Settings did not accept the tile. Edit Quick Settings to add ASL Desktop.</string>

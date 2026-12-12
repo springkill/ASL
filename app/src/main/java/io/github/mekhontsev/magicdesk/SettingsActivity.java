@@ -268,6 +268,19 @@ public final class SettingsActivity extends Activity
                 }));
     }
 
+    @Override
+    public void chooseLinuxStorageAccess() {
+        // Android's own page grants or revokes the access; returning renders its state.
+        try {
+            startActivity(new android.content.Intent(
+                    android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                    android.net.Uri.fromParts("package", getPackageName(), null)));
+        } catch (android.content.ActivityNotFoundException unavailable) {
+            startActivity(new android.content.Intent(
+                    android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+        }
+    }
+
     /** The connection's Linux desktop completes {@code layout}. */
     private void chooseLinuxDesktop(final DisplayConnectionLayout layout) {
         loadLinuxDesktops((desktops, error) -> showLinuxDesktopChoice(desktops, error, layout.linuxEntry(),

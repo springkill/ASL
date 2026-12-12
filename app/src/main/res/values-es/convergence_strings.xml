@@ -23,6 +23,9 @@
     <string name="linux_desktop_opening">Abriendo %1$s…</string>
     <string name="linux_desktop_failed">No se pudo abrir el escritorio Linux: %1$s</string>
     <string name="linux_desktop_shortcut_unsupported">La aplicación de pantalla de inicio no puede añadir accesos directos.</string>
+    <string name="settings_linux_storage">Almacenamiento del teléfono en Linux</string>
+    <string name="settings_linux_storage_allowed">Permitido: las nuevas sesiones de Linux lo ven en /sdcard</string>
+    <string name="settings_linux_storage_denied">No permitido: toca para permitir el acceso a todos los archivos</string>
     <string name="phone_desktop_tile_added">Se añadió Escritorio ASL a los ajustes rápidos</string>
     <string name="phone_desktop_tile_already_added">Escritorio ASL ya está en los ajustes rápidos</string>
     <string name="phone_desktop_tile_unsupported">Los ajustes rápidos no aceptaron el botón. Edita los ajustes rápidos para añadir Escritorio ASL.</string>

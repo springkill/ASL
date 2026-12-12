@@ -23,6 +23,9 @@
     <string name="linux_desktop_opening">%1$s wird geöffnet…</string>
     <string name="linux_desktop_failed">Linux-Desktop konnte nicht geöffnet werden: %1$s</string>
     <string name="linux_desktop_shortcut_unsupported">Die Startbildschirm-App kann keine Verknüpfungen hinzufügen.</string>
+    <string name="settings_linux_storage">Telefonspeicher in Linux</string>
+    <string name="settings_linux_storage_allowed">Erlaubt: Neue Linux-Sitzungen sehen ihn unter /sdcard</string>
+    <string name="settings_linux_storage_denied">Nicht erlaubt: Tippen, um Zugriff auf alle Dateien zu erlauben</string>
     <string name="phone_desktop_tile_added">ASL-Desktop wurde zu den Schnelleinstellungen hinzugefügt</string>
     <string name="phone_desktop_tile_already_added">ASL-Desktop ist bereits in den Schnelleinstellungen</string>
     <string name="phone_desktop_tile_unsupported">Die Schnelleinstellungen haben die Kachel nicht angenommen. Bearbeite die Schnelleinstellungen, um ASL-Desktop hinzuzufügen.</string>

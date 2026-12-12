@@ -23,6 +23,9 @@
     <string name="linux_desktop_opening">Abrindo %1$s…</string>
     <string name="linux_desktop_failed">Não foi possível abrir a área de trabalho Linux: %1$s</string>
     <string name="linux_desktop_shortcut_unsupported">O app da tela inicial não consegue adicionar atalhos.</string>
+    <string name="settings_linux_storage">Armazenamento do telefone no Linux</string>
+    <string name="settings_linux_storage_allowed">Permitido: novas sessões do Linux o veem em /sdcard</string>
+    <string name="settings_linux_storage_denied">Não permitido: toque para permitir o acesso a todos os arquivos</string>
     <string name="phone_desktop_tile_added">Área de trabalho ASL foi adicionada às configurações rápidas</string>
     <string name="phone_desktop_tile_already_added">Área de trabalho ASL já está nas configurações rápidas</string>
     <string name="phone_desktop_tile_unsupported">As configurações rápidas não aceitaram o bloco. Edite as configurações rápidas para adicionar Área de trabalho ASL.</string>
