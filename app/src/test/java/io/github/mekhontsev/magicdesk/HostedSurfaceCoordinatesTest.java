@@ -21,4 +21,23 @@ public final class HostedSurfaceCoordinatesTest {
             }
             """ + RuntimeSourceFixture.methods("HostedSurfaceView", "screenOrigin", "locateOnScreen", "geometry"));
     }
+
+    @Test public void capturedPointerMotionIsNotBatchedUntilTheNextAndroidFrame() throws Exception {
+        RuntimeSourceFixture.verify("""
+            static final class InputDevice {
+                static final int SOURCE_CLASS_NONE = 0, SOURCE_CLASS_POINTER = 2, SOURCE_CLASS_TRACKBALL = 4,
+                        SOURCE_CLASS_POSITION = 8;
+            }
+            int unbuffered = -1;
+            void requestUnbufferedDispatch(int source) { unbuffered = source; }
+            public static void verify() {
+                var view = new Fixture();
+                view.unbufferCapturedPointer(true);
+                check(view.unbuffered == (InputDevice.SOURCE_CLASS_TRACKBALL | InputDevice.SOURCE_CLASS_POSITION),
+                        "captured mouse or touchpad motion waits for the next Android frame");
+                view.unbufferCapturedPointer(false);
+                check(view.unbuffered == InputDevice.SOURCE_CLASS_NONE, "released pointer stays unbatched");
+            }
+            """ + RuntimeSourceFixture.methods("HostedSurfaceView", "unbufferCapturedPointer"));
+    }
 }

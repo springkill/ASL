@@ -253,7 +253,9 @@ implementations. `wayland_pointer` owns the request on the focused surface, or
 on the surface it is a subsurface of, and its lifetime: nested compositors lock
 their output surface but present through subsurfaces under the pointer; `HostedPointerCapture` owns the Android capture lease. A request is
 activated only after Android confirms capture for that exact output/request.
-Relative movement retains batched samples and viewport scale without clamping
+While captured, the hosted Surface asks Android not to batch relative mouse and
+touchpad motion until its next frame, because the guest still has to draw its
+own cursor. Relative movement retains batched samples and viewport scale without clamping
 at the screen edges, and terminates each pointer packet with `wl_pointer.frame`.
 Absolute positioning cannot warp a locked pointer.
 Focus loss, Surface removal, client destruction and host replacement revoke

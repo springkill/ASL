@@ -108,10 +108,21 @@ final class HostedSurfaceView extends SurfaceView implements SurfaceHolder.Callb
 
     @Override public void onPointerCaptureChange(boolean captured) {
         super.onPointerCaptureChange(captured);
+        unbufferCapturedPointer(captured);
         pointerInput.release();
         pointerCapture.changed(captured);
         DesktopAutomationEventJournal.record("hosted_input", "pointer_capture", true,
                 "captured=" + captured + " serial=" + pointerCapture.serial());
+    }
+
+    /**
+     * Android batches motion until the window's next frame. Captured motion moves the guest's own
+     * cursor, which the guest still has to draw, so it reaches the guest as it arrives.
+     */
+    private void unbufferCapturedPointer(boolean captured) {
+        requestUnbufferedDispatch(captured
+                ? InputDevice.SOURCE_CLASS_TRACKBALL | InputDevice.SOURCE_CLASS_POSITION
+                : InputDevice.SOURCE_CLASS_NONE);
     }
 
     @Override public boolean onCapturedPointerEvent(MotionEvent event) {
