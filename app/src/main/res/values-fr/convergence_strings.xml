@@ -18,6 +18,11 @@
     <string name="settings_add_phone_desktop_shortcut">Ajouter le bureau à l’écran d’accueil</string>
     <string name="settings_add_phone_desktop_tile">Ajouter le bureau aux réglages rapides</string>
     <string name="phone_desktop_shortcut_unsupported">L’application d’écran d’accueil ne peut pas ajouter de raccourcis. Appuyez de manière prolongée sur l’icône ASL pour trouver Bureau.</string>
+    <string name="settings_add_linux_desktop_shortcut">Ajouter un bureau Linux à l’écran d’accueil</string>
+    <string name="linux_desktop_shortcut_long_label">Ouvrir %1$s</string>
+    <string name="linux_desktop_opening">Ouverture de %1$s…</string>
+    <string name="linux_desktop_failed">Impossible d’ouvrir le bureau Linux : %1$s</string>
+    <string name="linux_desktop_shortcut_unsupported">L’application d’écran d’accueil ne peut pas ajouter de raccourcis.</string>
     <string name="phone_desktop_tile_added">Bureau ASL a été ajouté aux réglages rapides</string>
     <string name="phone_desktop_tile_already_added">Bureau ASL figure déjà dans les réglages rapides</string>
     <string name="phone_desktop_tile_unsupported">Les réglages rapides n’ont pas accepté le bloc. Modifiez les réglages rapides pour ajouter Bureau ASL.</string>

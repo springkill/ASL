@@ -806,7 +806,12 @@
     <string name="settings_display_role_none">Unchanged</string>
     <string name="settings_display_role_desktop">Desktop</string>
     <string name="settings_display_role_linux">Linux desktop</string>
-    <string name="settings_display_connection_extended">One Linux desktop across both displays</string>
+    <string name="settings_display_connection_choice">%1$s · %2$s</string>
+    <string name="settings_display_action_desktop">Start ASL Desktop</string>
+    <string name="settings_display_action_linux">Start a Linux desktop</string>
+    <string name="settings_display_placement">Where to start</string>
+    <string name="settings_display_placement_external">Connected display only</string>
+    <string name="settings_display_placement_all">All displays</string>
     <string name="settings_display_connection_no_linux">No Linux desktop is installed. Install a Linux environment with a desktop session first.</string>
     <string name="settings_open_touchpad_automatically">Open touchpad automatically</string>
     <string name="settings_keyboard_on_app_display">Show keyboard on app display</string>

@@ -16,6 +16,10 @@ public final class WaylandActivity extends HostedViewerActivity implements Wayla
     @Override public long hostedWindowId() { return window; }
     @Override public HostedSurfaceView hostedSurface() { return surface; }
     @Override public boolean wholeDesktopViewer() { return session != null && session.desktop; }
+    /** The desktop's other outputs keep its windows; a desktop shown nowhere else moves here. */
+    @Override protected boolean followsToDefaultDisplay(int removedDisplay) {
+        return session != null && session.desktop && !session.presentation.showsWholeDesktopBesides(this, removedDisplay);
+    }
     static final String SESSION = "wayland_session";
     private static final String WINDOW = "wayland_window";
     private WaylandSessions.Session session;

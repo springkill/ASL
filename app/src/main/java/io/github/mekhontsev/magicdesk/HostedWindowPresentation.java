@@ -219,6 +219,18 @@ final class HostedWindowPresentation {
     boolean isClosed() { return closed; }
 
     /** Main thread. Whether a live whole-desktop viewer of this session is on {@code displayId} now. */
+    /** Whether a whole-desktop viewer other than {@code self} shows on a display other than {@code displayId}. */
+    boolean showsWholeDesktopBesides(Activity self, int displayId) {
+        for (Host host : hosts.values()) {
+            Activity activity = host.activity.get();
+            if (activity == null || activity == self || activity.isFinishing() || activity.isDestroyed()
+                    || !(activity instanceof ContentHost content) || !content.wholeDesktopViewer()) continue;
+            var display = activity.getDisplay();
+            if (display != null && display.getDisplayId() != displayId) return true;
+        }
+        return false;
+    }
+
     boolean showsWholeDesktopOn(int displayId) {
         for (Host host : hosts.values()) {
             Activity activity = host.activity.get();

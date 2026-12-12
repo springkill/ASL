@@ -35,6 +35,7 @@ final class SettingsView {
         void setOpenTouchpadAutomatically(boolean enabled);
         void chooseDisplayConnection();
         void addPhoneDesktopShortcut();
+        void addLinuxDesktopShortcut();
         void addPhoneDesktopTile();
         void setKeyboardOnAppDisplay(boolean enabled);
         void setPointerCrossesDisplays(boolean enabled);
@@ -257,6 +258,9 @@ final class SettingsView {
                 R.string.settings_add_phone_desktop_shortcut, mActions::addPhoneDesktopShortcut);
         mPhoneDesktopTile = addAction(content, R.drawable.ic_display,
                 R.string.settings_add_phone_desktop_tile, mActions::addPhoneDesktopTile);
+        // A Linux desktop needs neither Desktop nor Android 15, so its shortcut stays available.
+        addAction(content, R.drawable.ic_show_desktop,
+                R.string.settings_add_linux_desktop_shortcut, mActions::addLinuxDesktopShortcut);
         mOpenTouchpadAutomatically = addSwitch(
                 content, R.string.settings_open_touchpad_automatically);
         mOpenTouchpadAutomatically.setOnCheckedChangeListener(
@@ -748,9 +752,27 @@ final class SettingsView {
 
     static String displayConnectionLabel(final Context context, final DisplayConnectionLayout layout) {
         if (!layout.active()) return context.getString(R.string.settings_display_connection_off);
-        if (layout.spansLinux()) return context.getString(R.string.settings_display_connection_extended);
-        return context.getString(R.string.settings_display_connection_roles,
-                displayRoleLabel(context, layout.external()), displayRoleLabel(context, layout.builtIn()));
+        if (!layout.isChoice()) {
+            return context.getString(R.string.settings_display_connection_roles,
+                    displayRoleLabel(context, layout.external()), displayRoleLabel(context, layout.builtIn()));
+        }
+        return context.getString(R.string.settings_display_connection_choice,
+                displayActionLabel(context, layout.action()), displayPlacementLabel(context, layout.placement()));
+    }
+
+    static String displayActionLabel(final Context context, final DisplayConnectionLayout.Role action) {
+        return context.getString(switch (action) {
+            case NONE -> R.string.settings_display_connection_off;
+            case DESKTOP -> R.string.settings_display_action_desktop;
+            case LINUX -> R.string.settings_display_action_linux;
+        });
+    }
+
+    static String displayPlacementLabel(final Context context, final DisplayConnectionLayout.Placement placement) {
+        return context.getString(switch (placement) {
+            case EXTERNAL -> R.string.settings_display_placement_external;
+            case ALL -> R.string.settings_display_placement_all;
+        });
     }
 
     private static String displayRoleLabel(final Context context, final DisplayConnectionLayout.Role role) {
