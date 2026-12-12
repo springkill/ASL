@@ -75,7 +75,11 @@ final class PhoneDesktopMode {
     }
 
     static ShortcutInfo shortcut(final Context context) {
-        return new ShortcutInfo.Builder(context, SHORTCUT_ID)
+        return shortcut(context, SHORTCUT_ID);
+    }
+
+    private static ShortcutInfo shortcut(final Context context, final String id) {
+        return new ShortcutInfo.Builder(context, id)
                 .setShortLabel(context.getString(R.string.phone_desktop_short_label))
                 .setLongLabel(context.getString(R.string.phone_desktop_shortcut_long_label))
                 .setIcon(Icon.createWithResource(context, R.drawable.ic_shortcut_phone_desktop))
@@ -103,14 +107,7 @@ final class PhoneDesktopMode {
 
     /** Asks the default launcher to place the entry on its home screen; false when it cannot. */
     static boolean requestPinnedShortcut(final Context context) {
-        final ShortcutManager shortcuts = context.getSystemService(ShortcutManager.class);
-        if (shortcuts == null || !available() || !shortcuts.isRequestPinShortcutSupported()) return false;
-        try {
-            return shortcuts.requestPinShortcut(shortcut(context), null);
-        } catch (RuntimeException error) {
-            Log.w(TAG, "could not request the Desktop shortcut", error);
-            return false;
-        }
+        return available() && HomeScreenShortcuts.requestPin(context, SHORTCUT_ID, id -> shortcut(context, id));
     }
 
     /** Asks SystemUI to add the tile; the result is a {@link StatusBarManager} request code. */

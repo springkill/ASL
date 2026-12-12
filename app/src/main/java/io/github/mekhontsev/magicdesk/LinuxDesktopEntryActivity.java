@@ -4,7 +4,6 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ShortcutInfo;
-import android.content.pm.ShortcutManager;
 import android.graphics.drawable.Icon;
 import android.os.Bundle;
 import android.util.Log;
@@ -59,11 +58,12 @@ public final class LinuxDesktopEntryActivity extends Activity {
     }
 
     /** The home-screen shortcut that opens {@code entry}, a guest whole-desktop entry named {@code name}. */
-    static ShortcutInfo shortcut(final Context context, final String entry, final String name) {
+    static ShortcutInfo shortcut(final Context context, final String id, final String entry,
+            final String name) {
         final Intent intent = new Intent(ACTION_OPEN).setClass(context, LinuxDesktopEntryActivity.class)
                 .putExtra(EXTRA_ENTRY, entry).putExtra(EXTRA_NAME, name)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_MULTIPLE_TASK);
-        return new ShortcutInfo.Builder(context, shortcutId(entry))
+        return new ShortcutInfo.Builder(context, id)
                 .setShortLabel(name)
                 .setLongLabel(context.getString(R.string.linux_desktop_shortcut_long_label, name))
                 .setIcon(Icon.createWithResource(context, R.drawable.ic_shortcut_linux_desktop))
@@ -71,7 +71,7 @@ public final class LinuxDesktopEntryActivity extends Activity {
                 .build();
     }
 
-    /** One shortcut per entry: pinning the same desktop again updates it. */
+    /** The identifier of an entry's shortcut; {@link HomeScreenShortcuts} numbers repeats. */
     static String shortcutId(final String entry) {
         try {
             final byte[] digest = MessageDigest.getInstance("SHA-256").digest(entry.getBytes(StandardCharsets.UTF_8));
@@ -83,14 +83,7 @@ public final class LinuxDesktopEntryActivity extends Activity {
 
     /** Asks the default launcher to place the shortcut on its home screen; false when it cannot. */
     static boolean requestPinnedShortcut(final Context context, final String entry, final String name) {
-        final ShortcutManager shortcuts = context.getSystemService(ShortcutManager.class);
-        if (shortcuts == null || !shortcuts.isRequestPinShortcutSupported()) return false;
-        try {
-            return shortcuts.requestPinShortcut(shortcut(context, entry, name), null);
-        } catch (RuntimeException error) {
-            Log.w(TAG, "could not request the Linux desktop shortcut", error);
-            return false;
-        }
+        return HomeScreenShortcuts.requestPin(context, shortcutId(entry), id -> shortcut(context, id, entry, name));
     }
 
     private static void toast(final Context context, final String text) {
