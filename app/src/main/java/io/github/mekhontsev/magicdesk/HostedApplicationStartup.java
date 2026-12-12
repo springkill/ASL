@@ -98,6 +98,11 @@ final class HostedApplicationStartup {
                         ? "Application ended before opening its main window" : session.error()));
                 return;
             }
+            // A retained server outlives its program, but this launch has no window to show.
+            if (!session.startupFailure().isEmpty()) {
+                complete(DesktopActivityLaunchResult.failed(session.startupFailure()));
+                return;
+            }
             if (!session.ready()) return;
             if (host.isUnavailable()) throw new IllegalStateException("Launch host has closed");
             if (request.exec.graphics.desktop() && session.protocol() == GraphicalProtocol.X11) {

@@ -16,13 +16,14 @@ public final class HostedApplicationStartupTest {
                 boolean ready, stopped;
                 long recordedWindow;
                 Application redirect;
-                String error="";
+                String error="", startupFailure="";
                 GraphicalProtocol protocol=GraphicalProtocol.X11;
                 List<NativeWindow> windows=List.of();
                 Application redirect() { return redirect; }
                 boolean ready() { return ready; }
                 boolean stopped() { return stopped; }
                 String error() { return error; }
+                String startupFailure() { return startupFailure; }
                 GraphicalProtocol protocol() { return protocol; }
                 List<NativeWindow> windows() { return windows; }
                 void recordUse(long window, RecentLaunchScope scope) { recordedWindow=window; }
@@ -87,6 +88,10 @@ public final class HostedApplicationStartupTest {
 
                 var failed=new Startup(); failed.session.stopped=true; failed.session.error="client crashed"; failed.changed();
                 check(failed.ended && failed.result.error().equals("client crashed"), "startup failure was hidden");
+                var exited=new Startup(); exited.session.protocol=GraphicalProtocol.WAYLAND; exited.session.ready=true;
+                exited.session.startupFailure="Wayland command exited (1): no such file"; exited.changed();
+                check(exited.ended && exited.launches.isEmpty() && exited.result.error().equals("Wayland command exited (1): no such file"),
+                        "a retained server kept a launch whose program exited waiting for a window");
                 var unavailable=new Startup(); unavailable.session.ready=true; unavailable.host.unavailable=true;
                 unavailable.changed(); check(unavailable.ended && unavailable.launches.isEmpty(), "closed host accepted a window");
 
