@@ -52,7 +52,9 @@ public final class LinuxInstallActivity extends Activity implements LinuxInstall
     private String mGpu = "keep";
     private String mFonts = "";
     private String mProtocol = "both";
-    private String mUser = "";
+    /** A new environment's default account; Linux root stays available through sudo. */
+    static final String SUGGESTED_USER = "user";
+    private String mUser = SUGGESTED_USER;
     private String mPackages = "";
     private boolean mAdvanced;
     private boolean mLogVisible;
@@ -140,6 +142,13 @@ public final class LinuxInstallActivity extends Activity implements LinuxInstall
         mGpu = initialGpu(distribution, mCatalog.gpu());
         mFonts = "";
         if (nameFollows) mName = distribution.id();
+        if (!createsAccount(distribution)) mUser = "";
+        else if (mUser.isEmpty()) mUser = SUGGESTED_USER;
+    }
+
+    /** Recipes without package options (SteamOS) keep the account their image supplies. */
+    static boolean createsAccount(LinuxInstallCatalog.Distribution distribution) {
+        return distribution.packageOptions();
     }
 
     // ---- Wizard pages -------------------------------------------------------------------------
@@ -238,6 +247,12 @@ public final class LinuxInstallActivity extends Activity implements LinuxInstall
         sectionLabel(R.string.linux_install_name);
         mNameField = field(mName, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         mContent.addView(mNameField, cardParams());
+        if (createsAccount(mDistribution)) {
+            sectionLabel(R.string.linux_install_user);
+            mUserField = field(mUser, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+            mUserField.setHint(R.string.linux_install_user_hint);
+            mContent.addView(mUserField, cardParams());
+        }
         if (!mGui.equals("none")) {
             sectionLabel(R.string.linux_install_graphics);
             for (String gpu : mCatalog.gpu()) {
@@ -254,10 +269,6 @@ public final class LinuxInstallActivity extends Activity implements LinuxInstall
         advancedParams.topMargin = mUi.dp(12);
         mContent.addView(advanced, advancedParams);
         if (!mAdvanced) return;
-        sectionLabel(R.string.linux_install_user);
-        mUserField = field(mUser, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        mUserField.setHint(R.string.linux_install_user_hint);
-        mContent.addView(mUserField, cardParams());
         if (mDistribution.packageOptions()) {
             sectionLabel(R.string.linux_install_packages);
             mPackagesField = field(mPackages, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
@@ -306,6 +317,10 @@ public final class LinuxInstallActivity extends Activity implements LinuxInstall
         capture();
         if (!LinuxInstallCatalog.validName(mName)) {
             mNameField.setError(getString(R.string.linux_install_name_invalid));
+            return false;
+        }
+        if (createsAccount(mDistribution) && mUser.isEmpty()) {
+            if (mUserField != null) mUserField.setError(getString(R.string.linux_install_user_required));
             return false;
         }
         if (!LinuxInstallCatalog.validUser(mUser)) {

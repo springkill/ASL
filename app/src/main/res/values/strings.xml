@@ -1307,8 +1307,13 @@
     <string name="linux_install_advanced_show">Show advanced settings</string>
     <string name="linux_install_advanced_hide">Hide advanced settings</string>
     <string name="linux_install_user">Linux user account</string>
-    <string name="linux_install_user_hint">Optional, for example alex</string>
+    <string name="linux_install_user_hint">Your Linux account, with sudo</string>
     <string name="linux_install_user_invalid">Use lowercase letters, digits, dashes or underscores (not root).</string>
+    <string name="linux_install_user_required">Enter a Linux user name.</string>
+    <string name="guest_default_user">Default Linux user…</string>
+    <string name="guest_default_user_hint">Empty: the image’s own account</string>
+    <string name="guest_default_user_detail">Linux launches use this account unless they name another. It must already exist.</string>
+    <string name="guest_default_user_missing">The account %1$s does not exist in this environment.</string>
     <string name="linux_install_packages">Extra packages</string>
     <string name="linux_install_packages_hint">Space-separated, for example git htop</string>
     <string name="linux_install_packages_invalid">Enter repository package names separated by spaces.</string>

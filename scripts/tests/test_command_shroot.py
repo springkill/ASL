@@ -150,6 +150,21 @@ class ShrootAdapter(unittest.TestCase):
             expected = mode or ['--network', 'bridge', '-p', defaults[1]]
             self.assertEqual(args[2:2+len(opts)+len(expected)], opts + expected)
 
+    def test_environment_default_user_yields_to_an_explicit_user(self):
+        guest = ['--', '/bin/id', '--user', 'guest-argument']
+        for options, expected in (([], 'alex'), (['--user', 'root'], 'root'), (['--user', '0:0'], '0:0')):
+            result = self.run_adapter(['exec', '/store', '--magicdesk-default-user', 'alex', *options, *guest])
+            self.assertEqual(result.returncode, 0, result.stderr)
+            native = json.loads(result.stdout)['args']
+            self.assertEqual(native[-len(guest):], guest)
+            options_part = native[:-len(guest)]
+            self.assertEqual(options_part.count('--user'), 1)
+            self.assertEqual(options_part[options_part.index('--user') + 1], expected)
+            self.assertNotIn('--magicdesk-default-user', native)
+        result = self.run_adapter(['exec', '/store', '--magicdesk-default-user', 'a',
+                                   '--magicdesk-default-user', 'b', '--', '/bin/id'])
+        self.assertEqual(result.returncode, 2)
+
     def test_boot_network_fallback_preserves_stored_and_explicit_policy(self):
         for options, expected in (([], 'bridge'), (['--magicdesk-default-network', 'none'], 'none'),
                                   (['--network', 'host'], 'host')):

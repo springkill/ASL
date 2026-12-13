@@ -135,6 +135,19 @@ public final class LinuxInstallWizardTest {
         assertEquals(LinuxInstallOperation.State.CANCELLED, LinuxInstallOperation.outcome(true, null, -1, ""));
     }
 
+    @Test public void newEnvironmentsCreateTheirDefaultAccountExceptWhereTheImageSuppliesOne() {
+        final var debian = new LinuxInstallCatalog.Distribution("debian", "13", "", List.of("apps"), "apps", "keep", true);
+        final var steam = new LinuxInstallCatalog.Distribution("steamos", "1", "", List.of("plasma"), "plasma", "auto", false);
+        assertTrue(LinuxInstallActivity.createsAccount(debian));
+        assertFalse(LinuxInstallActivity.createsAccount(steam));
+        assertTrue(LinuxInstallCatalog.validUser(LinuxInstallActivity.SUGGESTED_USER));
+        assertEquals("alex", LinuxInstallOperation.createdUser(
+                LinuxInstallActivity.arguments(debian, false, "work", "apps", "keep", "both", "", "alex", "")));
+        assertEquals("", LinuxInstallOperation.createdUser(
+                LinuxInstallActivity.arguments(debian, true, "work", "apps", "keep", "both", "", "", "")));
+        assertEquals("", LinuxInstallOperation.createdUser(List.of("--name", "--create-user")));
+    }
+
     @Test public void packageOptionsAndGraphicsFollowTheirOwnCatalogFields() {
         final var plain = new LinuxInstallCatalog.Distribution("steamos", "1", "", List.of("plasma"), "plasma",
                 "auto", false);

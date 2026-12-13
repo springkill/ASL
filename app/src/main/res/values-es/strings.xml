@@ -1316,8 +1316,13 @@
     <string name="linux_install_advanced_show">Mostrar ajustes avanzados</string>
     <string name="linux_install_advanced_hide">Ocultar ajustes avanzados</string>
     <string name="linux_install_user">Cuenta de usuario de Linux</string>
-    <string name="linux_install_user_hint">Opcional, por ejemplo alex</string>
+    <string name="linux_install_user_hint">Tu cuenta de Linux, con sudo</string>
     <string name="linux_install_user_invalid">Usa minúsculas, dígitos, guiones o guiones bajos (no root).</string>
+    <string name="linux_install_user_required">Introduce un nombre de usuario de Linux.</string>
+    <string name="guest_default_user">Usuario de Linux predeterminado…</string>
+    <string name="guest_default_user_hint">Vacío: la cuenta propia de la imagen</string>
+    <string name="guest_default_user_detail">Los inicios de Linux usan esta cuenta salvo que indiquen otra. Debe existir.</string>
+    <string name="guest_default_user_missing">La cuenta %1$s no existe en este entorno.</string>
     <string name="linux_install_packages">Paquetes adicionales</string>
     <string name="linux_install_packages_hint">Separados por espacios, por ejemplo git htop</string>
     <string name="linux_install_packages_invalid">Escribe nombres de paquetes del repositorio separados por espacios.</string>

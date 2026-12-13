@@ -1296,8 +1296,13 @@
     <string name="linux_install_advanced_show">显示高级设置</string>
     <string name="linux_install_advanced_hide">隐藏高级设置</string>
     <string name="linux_install_user">Linux 用户账户</string>
-    <string name="linux_install_user_hint">可选，例如 alex</string>
+    <string name="linux_install_user_hint">你在 Linux 中的账户，可用 sudo</string>
     <string name="linux_install_user_invalid">请使用小写字母、数字、连字符或下划线（不能是 root）。</string>
+    <string name="linux_install_user_required">请输入 Linux 用户名。</string>
+    <string name="guest_default_user">默认 Linux 用户…</string>
+    <string name="guest_default_user_hint">留空：使用镜像自带的账户</string>
+    <string name="guest_default_user_detail">启动 Linux 时默认使用此账户，除非另行指定。账户须已存在。</string>
+    <string name="guest_default_user_missing">此环境中不存在账户 %1$s。</string>
     <string name="linux_install_packages">额外软件包</string>
     <string name="linux_install_packages_hint">以空格分隔，例如 git htop</string>
     <string name="linux_install_packages_invalid">请输入以空格分隔的软件仓库包名。</string>
