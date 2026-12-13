@@ -115,6 +115,16 @@ Provider capabilities determine which edits are possible. Atomic replacement,
 recursive deletion through `rmdir`, Unix ownership and executable files are not
 provided. A provider returning a non-seekable descriptor may not support random IO.
 
+## File-Creation Mask
+
+Android starts app and shell processes with the creation mask `077`. The
+`shroot` command in MagicDesk consoles and every launch made through it
+(`run`, `exec`, `login` and `--store`) start Linux with the usual login mask
+`022` instead, so new files are `644` and directories `755`. Set a different
+mask in the Linux shell profile or with `umask` inside a session. Shroot passes
+the mask it was started with to the guest; other `shroot` commands keep the
+caller's mask.
+
 ## Linux Files In Android
 
 Android's **Files** app and every app that opens Android's document picker
@@ -132,8 +142,7 @@ Linux uses, not copies.
 `/tmp/magicdesk-helpers`, and exchanges requests over an authenticated private
 socket. Paths are resolved inside Linux, so symbolic links follow the guest's
 view; a dangling link is listed but cannot be opened. New files and folders
-use the session's file-creation mask; if that mask is zero, the helper uses
-`022`. The helper stops after five minutes without requests. Deleting a
+use the Linux creation mask described below. The helper stops after five minutes without requests. Deleting a
 top-level system directory such as `/usr` is refused. Termux environments are
 not offered.
 

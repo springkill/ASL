@@ -3,7 +3,7 @@
 	url = https://github.com/springkill/magicdesk-x11.git
 [submodule "native/shroot"]
 	path = native/shroot
-	url = https://github.com/mekhontsev/shroot.git
+	url = https://github.com/springkill/shroot.git
 [submodule "vendor/shrootkit"]
 	path = vendor/shrootkit
 	url = https://github.com/springkill/shrootkit.git

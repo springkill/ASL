@@ -535,11 +535,6 @@ int main(int argc, char **argv) {
     if (setsockopt(socketFd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout))) return 1;
     unsetenv("MAGICDESK_GUEST_FILES_TOKEN");
     unsetenv("MAGICDESK_GUEST_FILES_SOCKET");
-    if (documents) {
-        /* Android starts executors without a umask; documents follow the usual Linux default. */
-        mode_t inherited = umask(0);
-        umask(inherited ? inherited : 022);
-    }
     if (standalone) return run_worker_mode(socketFd, getppid(), !documents, documents);
     pid_t parent = getpid();
     pid_t worker = fork();

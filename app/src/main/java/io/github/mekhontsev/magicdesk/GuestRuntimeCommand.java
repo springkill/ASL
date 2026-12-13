@@ -42,6 +42,10 @@ public final class GuestRuntimeCommand {
             """.formatted(AppProcessCommand.invocation(GuestRuntimeMain.class.getName(),
                     "\"$md_guest\" \"${MAGICDESK_RUNTIME:?Missing shell runtime}/guest-runtime\" \"$md_root\" \"${1-}\"")) + """
             eval "$md_prepared"
+            # Android processes start with mask 077; Linux launches use the usual login mask.
+            case "${1-}" in
+              run|exec|login|--store) umask 022 ;;
+            esac
             case "${1-}" in
               run|exec|login)
                 [ "$#" -ge 2 ] && [ "$2" != --help ] || md_cli "$@"
