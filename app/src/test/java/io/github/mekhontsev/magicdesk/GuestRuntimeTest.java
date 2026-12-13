@@ -69,6 +69,31 @@ public class GuestRuntimeTest {
         }
     }
 
+    @Test public void linuxLaunchesUseTheLinuxLoginMaskInsteadOfAndroids() throws Exception {
+        Path root = temporary.newFolder().toPath();
+        Path prepare = Files.writeString(root.resolve("prepare"),
+                "#!/bin/sh\nprintf 'md_guest=$BUNDLE\\nmd_commands=$BUNDLE\\n'\n");
+        Path cli = Files.writeString(root.resolve("libshroot_cli.so"), "#!/bin/sh\numask\n");
+        Path bridge = Files.writeString(root.resolve("bridge"), "#!/bin/sh\nshift 2; exec \"$@\"\n");
+        for (Path executable : List.of(prepare, cli, bridge)) assertTrue(executable.toFile().setExecutable(true));
+        Files.createSymbolicLink(root.resolve("libshroot_guest_run.so"), cli);
+        var script = GuestRuntimeCommand.BODY.replace("/system/bin/app_process", prepare.toString());
+        for (var args : List.of(List.of("exec", "work", "--", "/bin/true"), List.of("login", "work"),
+                List.of("run", "./a b"), List.of("--store", "/prepared", "--", "/bin/true"), List.of("list"))) {
+            var command = new java.util.ArrayList<>(List.of("sh", "-c", "umask 077; exec sh -c \"$@\"", "android",
+                    script, "shroot"));
+            command.addAll(args);
+            var pb = new ProcessBuilder(command);
+            pb.environment().keySet().removeIf(k -> k.startsWith("MAGICDESK_"));
+            pb.environment().put("HOME", root.toString());
+            pb.environment().put("MAGICDESK_COMMAND_BRIDGE", bridge.toString());
+            pb.environment().putAll(java.util.Map.of("BUNDLE", root.toString(), "MAGICDESK_GUEST_LIBRARIES", "/lib",
+                    "SHROOT_LIBRARY", "/selected", "MAGICDESK_COMMAND_APK", "/apk", "MAGICDESK_RUNTIME", "/runtime"));
+            String output = FixtureCommand.output(pb, 0, 5000).trim();
+            assertEquals(String.join(" ", args), args.get(0).equals("list") ? "0077" : "0022", output);
+        }
+    }
+
     @Test public void imageCompatibilityIsLimitedToPublishedShortcutForms() throws Exception {
         for (var args : List.of(List.of("image"), List.of("image", "login"), List.of("image", "run", "/store"),
                 List.of("image", "exec", "alias"), List.of("image", "login", "./relative"),
