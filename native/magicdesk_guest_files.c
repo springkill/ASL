@@ -19,6 +19,8 @@
 #include <netinet/tcp.h>
 #include <unistd.h>
 #include <limits.h>
+#include <pwd.h>
+#include <sys/syscall.h>
 #include "magicdesk_guest_session.inc"
 #include "magicdesk_child_fds.h"
 #include "magicdesk_parent_socket.h"
@@ -78,6 +80,7 @@ struct imports {
     unsigned count;
     uint64_t bytes;
     int terminal;
+    int documents;
     int lock_plus_one;
 };
 
@@ -269,6 +272,146 @@ static int import_file(int socket, const char *name, struct imports *files) {
     return path_reply(socket, path);
 }
 
+/*
+ * Documents mode serves a file browser: paths are absolute guest paths or "~"-relative to the
+ * user's home, resolved here with the user's own credentials and permissions.
+ */
+static const char *home_directory(void) {
+    const char *home = getenv("HOME");
+    if (home && home[0] == '/') return home;
+    struct passwd *entry = getpwuid(getuid());
+    return entry && entry->pw_dir && entry->pw_dir[0] == '/' ? entry->pw_dir : "/";
+}
+
+static int document_path(const char *path, char *resolved, size_t size) {
+    if (path[0] == '/') return snprintf(resolved, size, "%s", path) >= (int)size ? -1 : 0;
+    if (path[0] != '~' || (path[1] && path[1] != '/')) return -1;
+    const char *home = home_directory();
+    if (!strcmp(home, "/") && path[1]) home = "";
+    return snprintf(resolved, size, "%s%s", home, path + 1) >= (int)size ? -1 : 0;
+}
+
+static void put_u32(unsigned char *at, uint32_t value) {
+    at[0] = value >> 24; at[1] = value >> 16; at[2] = value >> 8; at[3] = value;
+}
+
+static void put_u64(unsigned char *at, uint64_t value) {
+    for (int i = 7; i >= 0; --i) { at[i] = (unsigned char)value; value >>= 8; }
+}
+
+/* name length, name, type ('d', 'f' or 'o'), size, modification milliseconds, writable */
+static int document_record(int socket, const char *name, const struct stat *st, int writable) {
+    size_t length = strlen(name);
+    unsigned char header[4], fields[18];
+    put_u32(header, (uint32_t)length);
+    fields[0] = S_ISDIR(st->st_mode) ? 'd' : S_ISREG(st->st_mode) ? 'f' : 'o';
+    put_u64(fields + 1, st->st_size < 0 ? 0 : (uint64_t)st->st_size);
+    put_u64(fields + 9, (uint64_t)st->st_mtim.tv_sec * 1000 + (uint64_t)(st->st_mtim.tv_nsec / 1000000));
+    fields[17] = writable ? 1 : 0;
+    return transfer(socket, header, sizeof(header), 1) || transfer(socket, (void *)name, length, 1)
+            || transfer(socket, fields, sizeof(fields), 1) ? -1 : 0;
+}
+
+static int list_documents(int socket, const char *path) {
+    int fd = open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    int error = fd < 0 ? errno : 0;
+    DIR *dir = take_directory(fd);
+    if (!dir && !error) error = errno ? errno : EIO;
+    if (file_status(socket, error)) { if (dir) closedir(dir); return -1; }
+    if (!dir) return 0;
+    int result = 0;
+    struct dirent *entry;
+    while (!result && (entry = readdir(dir))) {
+        if (!strcmp(entry->d_name, ".") || !strcmp(entry->d_name, "..")) continue;
+        struct stat st;
+        /* A link shows its target; a dangling one is listed as an other entry. */
+        if (fstatat(fd, entry->d_name, &st, 0) && fstatat(fd, entry->d_name, &st, AT_SYMLINK_NOFOLLOW)) continue;
+        if (S_ISLNK(st.st_mode)) st.st_mode = S_IFIFO;
+        result = document_record(socket, entry->d_name, &st, !faccessat(fd, entry->d_name, W_OK, 0));
+    }
+    closedir(dir);
+    unsigned char end[4] = {0};
+    return result || transfer(socket, end, sizeof(end), 1) ? -1 : 0;
+}
+
+static int stat_document(int socket, const char *path) {
+    struct stat st;
+    if (stat(path, &st)) return file_status(socket, errno);
+    const char *slash = strrchr(path, '/');
+    const char *name = slash && slash[1] ? slash + 1 : "/";
+    return file_status(socket, 0) || document_record(socket, name, &st, !access(path, W_OK)) ? -1 : 0;
+}
+
+static int open_document(int socket, const char *path) {
+    unsigned char mode;
+    if (transfer(socket, &mode, 1, 0)) return -1;
+    static const int flags[] = {O_RDONLY, O_WRONLY | O_TRUNC, O_WRONLY | O_APPEND, O_RDWR, O_RDWR | O_TRUNC};
+    if (mode >= sizeof(flags) / sizeof(*flags)) return reply(socket, -1, EINVAL);
+    int fd = open(path, flags[mode] | O_NOCTTY | O_CLOEXEC);
+    int error = fd < 0 ? errno : 0;
+    struct stat st;
+    if (fd >= 0 && (fstat(fd, &st) || !S_ISREG(st.st_mode))) { close(fd); fd = -1; error = EISDIR; }
+    int result = reply(socket, fd, error);
+    if (fd >= 0) close(fd);
+    return result;
+}
+
+static int create_document(int socket, const char *path) {
+    unsigned char kind;
+    if (transfer(socket, &kind, 1, 0)) return -1;
+    int result;
+    if (kind == 1) result = mkdir(path, 0777);
+    else {
+        int fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0666);
+        result = fd < 0 ? -1 : close(fd);
+    }
+    return file_status(socket, result ? errno : 0);
+}
+
+static int delete_document(int socket, char *path) {
+    char *slash = strrchr(path, '/');
+    if (!slash || !slash[1] || slash == path) return file_status(socket, EPERM);
+    *slash = 0;
+    int parent = open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    int result = parent < 0 ? -1 : remove_tree(parent, slash + 1);
+    int error = result ? errno : 0;
+    if (parent >= 0) close(parent);
+    return file_status(socket, result ? (error ? error : EIO) : 0);
+}
+
+static int rename_document(int socket, const char *path) {
+    unsigned char length[4];
+    if (transfer(socket, length, sizeof(length), 0)) return -1;
+    uint32_t size = (uint32_t)length[0] << 24 | (uint32_t)length[1] << 16 | (uint32_t)length[2] << 8 | length[3];
+    char target[4097], resolved[PATH_MAX];
+    if (!size || size >= sizeof(target) || transfer(socket, target, size, 0) || memchr(target, 0, size)) return -1;
+    target[size] = 0;
+    if (document_path(target, resolved, sizeof(resolved))) return file_status(socket, EINVAL);
+    /* RENAME_NOREPLACE: a name collision fails instead of replacing another document. */
+    long result = syscall(SYS_renameat2, AT_FDCWD, path, AT_FDCWD, resolved, 1U);
+    return file_status(socket, result ? errno : 0);
+}
+
+static int serve_document(int socket, int operation, char *path) {
+    char resolved[PATH_MAX];
+    if (operation == 13) return path_reply(socket, home_directory());
+    if (document_path(path, resolved, sizeof(resolved))) {
+        /* Requests with operands must still consume them before the error. */
+        if (operation == 9 || operation == 10) { unsigned char ignored; if (transfer(socket, &ignored, 1, 0)) return -1; }
+        if (operation == 12) return -1;
+        return operation == 9 ? reply(socket, -1, EINVAL) : file_status(socket, EINVAL);
+    }
+    switch (operation) {
+      case 7: return list_documents(socket, resolved);
+      case 8: return stat_document(socket, resolved);
+      case 9: return open_document(socket, resolved);
+      case 10: return create_document(socket, resolved);
+      case 11: return delete_document(socket, resolved);
+      case 12: return rename_document(socket, resolved);
+      default: return -1;
+    }
+}
+
 static int serve(int socket, struct imports *files) {
     for (;;) {
         unsigned char operation;
@@ -281,6 +424,10 @@ static int serve(int socket, struct imports *files) {
         if (!size || size >= sizeof(path) || transfer(socket, path, size, 0)) return 1;
         if (memchr(path, 0, size)) return 1;
         path[size] = 0;
+        if (files->documents) {
+            if (operation < 7 || operation > 13 || serve_document(socket, operation, path)) return 1;
+            continue;
+        }
         if (operation == 6) {
             if (ensure_directory(files) ? file_status(socket, EIO) : path_reply(socket, files->directory)) return 1;
             continue;
@@ -304,10 +451,10 @@ static int serve(int socket, struct imports *files) {
     }
 }
 
-static int run_worker_mode(int socket, pid_t parent, int terminal) {
+static int run_worker_mode(int socket, pid_t parent, int terminal, int documents) {
     if (md_parent_socket_watch(socket, parent)) return 1;
     // EVENT_WAIT: file requests, channel closure or command death; either owner loss releases imports.
-    struct imports files = {.terminal = terminal};
+    struct imports files = {.terminal = terminal, .documents = documents};
     int result = serve(socket, &files);
     clear_imports(&files);
     return result;
@@ -315,7 +462,7 @@ static int run_worker_mode(int socket, pid_t parent, int terminal) {
 
 static int run_worker(int socket, pid_t parent) {
     socket = md_child_detach(socket);
-    return socket < 0 ? 1 : run_worker_mode(socket, parent, 0);
+    return socket < 0 ? 1 : run_worker_mode(socket, parent, 0, 0);
 }
 
 static int connect_bridge(const char *endpoint, int terminal) {
@@ -351,7 +498,8 @@ int main(int argc, char **argv) {
     int at = 1;
     const char *protocol = NULL;
     int files = 1;
-    int standalone = argc == 2 && !strcmp(argv[1], "--serve");
+    int documents = argc == 2 && !strcmp(argv[1], "--documents");
+    int standalone = documents || (argc == 2 && !strcmp(argv[1], "--serve"));
     if (at < argc && !strcmp(argv[at], "--session")) {
         if (++at == argc) return 2;
         protocol = argv[at++];
@@ -360,7 +508,8 @@ int main(int argc, char **argv) {
         if (files) ++at;
     }
     if (!standalone && (at >= argc || strcmp(argv[at++], "--") || at == argc)) {
-        fprintf(stderr, "Usage: guest helper [--session x11|x11-routed|wayland [--files]] -- PROGRAM ARG...\n");
+        fprintf(stderr, "Usage: guest helper [--session x11|x11-routed|wayland [--files]] -- PROGRAM ARG...\n"
+                "       guest helper --serve | --documents\n");
         return 2;
     }
     if (!files) {
@@ -374,7 +523,7 @@ int main(int argc, char **argv) {
         fprintf(stderr, "Guest file bridge requires its session environment and -- PROGRAM ARG...\n");
         return 2;
     }
-    int socketFd = connect_bridge(endpoint, standalone);
+    int socketFd = connect_bridge(endpoint, standalone && !documents);
     if (socketFd < 0 || transfer(socketFd, (void *)token, 64, 1)) {
         perror("Guest file bridge connection"); return 1;
     }
@@ -386,7 +535,12 @@ int main(int argc, char **argv) {
     if (setsockopt(socketFd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout))) return 1;
     unsetenv("MAGICDESK_GUEST_FILES_TOKEN");
     unsetenv("MAGICDESK_GUEST_FILES_SOCKET");
-    if (standalone) return run_worker_mode(socketFd, getppid(), 1);
+    if (documents) {
+        /* Android starts executors without a umask; documents follow the usual Linux default. */
+        mode_t inherited = umask(0);
+        umask(inherited ? inherited : 022);
+    }
+    if (standalone) return run_worker_mode(socketFd, getppid(), !documents, documents);
     pid_t parent = getpid();
     pid_t worker = fork();
     if (worker < 0) { perror("Guest file bridge fork"); return 1; }

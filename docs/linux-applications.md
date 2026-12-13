@@ -115,6 +115,32 @@ Provider capabilities determine which edits are possible. Atomic replacement,
 recursive deletion through `rmdir`, Unix ownership and executable files are not
 provided. A provider returning a non-seekable descriptor may not support random IO.
 
+## Linux Files In Android
+
+Android's **Files** app and every app that opens Android's document picker
+list each installed User environment as its own location, titled with the
+environment name. A Shell environment appears while the Shell executor is
+running. The location opens the Linux home directory. Android can browse,
+open, copy in and out, create, rename, move within the environment and delete
+there, and **Show hidden files** in **Files** reveals dotfiles. The files
+remain in the Linux environment; Android receives descriptors for the same files
+Linux uses, not copies.
+
+`LinuxDocumentsProvider` owns this view. It starts
+`libmagicdesk_guest_files.so --documents` in the selected environment through
+`shroot exec`, with the APK's native library directory mounted read-only at
+`/tmp/magicdesk-helpers`, and exchanges requests over an authenticated private
+socket. Paths are resolved inside Linux, so symbolic links follow the guest's
+view; a dangling link is listed but cannot be opened. New files and folders
+use the session's file-creation mask; if that mask is zero, the helper uses
+`022`. The helper stops after five minutes without requests. Deleting a
+top-level system directory such as `/usr` is refused. Termux environments are
+not offered.
+
+Android's system document picker on some firmware, such as ColorOS, shows
+only its own storage. The **Files** app (`com.android.documentsui`) and apps
+using the standard picker still show the Linux locations.
+
 ## Optional MagicDesk Connection
 
 To show a graphical program from a separate Linux APK:

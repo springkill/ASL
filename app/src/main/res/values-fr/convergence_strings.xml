@@ -29,4 +29,5 @@
     <string name="phone_desktop_tile_added">Bureau ASL a été ajouté aux réglages rapides</string>
     <string name="phone_desktop_tile_already_added">Bureau ASL figure déjà dans les réglages rapides</string>
     <string name="phone_desktop_tile_unsupported">Les réglages rapides n’ont pas accepté le bloc. Modifiez les réglages rapides pour ajouter Bureau ASL.</string>
+    <string name="linux_documents_summary">Linux · %1$s</string>
 </resources>

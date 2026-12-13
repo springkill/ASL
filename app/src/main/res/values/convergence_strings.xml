@@ -29,4 +29,5 @@
     <string name="phone_desktop_tile_added">ASL Desktop was added to Quick Settings</string>
     <string name="phone_desktop_tile_already_added">ASL Desktop is already in Quick Settings</string>
     <string name="phone_desktop_tile_unsupported">Quick Settings did not accept the tile. Edit Quick Settings to add ASL Desktop.</string>
+    <string name="linux_documents_summary">Linux · %1$s</string>
 </resources>

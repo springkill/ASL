@@ -172,6 +172,18 @@
             android:exported="false"
             android:grantUriPermissions="true" />
 
+        <!-- Linux files in Android's file picker and Files app. -->
+        <provider
+            android:name=".LinuxDocumentsProvider"
+            android:authorities="${applicationId}.linux-documents"
+            android:exported="true"
+            android:grantUriPermissions="true"
+            android:permission="android.permission.MANAGE_DOCUMENTS">
+            <intent-filter>
+                <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
+            </intent-filter>
+        </provider>
+
         <provider
             android:name=".GeneratedContentProvider"
             android:authorities="${applicationId}.generated-content"

@@ -29,4 +29,5 @@
     <string name="phone_desktop_tile_added">Se añadió Escritorio ASL a los ajustes rápidos</string>
     <string name="phone_desktop_tile_already_added">Escritorio ASL ya está en los ajustes rápidos</string>
     <string name="phone_desktop_tile_unsupported">Los ajustes rápidos no aceptaron el botón. Edita los ajustes rápidos para añadir Escritorio ASL.</string>
+    <string name="linux_documents_summary">Linux · %1$s</string>
 </resources>

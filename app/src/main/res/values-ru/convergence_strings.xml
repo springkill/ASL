@@ -29,4 +29,5 @@
     <string name="phone_desktop_tile_added">Рабочий стол ASL добавлен в быстрые настройки</string>
     <string name="phone_desktop_tile_already_added">Рабочий стол ASL уже есть в быстрых настройках</string>
     <string name="phone_desktop_tile_unsupported">Быстрые настройки не приняли плитку. Измените быстрые настройки, чтобы добавить «Рабочий стол ASL».</string>
+    <string name="linux_documents_summary">Linux · %1$s</string>
 </resources>
