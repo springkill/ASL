@@ -25,7 +25,8 @@ int md_command_shroot(int argc, char **argv) {
     char **command = calloc((size_t)argc + 16, sizeof(*command));
     if (!command) return 125;
     int count = 0, enabled = 0, at = prefix, explicit_network = 0, defaults = 0;
-    char *fallback_network = NULL;
+    char *fallback_network = NULL, *default_user = NULL;
+    int explicit_user = 0;
     for (int i = 0; i < prefix; ++i) command[count++] = argv[i];
     while (at < argc && strcmp(argv[at], "--")) {
         const char *option = argv[at++];
@@ -46,7 +47,14 @@ int md_command_shroot(int argc, char **argv) {
             command[argc+15- defaults++] = !strcmp(option,"--magicdesk-default-network") ? "--network" : "-p";
             continue;
         }
+        if (!strcmp(option,"--magicdesk-default-user")) {
+            /* The environment's default account; an explicit --user wins. */
+            if (at == argc || default_user) { free(command); return 2; }
+            default_user=argv[at++];
+            continue;
+        }
         if (!strcmp(option,"--network")) explicit_network=1;
+        if (!strcmp(option,"--user")) explicit_user=1;
         int values = !strcmp(option, "--statistics") || !strcmp(option, "--diagnostics")
             || !strcmp(option, "--diagnostics=signals") ? 0
             : !strncmp(option, "--bind", 6) || !strncmp(option, "--socket-", 9) ? 2 : 1;
@@ -62,6 +70,10 @@ int md_command_shroot(int argc, char **argv) {
     } else if (!explicit_network && fallback_network) {
         command[count++]="--network";
         command[count++]=fallback_network;
+    }
+    if (!explicit_user && default_user) {
+        command[count++]="--user";
+        command[count++]=default_user;
     }
     char *authority = NULL, *endpoint = NULL, *build = NULL;
     const char *x11 = getenv("MAGICDESK_X11_AUTHORITY");

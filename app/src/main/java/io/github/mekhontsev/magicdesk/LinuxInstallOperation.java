@@ -86,6 +86,7 @@ final class LinuxInstallOperation implements ShellCommandOutput.Sink {
     }
 
     private void finish(int exitCode, String error) {
+        if (exitCode == 0 && error.isEmpty()) error = recordDefaultUser();
         synchronized (this) {
             // A cancellation and a completion that was already running can both arrive.
             if (mState != State.RUNNING) return;
@@ -97,6 +98,31 @@ final class LinuxInstallOperation implements ShellCommandOutput.Sink {
             mRun = null;
         }
         notifyListeners(true);
+    }
+
+    /** The account created by this installation becomes the environment's default Linux account. */
+    private String recordDefaultUser() {
+        final String user = createdUser(arguments);
+        synchronized (this) {
+            if (user.isEmpty() || mCancelRequested || mResult == null || mResult.outcome() != Outcome.OK) return "";
+        }
+        try {
+            final String store;
+            try (var session = execution.session("", false)) {
+                final var path = session.execute(GuestLaunchPlan.TOOL + " path " + ShellCommandLine.quote(name));
+                if (path.exitCode() != 0) throw new IOException(path.output().trim());
+                store = path.output().trim();
+            }
+            new GuestLaunchSettings(execution, store).user(user);
+            return "";
+        } catch (IOException | RuntimeException failure) {
+            return "Linux was installed, but " + user + " could not become its default account: " + failure.getMessage();
+        }
+    }
+
+    static String createdUser(List<String> arguments) {
+        final int index = arguments.indexOf("--create-user");
+        return index >= 0 && index + 1 < arguments.size() ? arguments.get(index + 1) : "";
     }
 
     /** Success needs both {@code result ok} and status zero; a lost stream has no final record. */

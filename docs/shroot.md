@@ -107,10 +107,17 @@ The font default follows the selected locale
 When first adding Plasma, the recipe disables automatic guest locking unless
 the guest already configures it. Resuming an installed desktop does not change
 its lock settings. Android's lock and the user's KDE settings are unchanged.
-`--create-user NAME` creates a guest account with a **locked** password. To
-use it for a desktop that locks, set its password inside Linux as guest root
-with `passwd NAME`, then choose that user in [Launch options](#systemd-openrc-and-runit).
-Creating another account does not change the user of an already running desktop.
+`--create-user NAME` creates a guest account with a **locked** password and
+passwordless `sudo`; the Android application sandbox, not guest root, is the
+security boundary. MagicDesk's installer asks for this account, suggesting
+`user`, except for SteamOS, whose image supplies its own. After a successful
+installation it becomes the environment's **default Linux user**: consoles,
+desktops, application entries, the Files location and other launches use it
+unless they name another account. Change it under **New session > Shroot
+environments >** the environment **> Default Linux user**; leave it empty for
+the image's own account (root for most images). The account must already exist. To use the account
+for a desktop that locks, set its password with `sudo passwd NAME`. Changing the
+default does not change the user of an already running desktop.
 
 **DNS:** **Current network** copies the executor's Android DNS addresses once;
 it does not follow later Wi-Fi or VPN changes. For Android Private DNS, choose
@@ -317,7 +324,8 @@ program directly. To start it **with the distribution's system services**, open
 **Launch options**: long-press an application or desktop in **Apps**, or
 select an environment in **New session > Shroot environments** for its terminal.
 
-- **Linux user** selects the account for the program, desktop or terminal.
+- **Linux user** selects the account for the program, desktop or terminal;
+  empty uses the environment's default Linux user.
   For a Plasma desktop that locks, choose an account whose password you know.
 - **Start system services** boots the installed systemd, OpenRC or runit, then
   runs the program as the chosen user. For example, enable it on the Ubuntu

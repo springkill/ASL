@@ -267,6 +267,7 @@ final class TerminalSessionsDialog {
     private void guestActions(GuestEnvironmentCatalog.Entry entry) {
         var actions = new java.util.ArrayList<>(List.of(R.string.terminal_new, R.string.guest_session_options, R.string.console_tmux_sessions, R.string.guest_launches));
         if (entry.backend() != DesktopExecBackend.TERMUX) actions.addAll(List.of(R.string.guest_install_application,
+                R.string.guest_default_user,
                 io.github.mekhontsev.magicdesk.connections.R.string.folder_title,
                 io.github.mekhontsev.magicdesk.connections.R.string.net_title));
         UiDialogs.builder(activity).setTitle(entry.label(activity))
@@ -278,6 +279,7 @@ final class TerminalSessionsDialog {
                     else if (action == R.string.console_tmux_sessions) guestTmux(entry);
                     else if (action == R.string.guest_launches) GuestLaunchesDialog.show(activity, entry);
                     else if (action == R.string.guest_install_application) LauncherExportActivity.openEnvironment(activity, entry);
+                    else if (action == R.string.guest_default_user) GuestDefaultUser.show(activity, entry);
                     else if (action == io.github.mekhontsev.magicdesk.connections.R.string.folder_title) GuestFolders.show(activity, entry);
                     else GuestNetworkSettings.show(activity, entry);
                 }).setNegativeButton(android.R.string.cancel, null).show();

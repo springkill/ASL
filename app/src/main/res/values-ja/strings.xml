@@ -1296,8 +1296,13 @@
     <string name="linux_install_advanced_show">詳細設定を表示</string>
     <string name="linux_install_advanced_hide">詳細設定を隠す</string>
     <string name="linux_install_user">Linux ユーザーアカウント</string>
-    <string name="linux_install_user_hint">任意（例: alex）</string>
+    <string name="linux_install_user_hint">Linux でのあなたのアカウント（sudo 可）</string>
     <string name="linux_install_user_invalid">小文字、数字、ハイフン、アンダースコアを使用してください（root は不可）。</string>
+    <string name="linux_install_user_required">Linux のユーザー名を入力してください。</string>
+    <string name="guest_default_user">既定の Linux ユーザー…</string>
+    <string name="guest_default_user_hint">空欄: イメージ自身のアカウント</string>
+    <string name="guest_default_user_detail">別のアカウントを指定しない限り、Linux の起動にこのアカウントを使います。既存のアカウントである必要があります。</string>
+    <string name="guest_default_user_missing">この環境にはアカウント %1$s がありません。</string>
     <string name="linux_install_packages">追加パッケージ</string>
     <string name="linux_install_packages_hint">スペース区切り（例: git htop）</string>
     <string name="linux_install_packages_invalid">リポジトリのパッケージ名をスペース区切りで入力してください。</string>

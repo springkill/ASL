@@ -1326,8 +1326,13 @@
     <string name="linux_install_advanced_show">Показать дополнительные параметры</string>
     <string name="linux_install_advanced_hide">Скрыть дополнительные параметры</string>
     <string name="linux_install_user">Учётная запись Linux</string>
-    <string name="linux_install_user_hint">Необязательно, например alex</string>
+    <string name="linux_install_user_hint">Ваша учётная запись Linux с sudo</string>
     <string name="linux_install_user_invalid">Используйте строчные буквы, цифры, дефисы или подчёркивания (не root).</string>
+    <string name="linux_install_user_required">Введите имя пользователя Linux.</string>
+    <string name="guest_default_user">Пользователь Linux по умолчанию…</string>
+    <string name="guest_default_user_hint">Пусто: собственная учётная запись образа</string>
+    <string name="guest_default_user_detail">Запуски Linux используют эту учётную запись, если не указана другая. Она должна уже существовать.</string>
+    <string name="guest_default_user_missing">Учётной записи %1$s нет в этой среде.</string>
     <string name="linux_install_packages">Дополнительные пакеты</string>
     <string name="linux_install_packages_hint">Через пробел, например git htop</string>
     <string name="linux_install_packages_invalid">Введите имена пакетов репозитория через пробел.</string>

@@ -130,7 +130,8 @@ caller's mask.
 Android's **Files** app and every app that opens Android's document picker
 list each installed User environment as its own location, titled with the
 environment name. A Shell environment appears while the Shell executor is
-running. The location opens the Linux home directory. Android can browse,
+running. The location opens the home directory of the environment's default
+Linux user. Android can browse,
 open, copy in and out, create, rename, move within the environment and delete
 there, and **Show hidden files** in **Files** reveals dotfiles. The files
 remain in the Linux environment; Android receives descriptors for the same files

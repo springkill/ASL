@@ -30,6 +30,16 @@ public class GuestFolderPublicationTest {
         assertEquals(List.of("--magicdesk-default-publish","127.0.0.1:8000:80/tcp","--magicdesk-default-network","bridge","--","/bin/test"),output(cmd,0));
         Files.writeString(network,"none\n");
         assertEquals(List.of("Incomplete Linux network settings"),output(cmd,1));
+        Files.delete(network);
+        Path user=home.resolve(GuestLaunchSettings.DIR+store+".user");
+        Files.writeString(user,"alex\n");
+        assertEquals(List.of("--magicdesk-default-user","alex","--","/bin/test"),output(cmd,0));
+        for (String invalid : List.of("\n","-x\n","Alex\n","a b\n","$(false)\n")) {
+            Files.writeString(user,invalid);
+            assertEquals(invalid,List.of("Invalid Linux default user"),output(cmd,1));
+        }
+        assertTrue(GuestLaunchSettings.validUser("") && GuestLaunchSettings.validUser("alex"));
+        assertFalse(GuestLaunchSettings.validUser("-x") || GuestLaunchSettings.validUser("a b") || GuestLaunchSettings.validUser(null));
     }
     private static List<String> output(ProcessBuilder cmd,int code) throws Exception {
         return FixtureCommand.output(cmd, code, 5000).lines().toList();

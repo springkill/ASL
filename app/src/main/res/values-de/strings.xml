@@ -1306,8 +1306,13 @@
     <string name="linux_install_advanced_show">Erweiterte Einstellungen anzeigen</string>
     <string name="linux_install_advanced_hide">Erweiterte Einstellungen ausblenden</string>
     <string name="linux_install_user">Linux-Benutzerkonto</string>
-    <string name="linux_install_user_hint">Optional, zum Beispiel alex</string>
+    <string name="linux_install_user_hint">Ihr Linux-Konto, mit sudo</string>
     <string name="linux_install_user_invalid">Kleinbuchstaben, Ziffern, Binde- oder Unterstriche verwenden (nicht root).</string>
+    <string name="linux_install_user_required">Geben Sie einen Linux-Benutzernamen ein.</string>
+    <string name="guest_default_user">Standard-Linux-Benutzer…</string>
+    <string name="guest_default_user_hint">Leer: das eigene Konto des Abbilds</string>
+    <string name="guest_default_user_detail">Linux-Starts verwenden dieses Konto, sofern kein anderes angegeben ist. Es muss bereits existieren.</string>
+    <string name="guest_default_user_missing">Das Konto %1$s existiert in dieser Umgebung nicht.</string>
     <string name="linux_install_packages">Zusätzliche Pakete</string>
     <string name="linux_install_packages_hint">Durch Leerzeichen getrennt, zum Beispiel git htop</string>
     <string name="linux_install_packages_invalid">Paketnamen aus dem Repository durch Leerzeichen getrennt eingeben.</string>

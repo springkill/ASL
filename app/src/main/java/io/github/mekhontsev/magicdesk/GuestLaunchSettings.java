@@ -9,24 +9,33 @@ import java.util.UUID;
 final class GuestLaunchSettings {
     static final String DIR=".magicdesk-launch";
     final CommandExecution execution;
-    private final String directory,base;
+    private final String directory,base,store;
     static String scope(Context context,GuestEnvironmentCatalog.Entry entry) {
         return new CommandExecution(context,entry.backend()).scope+":"+entry.store();
     }
     GuestLaunchSettings(Context context,String scope) throws IOException {
+        this(executor(context,scope),scope.split(":",3)[2]);
+        if (!execution.scope.equals(scope.substring(0,scope.length()-store.length()-1)))
+            throw new IOException("Linux executor identity changed");
+    }
+    /** Settings of an instance store reached through an executor that is already selected. */
+    GuestLaunchSettings(CommandExecution execution,String store) throws IOException {
+        Path path=Path.of(store);
+        if (!path.isAbsolute() || !path.normalize().toString().equals(store) || path.getFileName()==null
+                || !UUID.fromString(path.getFileName().toString()).toString().equals(path.getFileName().toString()))
+            throw new IOException("Invalid Linux instance store");
+        this.execution=execution;
+        this.store=store;
+        directory=ShellCommandLine.quote(execution.home+"/"+DIR+path.getParent());
+        base=directory+"/"+path.getFileName();
+    }
+    private static CommandExecution executor(Context context,String scope) throws IOException {
         String[] parts=scope.split(":",3);
         if (parts.length!=3) throw new IOException("Invalid Linux instance");
-        Path store=Path.of(parts[2]);
-        if (!store.isAbsolute() || !store.normalize().toString().equals(parts[2]) || store.getFileName()==null
-                || !UUID.fromString(store.getFileName().toString()).toString().equals(store.getFileName().toString()))
-            throw new IOException("Invalid Linux instance store");
-        execution=new CommandExecution(context,switch(parts[0]) {
+        return new CommandExecution(context,switch(parts[0]) {
             case "app" -> DesktopExecBackend.APP; case "shell" -> DesktopExecBackend.SHELL;
             default -> throw new IOException("Unsupported Linux executor");
         });
-        if (!execution.scope.equals(parts[0]+":"+parts[1])) throw new IOException("Linux executor identity changed");
-        directory=ShellCommandLine.quote(execution.home+"/"+DIR+store.getParent());
-        base=directory+"/"+store.getFileName();
     }
     private static String run(ShellCommandSession session,String command) throws IOException {
         var r=session.execute(command);
@@ -49,6 +58,29 @@ final class GuestLaunchSettings {
         try (var session=execution.session("",false)) {
             write(session,".network",profile.equals(GuestNetworkProfile.HOST) ? null : profile.settings());
         }
+    }
+    /** The account Linux launches use unless they name one; empty for the image's own default. */
+    String user() throws IOException {
+        try (var session=execution.session("",false)) {
+            return run(session,"if [ -f "+base+".user ]; then cat -- "+base+".user; fi").trim();
+        }
+    }
+    void user(String user) throws IOException {
+        if (!validUser(user)) throw new IOException("Invalid Linux user name");
+        try (var session=execution.session("",false)) {
+            if (!user.isEmpty() && session.execute(GuestLaunchPlan.TOOL+" exec "+ShellCommandLine.quote(store)+" --user "
+                    +ShellCommandLine.quote(user)+" -- /bin/sh -c :").exitCode()!=0)
+                throw new MissingUser(user);
+            write(session,".user",user.isEmpty() ? null : user+"\n");
+        }
+    }
+    /** The named account cannot run commands in this environment. */
+    static final class MissingUser extends IOException {
+        final String user;
+        MissingUser(String user) { super("Linux account "+user+" does not exist in this environment"); this.user=user; }
+    }
+    static boolean validUser(String user) {
+        return user != null && (user.isEmpty() || user.matches("[a-z_][a-z0-9_-]{0,30}"));
     }
     static String arguments() {
         return "md_launch_root=\"$HOME/"+DIR+"\"\n"+"""
@@ -73,6 +105,11 @@ final class GuestLaunchSettings {
                             done
                         } < "$md_launch_file.network"
                         [ "$md_end" = 1 ] || { echo 'Incomplete Linux network settings' >&2; exit 1; }
+                    fi
+                    if [ -f "$md_launch_file.user" ]; then
+                        md_user=; IFS= read -r md_user < "$md_launch_file.user" || [ -n "$md_user" ] || exit 1
+                        case "$md_user" in ''|[!a-z_]*|*[!a-z0-9_-]*) echo 'Invalid Linux default user' >&2; exit 1;; esac
+                        set -- --magicdesk-default-user "$md_user" "$@"
                     fi
                 fi
                 """;
