@@ -29,4 +29,5 @@
     <string name="phone_desktop_tile_added">ASL-Desktop wurde zu den Schnelleinstellungen hinzugefügt</string>
     <string name="phone_desktop_tile_already_added">ASL-Desktop ist bereits in den Schnelleinstellungen</string>
     <string name="phone_desktop_tile_unsupported">Die Schnelleinstellungen haben die Kachel nicht angenommen. Bearbeite die Schnelleinstellungen, um ASL-Desktop hinzuzufügen.</string>
+    <string name="linux_documents_summary">Linux · %1$s</string>
 </resources>

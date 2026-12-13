@@ -60,7 +60,7 @@ static void terminal_files(const char *missing) {
     pid_t child = fork(); assert(child >= 0);
     if (!child) {
         close(sockets[0]); assert(!setenv("TMPDIR", missing, 1));
-        _exit(run_worker_mode(sockets[1], getppid(), 1));
+        _exit(run_worker_mode(sockets[1], getppid(), 1, 0));
     }
     close(sockets[1]);
     send_request(sockets[0], 6, ".");
@@ -163,6 +163,122 @@ static int request(int socketFd, const char *path, int expected) {
     return fd;
 }
 
+static void document_status(int socket, int expected) {
+    unsigned char status; assert(!transfer(socket, &status, 1, 0)); assert(status == expected);
+}
+
+static void document_operand(int socket, unsigned char operation, const char *path, unsigned char operand, int expected) {
+    send_request(socket, operation, path);
+    assert(!transfer(socket, &operand, 1, 1));
+    document_status(socket, expected);
+}
+
+/* Reads records until the end marker; returns the count and the record named want. */
+static int document_list(int socket, const char *want, unsigned char *type, uint64_t *size, unsigned char *writable) {
+    int count = 0;
+    for (;;) {
+        unsigned char header[4]; assert(!transfer(socket, header, sizeof(header), 0));
+        unsigned length = (unsigned)header[0]<<24 | (unsigned)header[1]<<16 | (unsigned)header[2]<<8 | header[3];
+        if (!length) return count;
+        char name[4097]; assert(length < sizeof(name));
+        assert(!transfer(socket, name, length, 0)); name[length] = 0;
+        unsigned char fields[18]; assert(!transfer(socket, fields, sizeof(fields), 0));
+        count++;
+        if (want && !strcmp(name, want)) {
+            *type = fields[0]; *writable = fields[17]; *size = 0;
+            for (int i = 1; i <= 8; ++i) *size = *size << 8 | fields[i];
+        }
+    }
+}
+
+static int document_open(int socket, const char *path, unsigned char mode, int expected) {
+    send_request(socket, 9, path);
+    assert(!transfer(socket, &mode, 1, 1));
+    unsigned char status;
+    struct iovec io = {&status, 1};
+    union { struct cmsghdr align; char bytes[CMSG_SPACE(sizeof(int))]; } ancillary = {0};
+    struct msghdr message = {.msg_iov = &io, .msg_iovlen = 1,
+            .msg_control = ancillary.bytes, .msg_controllen = sizeof(ancillary.bytes)};
+    assert(recvmsg(socket, &message, 0) == 1);
+    assert(status == expected);
+    struct cmsghdr *c = CMSG_FIRSTHDR(&message);
+    if (expected) { assert(!c); return -1; }
+    assert(c && c->cmsg_type == SCM_RIGHTS);
+    int fd; memcpy(&fd, CMSG_DATA(c), sizeof(fd));
+    return fd;
+}
+
+static void document_files(void) {
+    char home[4096], path[4200], target[4200];
+    snprintf(home, sizeof(home), "%s/guest-documents.XXXXXX", getenv("TMPDIR") ?: "/tmp");
+    assert(mkdtemp(home));
+    int sockets[2]; assert(!socketpair(AF_UNIX, SOCK_STREAM, 0, sockets));
+    pid_t child = fork(); assert(child >= 0);
+    if (!child) {
+        close(sockets[0]); assert(!setenv("HOME", home, 1));
+        _exit(run_worker_mode(sockets[1], getppid(), 0, 1));
+    }
+    close(sockets[1]);
+    send_request(sockets[0], 13, "."); read_path(sockets[0], path);
+    assert(!strcmp(path, home));
+    document_operand(sockets[0], 10, "~/folder", 1, 0);
+    document_operand(sockets[0], 10, "~/folder/a ' file", 0, 0);
+    document_operand(sockets[0], 10, "~/folder/a ' file", 0, EEXIST);
+    int fd = document_open(sockets[0], "~/folder/a ' file", 1, 0);
+    assert(write(fd, "written", 7) == 7); close(fd);
+    fd = document_open(sockets[0], "~/folder/a ' file", 2, 0);
+    assert(write(fd, "!", 1) == 1); close(fd);
+    snprintf(path, sizeof(path), "%s/folder/a ' file", home);
+    fd = document_open(sockets[0], path, 0, 0);
+    char bytes[16] = {0}; assert(read(fd, bytes, sizeof(bytes)) == 8 && !memcmp(bytes, "written!", 8)); close(fd);
+    document_open(sockets[0], "~/folder", 0, EISDIR);
+    document_open(sockets[0], "~/missing", 0, ENOENT);
+    document_open(sockets[0], "relative", 0, EINVAL);
+    unsigned char type = 0, writable = 0; uint64_t size = 0;
+    send_request(sockets[0], 7, "~/folder"); document_status(sockets[0], 0);
+    assert(document_list(sockets[0], "a ' file", &type, &size, &writable) == 1);
+    assert(type == 'f' && size == 8 && writable);
+    snprintf(path, sizeof(path), "%s/folder/dangling", home);
+    assert(!symlink("/nonexistent/target", path));
+    send_request(sockets[0], 7, "~/folder"); document_status(sockets[0], 0);
+    assert(document_list(sockets[0], "dangling", &type, &size, &writable) == 2 && type == 'o');
+    send_request(sockets[0], 7, "~/folder/a ' file"); document_status(sockets[0], ENOTDIR);
+    send_request(sockets[0], 8, "~/folder"); document_status(sockets[0], 0);
+    /* A stat reply is one record without an end marker. */
+    unsigned char header[4]; assert(!transfer(sockets[0], header, sizeof(header), 0));
+    unsigned length = (unsigned)header[3]; char name[64]; assert(length == 6);
+    assert(!transfer(sockets[0], name, length, 0) && !memcmp(name, "folder", 6));
+    unsigned char fields[18]; assert(!transfer(sockets[0], fields, sizeof(fields), 0) && fields[0] == 'd');
+    /* Renaming never replaces an existing document. */
+    document_operand(sockets[0], 10, "~/other", 0, 0);
+    const char *renamed = "~/other";
+    send_request(sockets[0], 12, "~/folder/a ' file");
+    unsigned char encoded[4] = {0, 0, 0, (unsigned char)strlen(renamed)};
+    assert(!transfer(sockets[0], encoded, 4, 1) && !transfer(sockets[0], (void *)renamed, strlen(renamed), 1));
+    document_status(sockets[0], EEXIST);
+    renamed = "~/moved";
+    send_request(sockets[0], 12, "~/folder/a ' file");
+    encoded[3] = (unsigned char)strlen(renamed);
+    assert(!transfer(sockets[0], encoded, 4, 1) && !transfer(sockets[0], (void *)renamed, strlen(renamed), 1));
+    document_status(sockets[0], 0);
+    snprintf(target, sizeof(target), "%s/moved", home);
+    assert(!access(target, F_OK));
+    /* Recursive deletion removes a link, not its target. */
+    snprintf(path, sizeof(path), "%s/folder/escape", home);
+    assert(!symlink(target, path));
+    send_request(sockets[0], 11, "~/folder"); document_status(sockets[0], 0);
+    assert(!access(target, F_OK));
+    snprintf(path, sizeof(path), "%s/folder", home);
+    assert(access(path, F_OK) && errno == ENOENT);
+    send_request(sockets[0], 11, "/"); document_status(sockets[0], EPERM);
+    /* Import operations are not part of the documents protocol. */
+    send_request(sockets[0], 6, ".");
+    char end; assert(read(sockets[0], &end, 1) == 0);
+    close(sockets[0]);
+    int status; assert(waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 1);
+    unlink(target); snprintf(path, sizeof(path), "%s/other", home); unlink(path); assert(!rmdir(home));
+}
+
 int main(void) {
     char directory[4096], file[4128], fifo[4128], link[4128], large[4128];
     snprintf(directory, sizeof(directory), "%s/guest-files.XXXXXX", getenv("TMPDIR") ?: "/tmp");
@@ -221,5 +337,6 @@ int main(void) {
     unlink(fifo); unlink(link); unlink(large); rmdir(directory);
     terminal_files(directory);
     loopback_files();
-    puts("Guest file descriptors: literal paths, symlinks, unlink, nonregular/large rejection and owner loss verified");
+    document_files();
+    puts("Guest file descriptors: literal paths, symlinks, unlink, nonregular/large rejection, owner loss and documents verified");
 }

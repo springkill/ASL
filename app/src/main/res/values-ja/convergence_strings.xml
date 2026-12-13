@@ -29,4 +29,5 @@
     <string name="phone_desktop_tile_added">ASL デスクトップをクイック設定に追加しました</string>
     <string name="phone_desktop_tile_already_added">ASL デスクトップはすでにクイック設定にあります</string>
     <string name="phone_desktop_tile_unsupported">クイック設定がタイルを受け付けませんでした。クイック設定を編集して ASL デスクトップを追加してください。</string>
+    <string name="linux_documents_summary">Linux ファイル · %1$s</string>
 </resources>

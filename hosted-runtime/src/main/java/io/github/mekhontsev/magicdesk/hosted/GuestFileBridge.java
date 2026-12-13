@@ -227,8 +227,142 @@ public final class GuestFileBridge implements Closeable {
         }
     }
 
-    private static final class GuestFileException extends IOException {
-        GuestFileException(String message) { super(message); }
+    /** A guest operation failed with {@link #errno()}; the channel remains usable. */
+    public static final class GuestFileException extends IOException {
+        private final int errno;
+        GuestFileException(String message) { this(message, 0); }
+        GuestFileException(String message, int errno) { super(message); this.errno = errno; }
+        public int errno() { return errno; }
+    }
+
+    /** One entry of a helper started with {@code --documents}; times are milliseconds. */
+    public record Document(String name, char type, long size, long modified, boolean writable) {
+        public boolean directory() { return type == 'd'; }
+        public boolean regular() { return type == 'f'; }
+    }
+
+    /** Open modes of {@link #openDocument}, as Android's "r", "w"/"wt", "wa", "rw" and "rwt". */
+    public static final int READ = 0, WRITE_TRUNCATE = 1, WRITE_APPEND = 2, READ_WRITE = 3, READ_WRITE_TRUNCATE = 4;
+
+    private interface DocumentExchange<T> {
+        T exchange(DataOutputStream output, java.io.DataInputStream input, Connection socket) throws IOException;
+    }
+
+    /** The guest user's home directory. */
+    public String home() throws IOException {
+        return document(13, ".", (output, input, socket) -> {
+            status(input.readUnsignedByte(), "Cannot resolve the home directory");
+            String home = readPath(input);
+            if (!home.startsWith("/")) throw new IOException("Invalid home directory");
+            return home;
+        });
+    }
+
+    /** The entries of a directory, given as an absolute or "~"-relative guest path. */
+    public java.util.List<Document> list(String path) throws IOException {
+        return document(7, path, (output, input, socket) -> {
+            status(input.readUnsignedByte(), "Cannot list " + path);
+            var entries = new java.util.ArrayList<Document>();
+            for (Document entry; (entry = readDocument(input, true)) != null; ) entries.add(entry);
+            return entries;
+        });
+    }
+
+    public Document stat(String path) throws IOException {
+        return document(8, path, (output, input, socket) -> {
+            status(input.readUnsignedByte(), "Cannot find " + path);
+            return readDocument(input, false);
+        });
+    }
+
+    /** A descriptor of a regular file opened by the guest user, in one of the open modes. */
+    public ParcelFileDescriptor openDocument(String path, int mode) throws IOException {
+        if (loopback != null) throw new IOException("Descriptor export requires Unix admission");
+        if (mode < READ || mode > READ_WRITE_TRUNCATE) throw new IllegalArgumentException("Invalid open mode " + mode);
+        return document(9, path, (output, input, socket) -> {
+            output.writeByte(mode);
+            var reply = socket.receive();
+            ParcelFileDescriptor[] descriptors = reply.descriptors();
+            if (reply.status() == 0 && descriptors.length == 1) return descriptors[0];
+            for (var fd : descriptors) HostedSocketAdmission.discard(fd);
+            if (reply.status() < 0) throw new IOException("Guest file bridge disconnected");
+            status(reply.status(), "Cannot open " + path);
+            throw new IOException("Expected one guest file descriptor");
+        });
+    }
+
+    /** Creates an empty file or a directory that does not exist yet. */
+    public void create(String path, boolean directory) throws IOException {
+        document(10, path, (output, input, socket) -> {
+            output.writeByte(directory ? 1 : 0);
+            status(input.readUnsignedByte(), "Cannot create " + path);
+            return null;
+        });
+    }
+
+    /** Removes a file, or a directory with its contents; links are removed, not followed. */
+    public void delete(String path) throws IOException {
+        document(11, path, (output, input, socket) -> {
+            status(input.readUnsignedByte(), "Cannot delete " + path);
+            return null;
+        });
+    }
+
+    /** Renames or moves a document; an existing target is never replaced. */
+    public void rename(String path, String target) throws IOException {
+        byte[] encoded = documentPath(target);
+        document(12, path, (output, input, socket) -> {
+            output.writeInt(encoded.length); output.write(encoded);
+            status(input.readUnsignedByte(), "Cannot rename " + path);
+            return null;
+        });
+    }
+
+    private <T> T document(int operation, String path, DocumentExchange<T> exchange) throws IOException {
+        byte[] encoded = documentPath(path);
+        synchronized (requests) {
+            Connection socket = connection;
+            if (closed || socket == null) throw new IOException("Guest file bridge is not connected");
+            try {
+                var output = new DataOutputStream(socket.getOutputStream());
+                output.writeByte(operation); output.writeInt(encoded.length); output.write(encoded);
+                return exchange.exchange(output, new java.io.DataInputStream(socket.getInputStream()), socket);
+            } catch (GuestFileException error) { throw error; }
+            catch (IOException | RuntimeException error) { close(); throw error; }
+        }
+    }
+
+    private static byte[] documentPath(String path) throws IOException {
+        byte[] encoded = path.getBytes(StandardCharsets.UTF_8);
+        boolean home = path.equals("~") || path.startsWith("~/");
+        if ((!home && !path.startsWith("/")) || path.indexOf('\0') >= 0 || encoded.length > 4096)
+            throw new IOException("Invalid guest document path");
+        return encoded;
+    }
+
+    private static void status(int errno, String message) throws GuestFileException {
+        if (errno != 0) throw new GuestFileException(message + " (" + android.system.Os.strerror(errno) + ")", errno);
+    }
+
+    private static String readPath(java.io.DataInputStream input) throws IOException {
+        int length = input.readInt();
+        if (length <= 0 || length > 4096) throw new IOException("Invalid guest path");
+        byte[] value = new byte[length]; input.readFully(value);
+        String path = new String(value, StandardCharsets.UTF_8);
+        if (path.indexOf('\0') >= 0) throw new IOException("Invalid guest path");
+        return path;
+    }
+
+    private static Document readDocument(java.io.DataInputStream input, boolean listing) throws IOException {
+        int length = input.readInt();
+        if (length == 0 && listing) return null;
+        if (length <= 0 || length > 4096) throw new IOException("Invalid guest document");
+        byte[] name = new byte[length]; input.readFully(name);
+        char type = (char)input.readUnsignedByte();
+        long size = input.readLong(), modified = input.readLong();
+        boolean writable = input.readUnsignedByte() != 0;
+        if (type != 'd' && type != 'f' && type != 'o') throw new IOException("Invalid guest document type");
+        return new Document(new String(name, StandardCharsets.UTF_8), type, size, modified, writable);
     }
 
     @Override public void close() {

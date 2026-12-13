@@ -29,4 +29,5 @@
     <string name="phone_desktop_tile_added">已将“ASL 桌面”添加到系统控制中心</string>
     <string name="phone_desktop_tile_already_added">系统控制中心里已有“ASL 桌面”</string>
     <string name="phone_desktop_tile_unsupported">系统未接受这个开关。请编辑系统控制中心，手动添加“ASL 桌面”。</string>
+    <string name="linux_documents_summary">Linux 文件 · %1$s</string>
 </resources>
