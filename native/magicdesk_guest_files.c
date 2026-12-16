@@ -412,18 +412,23 @@ static int serve_document(int socket, int operation, char *path) {
     }
 }
 
+static int read_path_field(int socket, char *path, size_t capacity) {
+    uint32_t length;
+    if (transfer(socket, &length, sizeof(length), 0)) return -1;
+    size_t size = ntohl(length);
+    if (!size || size >= capacity || transfer(socket, path, size, 0) || memchr(path, 0, size)) return -1;
+    path[size] = 0;
+    return 0;
+}
+
+#include "magicdesk_documents.h"
+
 static int serve(int socket, struct imports *files) {
     for (;;) {
         unsigned char operation;
         if (transfer(socket, &operation, 1, 0)) return 0;
-        unsigned char length[4];
-        if (transfer(socket, length, sizeof(length), 0)) return 0;
-        uint32_t size = (uint32_t)length[0] << 24 | (uint32_t)length[1] << 16
-                | (uint32_t)length[2] << 8 | length[3];
         char path[4097];
-        if (!size || size >= sizeof(path) || transfer(socket, path, size, 0)) return 1;
-        if (memchr(path, 0, size)) return 1;
-        path[size] = 0;
+        if (read_path_field(socket, path, sizeof(path))) return 1;
         if (files->documents) {
             if (operation < 7 || operation > 13 || serve_document(socket, operation, path)) return 1;
             continue;
@@ -498,8 +503,10 @@ int main(int argc, char **argv) {
     int at = 1;
     const char *protocol = NULL;
     int files = 1;
-    int documents = argc == 2 && !strcmp(argv[1], "--documents");
-    int standalone = documents || (argc == 2 && !strcmp(argv[1], "--serve"));
+    int home = argc == 2 && !strcmp(argv[1], "--documents");
+    int standalone = home || (argc == 2 && !strcmp(argv[1], "--serve"));
+    int publication = argc == 4 && !strcmp(argv[1], "--documents")
+            && (!strcmp(argv[2], "ro") || !strcmp(argv[2], "rw"));
     if (at < argc && !strcmp(argv[at], "--session")) {
         if (++at == argc) return 2;
         protocol = argv[at++];
@@ -507,9 +514,9 @@ int main(int argc, char **argv) {
         files = at < argc && !strcmp(argv[at], "--files");
         if (files) ++at;
     }
-    if (!standalone && (at >= argc || strcmp(argv[at++], "--") || at == argc)) {
+    if (!standalone && !publication && (at >= argc || strcmp(argv[at++], "--") || at == argc)) {
         fprintf(stderr, "Usage: guest helper [--session x11|x11-routed|wayland [--files]] -- PROGRAM ARG...\n"
-                "       guest helper --serve | --documents\n");
+                "       guest helper --serve | --documents [ro|rw DIRECTORY]\n");
         return 2;
     }
     if (!files) {
@@ -523,7 +530,7 @@ int main(int argc, char **argv) {
         fprintf(stderr, "Guest file bridge requires its session environment and -- PROGRAM ARG...\n");
         return 2;
     }
-    int socketFd = connect_bridge(endpoint, standalone && !documents);
+    int socketFd = connect_bridge(endpoint, standalone && !home);
     if (socketFd < 0 || transfer(socketFd, (void *)token, 64, 1)) {
         perror("Guest file bridge connection"); return 1;
     }
@@ -535,7 +542,8 @@ int main(int argc, char **argv) {
     if (setsockopt(socketFd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout))) return 1;
     unsetenv("MAGICDESK_GUEST_FILES_TOKEN");
     unsetenv("MAGICDESK_GUEST_FILES_SOCKET");
-    if (standalone) return run_worker_mode(socketFd, getppid(), !documents, documents);
+    if (publication) return serve_documents(socketFd, argv[3], !strcmp(argv[2], "rw"));
+    if (standalone) return run_worker_mode(socketFd, getppid(), !home, home);
     pid_t parent = getpid();
     pid_t worker = fork();
     if (worker < 0) { perror("Guest file bridge fork"); return 1; }

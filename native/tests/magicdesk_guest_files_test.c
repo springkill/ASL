@@ -174,7 +174,7 @@ static void document_operand(int socket, unsigned char operation, const char *pa
 }
 
 /* Reads records until the end marker; returns the count and the record named want. */
-static int document_list(int socket, const char *want, unsigned char *type, uint64_t *size, unsigned char *writable) {
+static int home_list(int socket, const char *want, unsigned char *type, uint64_t *size, unsigned char *writable) {
     int count = 0;
     for (;;) {
         unsigned char header[4]; assert(!transfer(socket, header, sizeof(header), 0));
@@ -191,7 +191,7 @@ static int document_list(int socket, const char *want, unsigned char *type, uint
     }
 }
 
-static int document_open(int socket, const char *path, unsigned char mode, int expected) {
+static int home_open(int socket, const char *path, unsigned char mode, int expected) {
     send_request(socket, 9, path);
     assert(!transfer(socket, &mode, 1, 1));
     unsigned char status;
@@ -219,29 +219,29 @@ static void document_files(void) {
         _exit(run_worker_mode(sockets[1], getppid(), 0, 1));
     }
     close(sockets[1]);
-    send_request(sockets[0], 13, "."); read_path(sockets[0], path);
+    send_request(sockets[0], 13, "~"); read_path(sockets[0], path);
     assert(!strcmp(path, home));
     document_operand(sockets[0], 10, "~/folder", 1, 0);
     document_operand(sockets[0], 10, "~/folder/a ' file", 0, 0);
     document_operand(sockets[0], 10, "~/folder/a ' file", 0, EEXIST);
-    int fd = document_open(sockets[0], "~/folder/a ' file", 1, 0);
+    int fd = home_open(sockets[0], "~/folder/a ' file", 1, 0);
     assert(write(fd, "written", 7) == 7); close(fd);
-    fd = document_open(sockets[0], "~/folder/a ' file", 2, 0);
+    fd = home_open(sockets[0], "~/folder/a ' file", 2, 0);
     assert(write(fd, "!", 1) == 1); close(fd);
     snprintf(path, sizeof(path), "%s/folder/a ' file", home);
-    fd = document_open(sockets[0], path, 0, 0);
+    fd = home_open(sockets[0], path, 0, 0);
     char bytes[16] = {0}; assert(read(fd, bytes, sizeof(bytes)) == 8 && !memcmp(bytes, "written!", 8)); close(fd);
-    document_open(sockets[0], "~/folder", 0, EISDIR);
-    document_open(sockets[0], "~/missing", 0, ENOENT);
-    document_open(sockets[0], "relative", 0, EINVAL);
+    home_open(sockets[0], "~/folder", 0, EISDIR);
+    home_open(sockets[0], "~/missing", 0, ENOENT);
+    home_open(sockets[0], "relative", 0, EINVAL);
     unsigned char type = 0, writable = 0; uint64_t size = 0;
     send_request(sockets[0], 7, "~/folder"); document_status(sockets[0], 0);
-    assert(document_list(sockets[0], "a ' file", &type, &size, &writable) == 1);
+    assert(home_list(sockets[0], "a ' file", &type, &size, &writable) == 1);
     assert(type == 'f' && size == 8 && writable);
     snprintf(path, sizeof(path), "%s/folder/dangling", home);
     assert(!symlink("/nonexistent/target", path));
     send_request(sockets[0], 7, "~/folder"); document_status(sockets[0], 0);
-    assert(document_list(sockets[0], "dangling", &type, &size, &writable) == 2 && type == 'o');
+    assert(home_list(sockets[0], "dangling", &type, &size, &writable) == 2 && type == 'o');
     send_request(sockets[0], 7, "~/folder/a ' file"); document_status(sockets[0], ENOTDIR);
     send_request(sockets[0], 8, "~/folder"); document_status(sockets[0], 0);
     /* A stat reply is one record without an end marker. */
