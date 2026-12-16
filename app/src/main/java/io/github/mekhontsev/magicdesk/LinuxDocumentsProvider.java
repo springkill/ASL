@@ -10,7 +10,6 @@ import android.provider.DocumentsContract.Root;
 import android.provider.DocumentsProvider;
 import android.system.OsConstants;
 import android.webkit.MimeTypeMap;
-import io.github.mekhontsev.magicdesk.documents.GuestFileChannel;
 import io.github.mekhontsev.magicdesk.hosted.GuestFileBridge;
 import java.io.FileNotFoundException;
 import java.io.IOException;
@@ -146,8 +145,8 @@ public final class LinuxDocumentsProvider extends DocumentsProvider {
                 try {
                     files.create(candidate.path, directory);
                     return candidate;
-                } catch (GuestFileChannel.Rejected exists) {
-                    if (exists.errno != OsConstants.EEXIST || attempt == 100) throw exists;
+                } catch (GuestFileBridge.GuestFileException exists) {
+                    if (exists.errno() != OsConstants.EEXIST || attempt == 100) throw exists;
                 }
             }
         });

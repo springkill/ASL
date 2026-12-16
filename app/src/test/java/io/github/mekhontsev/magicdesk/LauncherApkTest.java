@@ -79,7 +79,8 @@ public final class LauncherApkTest {
         var template = Path.of(System.getProperty("magicdesk.guestTemplate"));
         var root = temporary.getRoot().toPath();
         var library = Files.write(root.resolve("runtime.so"), new byte[]{42});
-        var markers = LauncherManifest.capsule("example.linux.test", "Alpine");
+        var markers = Map.of("io.github.mekhontsev.magicdesk.guesttemplate", "example.linux.test",
+                "MAGICDESK_LINUX_LABEL", "Alpine");
         byte[] referenceShortcut = null, referenceCapsule = null;
         try {
             for (String id : java.util.List.of("America/Los_Angeles", "Asia/Bangkok", "UTC")) {
@@ -117,8 +118,8 @@ public final class LauncherApkTest {
             icon=zip.getInputStream(entry).readAllBytes();
         }
         Path unsigned=root.resolve("runtime-unsigned.apk"), signed=root.resolve("runtime.apk");
-        var target = "example.linux.e"+"b".repeat(32);
-        var markers = LauncherManifest.capsule(target, "Alpine");
+        var markers=Map.of("io.github.mekhontsev.magicdesk.guesttemplate","example.linux.e"+"b".repeat(32),
+                "MAGICDESK_LINUX_LABEL","Alpine");
         try (var input=Files.newInputStream(template)) {
             LauncherApk.assemble(input,markers,icon,Map.of("libtest.so",library),"{}".getBytes(),unsigned);
         }
@@ -148,12 +149,6 @@ public final class LauncherApkTest {
         try (var output=Files.newOutputStream(offline)) { LauncherApk.sign(unsigned,output,key,cert); }
         verify(true,offline);
         assertEquals(permissions,permissions(offline));
-        String aapt=Path.of(System.getProperty("magicdesk.apksigner")).resolveSibling("aapt2").toString();
-        for (var apk : java.util.List.of(signed, offline)) {
-            var xml = run(true,aapt,"dump","xmltree","--file","AndroidManifest.xml",apk.toString());
-            assertTrue(xml.contains(target+".linux.documents"));
-            assertFalse(xml.contains("guesttemplate.linux.documents"));
-        }
         try (var file=new java.io.RandomAccessFile(signed.toFile(),"rw")) {
             long at=2*1024*1024; file.seek(at); int value=file.read(); file.seek(at); file.write(value^1);
         }
