@@ -19,6 +19,15 @@ public final class LauncherApkTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
     private Path template() { return Path.of(System.getProperty("magicdesk.launcherTemplate")); }
 
+    private static void checkHomeAuthority(Path apk, String name) throws Exception {
+        try (var zip = new ZipFile(apk.toFile())) {
+            byte[] xml = zip.getInputStream(zip.getEntry("AndroidManifest.xml")).readAllBytes();
+            String pool = new String(xml, java.nio.charset.StandardCharsets.UTF_16LE);
+            assertTrue(pool.contains(name + ".linux-documents"));
+            assertFalse(pool.contains("io.github.mekhontsev.magicdesk.guesttemplate.linux-documents"));
+        }
+    }
+
     private byte[] apk(String label) throws Exception {
         byte[] icon;
         try (var zip = new ZipFile(template().toFile())) {
@@ -79,8 +88,7 @@ public final class LauncherApkTest {
         var template = Path.of(System.getProperty("magicdesk.guestTemplate"));
         var root = temporary.getRoot().toPath();
         var library = Files.write(root.resolve("runtime.so"), new byte[]{42});
-        var markers = Map.of("io.github.mekhontsev.magicdesk.guesttemplate", "example.linux.test",
-                "MAGICDESK_LINUX_LABEL", "Alpine");
+        var markers = LauncherManifest.linuxApplication("example.linux.test", "Alpine");
         byte[] referenceShortcut = null, referenceCapsule = null;
         try {
             for (String id : java.util.List.of("America/Los_Angeles", "Asia/Bangkok", "UTC")) {
@@ -118,8 +126,8 @@ public final class LauncherApkTest {
             icon=zip.getInputStream(entry).readAllBytes();
         }
         Path unsigned=root.resolve("runtime-unsigned.apk"), signed=root.resolve("runtime.apk");
-        var markers=Map.of("io.github.mekhontsev.magicdesk.guesttemplate","example.linux.e"+"b".repeat(32),
-                "MAGICDESK_LINUX_LABEL","Alpine");
+        String packageName = "example.linux.e" + "b".repeat(32);
+        var markers = LauncherManifest.linuxApplication(packageName, "Alpine");
         try (var input=Files.newInputStream(template)) {
             LauncherApk.assemble(input,markers,icon,Map.of("libtest.so",library),"{}".getBytes(),unsigned);
         }
@@ -138,6 +146,7 @@ public final class LauncherApkTest {
         try (var files=Files.list(limited.directory(root.toFile()).toPath())) { assertEquals(0,files.count()); }
         try (var output=Files.newOutputStream(signed)) { LauncherApk.sign(unsigned,output,key,cert); }
         verify(true,signed);
+        checkHomeAuthority(signed, packageName);
         var permissions=permissions(signed);
         assertTrue(permissions.remove("uses-permission: name='android.permission.INTERNET'"));
         assertTrue(permissions.remove("uses-permission: name='android.permission.ACCESS_LOCAL_NETWORK'"));
@@ -149,6 +158,7 @@ public final class LauncherApkTest {
         try (var output=Files.newOutputStream(offline)) { LauncherApk.sign(unsigned,output,key,cert); }
         verify(true,offline);
         assertEquals(permissions,permissions(offline));
+        checkHomeAuthority(offline, packageName);
         try (var file=new java.io.RandomAccessFile(signed.toFile(),"rw")) {
             long at=2*1024*1024; file.seek(at); int value=file.read(); file.seek(at); file.write(value^1);
         }

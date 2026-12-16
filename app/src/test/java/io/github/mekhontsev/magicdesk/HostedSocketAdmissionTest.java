@@ -5,7 +5,7 @@ import org.junit.Test;
 
 public final class HostedSocketAdmissionTest {
     @Test public void transferOwnsDescriptorsAcrossQueueFailureAndShutdown() throws Exception {
-        String source = Path.of("../hosted-runtime/src/main/java/io/github/mekhontsev/magicdesk/hosted/HostedSocketAdmission.java")
+        String source = Path.of("../connection-runtime/src/main/java/io/github/mekhontsev/magicdesk/hosted/HostedSocketAdmission.java")
                 .toAbsolutePath().toString();
         RuntimeSourceFixture.verify(RuntimeSourceFixture.methods(source, "offer", "close", "discard") + """
             static class ParcelFileDescriptor implements Closeable {

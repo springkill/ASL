@@ -1,5 +1,6 @@
 package io.github.mekhontsev.magicdesk.guestapp;
 
+import io.github.mekhontsev.magicdesk.LinuxDocumentServers;
 import io.github.mekhontsev.magicdesk.OperationResources;
 import java.io.IOException;
 import java.io.InputStream;
@@ -37,9 +38,11 @@ final class EnvironmentArchives {
         try (java.io.Closeable stage=() -> removeStage(directory)) {
             if (source!=null) copy(source,() -> Files.newOutputStream(archive),resources);
             requireActive(resources);
-            run(command.create(source==null ? "backup" : "restore",
-                    (source==null ? store : archive).toString(),
-                    (source==null ? archive : store).toString()),log,resources);
+            try (var reservation=source==null ? LinuxDocumentServers.reserveForArchive(CapsuleHome.KEY) : null) {
+                run(command.create(source==null ? "backup" : "restore",
+                        (source==null ? store : archive).toString(),
+                        (source==null ? archive : store).toString()),log,resources);
+            }
             if (destination!=null) copy(() -> Files.newInputStream(archive),destination,resources);
         }
     }

@@ -110,6 +110,16 @@ Use `umount '/mnt/android/Projects'` for the current Linux namespace. To stop
 mounting a folder in future sessions, select its row in **Android folders** and
 choose **Forget**. Neither action deletes provider files.
 
+**Between independent Capsules.** In the receiving Capsule, open **Android
+folders**. In the file picker, open the locations menu, choose the other
+Capsule and select a subdirectory such as `Projects`. Grant access, then select
+**Read only** or **Read and write**. The next terminal sees the selected
+folder under `/mnt/android`. Use **Forget** in the receiver to remove its
+connection. The source Capsule keeps its files and its home entry in Files.
+The two APKs have separate Android identities and need no running ASL session.
+A Capsule cannot connect its own home back to itself. For an older Capsule,
+export an update from the same source and install it over the existing app.
+
 These mounts expose documents, not a POSIX backing store for a distribution.
 Provider capabilities determine which edits are possible. Atomic replacement,
 recursive deletion through `rmdir`, Unix ownership and executable files are not
@@ -127,29 +137,33 @@ caller's mask.
 
 ## Linux Files In Android
 
-Android's **Files** app and every app that opens Android's document picker
-list each installed User environment as its own location, titled with the
-environment name. A Shell environment appears while the Shell executor is
-running. The location opens the home directory of the environment's default
-Linux user. Android can browse,
+Android's **Files** app lists each installed User environment as a location
+titled with the environment name. A Shell environment appears while the Shell executor is
+running. A standalone Capsule exported with this version adds its own location
+after a successful Linux restore. The location opens the home directory of
+the environment's default Linux user. Android can browse,
 open, copy in and out, create, rename, move within the environment and delete
 there, and **Show hidden files** in **Files** reveals dotfiles. The files
 remain in the Linux environment; Android receives descriptors for the same files
 Linux uses, not copies.
 
-`LinuxDocumentsProvider` owns this view. It starts
+`LinuxHomeProvider` implements this view for ASL and standalone Capsules. It starts
 `libmagicdesk_guest_files.so --documents` in the selected environment through
 `shroot exec`, with the APK's native library directory mounted read-only at
 `/tmp/magicdesk-helpers`, and exchanges requests over an authenticated private
 socket. Paths are resolved inside Linux, so symbolic links follow the guest's
-view; a dangling link is listed but cannot be opened. New files and folders
-use the Linux creation mask described below. The helper stops after five minutes without requests. Deleting a
-top-level system directory such as `/usr` is refused. Termux environments are
-not offered.
+view. A dangling link is listed but cannot be opened. The Capsule file helper
+does not attach folders from its terminal. The helper stops after five
+minutes without requests. Capsule backup and export close an idle helper
+before the native backup starts. A file operation in progress must finish
+first. The location becomes available again once the native backup ends.
+Deleting a top-level system directory such as `/usr` is refused. Termux
+environments are not offered.
 
-Android's system document picker on some firmware, such as ColorOS, shows
-only its own storage. The **Files** app (`com.android.documentsui`) and apps
-using the standard picker still show the Linux locations.
+Some file managers show only local storage. **Android folders** prefers a
+system picker that can browse document providers and otherwise opens the
+default picker. If background startup is restricted, open the source Capsule
+once and reopen the picker.
 
 ## Optional MagicDesk Connection
 

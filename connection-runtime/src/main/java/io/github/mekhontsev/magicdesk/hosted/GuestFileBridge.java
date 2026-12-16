@@ -250,7 +250,7 @@ public final class GuestFileBridge implements Closeable {
 
     /** The guest user's home directory. */
     public String home() throws IOException {
-        return document(13, ".", (output, input, socket) -> {
+        return document(13, "~", (output, input, socket) -> {
             status(input.readUnsignedByte(), "Cannot resolve the home directory");
             String home = readPath(input);
             if (!home.startsWith("/")) throw new IOException("Invalid home directory");
