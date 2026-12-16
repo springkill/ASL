@@ -23,7 +23,7 @@ android {
 }
 
 dependencies {
-    implementation project(':connection-runtime')
+    api project(':connection-runtime')
     testImplementation 'junit:junit:4.13.2'
 }
 

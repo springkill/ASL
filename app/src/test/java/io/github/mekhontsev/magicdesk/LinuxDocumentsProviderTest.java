@@ -52,7 +52,7 @@ public final class LinuxDocumentsProviderTest {
     }
 
     @Test public void theServerRunsTheMountedHelperInsideTheEnvironment() {
-        String command = LinuxDocumentServers.command("/data/linux/it's");
+        String command = LinuxDocumentsProvider.command("/data/linux/it's");
         assertTrue(command, command.startsWith("exec shroot exec '/data/linux/it'\"'\"'s' --bind-ro-create "));
         assertTrue(command, command.endsWith(" -- '/tmp/magicdesk-helpers/libmagicdesk_guest_files.so' --documents"));
         assertTrue(command, command.contains("--env \"MAGICDESK_GUEST_FILES_TOKEN=$MAGICDESK_GUEST_FILES_TOKEN\""));
