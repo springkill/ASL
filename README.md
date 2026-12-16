@@ -28,7 +28,7 @@ Running Linux with Shroot requires a Linux 5.15+ host kernel.**
 - **Standalone Linux Capsule:** [package an installed distribution as an Android app](#a-linux-distribution-as-its-own-android-app).
   It gets its own Android UID, files and terminal and runs without ASL or a VM.
 
-[Releases](https://github.com/springkill/magicdesk/releases) |
+[Releases](https://github.com/springkill/ASL/releases) |
 [Getting started](docs/getting-started.md) |
 [Documentation](docs/README.md)
 
@@ -515,7 +515,7 @@ See [automation](docs/automation.md) and [external commands](docs/run-command.md
 
 ## Downloads
 
-- [ASL releases](https://github.com/springkill/magicdesk/releases): APKs built
+- [ASL releases](https://github.com/springkill/ASL/releases): APKs built
   from this repository's `main` branch.
 - Build from source with the instructions in [CONTRIBUTING.md](CONTRIBUTING.md).
   ASL uses the package `io.github.springkill.asl` and installs beside MagicDesk.
