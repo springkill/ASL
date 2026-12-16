@@ -9,8 +9,7 @@ import java.util.UUID;
 final class GuestLaunchSettings {
     static final String DIR=".magicdesk-launch";
     final CommandExecution execution;
-    final String store;
-    private final String directory,base;
+    private final String directory,base,store;
     static String scope(Context context,GuestEnvironmentCatalog.Entry entry) {
         return new CommandExecution(context,entry.backend()).scope+":"+entry.store();
     }
