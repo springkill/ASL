@@ -8,4 +8,5 @@
     <string name="folder_forget">忘记此连接</string>
     <string name="folder_forget_message">新会话将不再挂载 %1$s。Android 中的文件不会被删除。</string>
     <string name="folder_next">新会话：%1$s</string>
+    <string name="folder_own_home">这个文件夹已在当前 Capsule 中。请从其他位置选择文件夹。</string>
 </resources>

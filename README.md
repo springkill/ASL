@@ -373,6 +373,8 @@ Choose [**Android folders**](docs/linux-applications.md#android-folders) to set
 this up in a standalone Linux APK or a MagicDesk Shroot **User** or **Shell**
 environment. New sessions mount your selections under `/mnt/android`.
 Each folder defaults to read-only, and the choices are saved per environment.
+To share a project between independent Capsules, use this same picker in the
+receiving Capsule and select the project under the other Capsule's home.
 
 An APK for offline work can be built **without Android network permissions**.
 For a network-enabled environment, [network settings](docs/linux-applications.md#network-access)

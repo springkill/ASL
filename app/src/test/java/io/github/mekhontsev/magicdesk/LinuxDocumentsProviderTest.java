@@ -27,6 +27,19 @@ public final class LinuxDocumentsProviderTest {
         assertFalse(LinuxDocumentsProvider.Id.parse("shell:2f0c6b2e-3a51-4a59-8c1f-2d8c1b9e0a11:~").contains(file));
     }
 
+    @Test public void capsuleSelectionsStayWithinTheChosenSubdirectory() throws Exception {
+        var home = LinuxHomeProvider.Id.parse("capsule:home:~");
+        var project = home.child("Projects");
+        var file = project.child("资料:1.txt");
+        assertTrue(project.contains(LinuxHomeProvider.Id.parse(file.toString())));
+        assertFalse(project.contains(home));
+        assertFalse(project.contains(home.child("Projects-old")));
+        assertFalse(project.contains(home.child("private-note")));
+        assertFalse(project.contains(LinuxHomeProvider.Id.parse(ENVIRONMENT + ":~/Projects")));
+        for (String child : new String[]{"", ".", "..", "../other", "a//b", "a/../b", "a\0b"})
+            assertThrows(FileNotFoundException.class, () -> LinuxHomeProvider.Id.parse(project + "/" + child));
+    }
+
     @Test public void malformedDocumentsAndNamesAreRejected() {
         for (String id : new String[] {"", "app", ENVIRONMENT, ENVIRONMENT + ":relative", ENVIRONMENT + ":~user"})
             assertThrows(id, FileNotFoundException.class, () -> LinuxDocumentsProvider.Id.parse(id));

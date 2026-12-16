@@ -1,6 +1,7 @@
 package io.github.mekhontsev.magicdesk.guestapp;
 
 import static org.junit.Assert.*;
+import io.github.mekhontsev.magicdesk.LinuxDocumentServers;
 import io.github.mekhontsev.magicdesk.OperationResources;
 import java.io.*;
 import java.nio.file.*;
@@ -36,6 +37,21 @@ public class EnvironmentArchivesTest {
             assertArrayEquals(bytes,Files.readAllBytes(store.resolve("payload")));
         }
     }
+    @Test public void backupReopensHomeBeforeCopyingTheArchiveToAndroid() throws Exception {
+        Path cache=temporary.newFolder("cache").toPath();
+        var bytes=new ByteArrayOutputStream();
+        try (var resources=new OperationResources()) {
+            EnvironmentArchives.backup(cache,Path.of("/unused"),() -> {
+                try (var reopened=LinuxDocumentServers.reserveForArchive(CapsuleHome.KEY)) { return bytes; }
+            },arguments -> {
+                assertThrows(IOException.class,() -> LinuxDocumentServers.reserveForArchive(CapsuleHome.KEY));
+                return command("printf backup > \"$3\"").create(arguments);
+            },resources);
+        }
+        assertEquals("backup",bytes.toString(java.nio.charset.StandardCharsets.UTF_8));
+        empty(cache);
+    }
+
     @Test public void nativeFailureDoesNotOpenDestinationAndRemovesPrivateStaging() throws Exception {
         Path cache=temporary.newFolder("cache").toPath();
         var opened=new AtomicBoolean();

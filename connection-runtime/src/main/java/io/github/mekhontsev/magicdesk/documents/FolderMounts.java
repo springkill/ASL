@@ -4,6 +4,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.provider.DocumentsContract;
+import io.github.mekhontsev.magicdesk.LinuxHomeProvider;
+import io.github.mekhontsev.magicdesk.connections.R;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -96,9 +98,14 @@ public final class FolderMounts {
             clean = clean.substring(0, clean.offsetByCodePoints(clean.length(), -1));
         return clean;
     }
-    public Mount remember(String scope, Uri tree, String label, int offered, boolean writable) throws IOException {
+    void checkTree(String scope, Uri tree) throws IOException {
         if (!DocumentsContract.isTreeUri(tree) || !"content".equals(tree.getScheme()) || scope.isBlank() || scope.contains("\n"))
             throw new IOException("Invalid folder");
+        if (INDEPENDENT.equals(scope) && (app.getPackageName() + LinuxHomeProvider.SUFFIX).equals(tree.getAuthority()))
+            throw new IOException(app.getString(R.string.folder_own_home));
+    }
+    public Mount remember(String scope, Uri tree, String label, int offered, boolean writable) throws IOException {
+        checkTree(scope, tree);
         int needed = READ | (writable ? WRITE : 0);
         if ((offered & needed) != needed) throw new IOException("The provider did not grant the requested access");
         synchronized (LOCK) {

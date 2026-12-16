@@ -9,17 +9,40 @@ import java.io.Closeable;
 import java.io.IOException;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 /**
  * File servers inside Linux environments for {@link LinuxHomeProvider}: one guest file
  * helper per environment, started on first use with that environment's executor and user and
  * stopped after it has been idle, so an unused environment keeps no running launch.
  */
-final class LinuxDocumentServers {
+public final class LinuxDocumentServers {
     /** Idle lifetime of a server; the next request starts it again. */
     private static final long IDLE_MILLIS = 5 * 60_000;
     private static final class Main { static final Handler HANDLER = new Handler(Looper.getMainLooper()); }
     private static final Map<String, Server> SERVERS = new HashMap<>();
+
+    private static final Map<String, Object> ARCHIVES = new HashMap<>();
+
+    /** A backup needs exclusive access to the store. Only retire an idle helper,
+     * and prevent a Files refresh from reopening this home during the backup. */
+    public static Closeable reserveForArchive(String key) throws IOException {
+        var token = new Object();
+        Server server;
+        synchronized (SERVERS) {
+            if (ARCHIVES.putIfAbsent(key, token) != null) throw new IOException("Linux backup in progress");
+            server = SERVERS.get(key);
+        }
+        Closeable release = () -> { synchronized (SERVERS) { ARCHIVES.remove(key, token); } };
+        try {
+            if (server != null) server.retire();
+            return release;
+        } catch (IOException | RuntimeException | Error failure) {
+            release.close();
+            throw failure;
+        }
+    }
 
     interface Operation<T> { T run(GuestFileBridge files) throws IOException; }
 
@@ -27,6 +50,7 @@ final class LinuxDocumentServers {
     static <T> T call(Home environment, Operation<T> operation) throws IOException {
         final Server server;
         synchronized (SERVERS) {
+            if (ARCHIVES.containsKey(environment.key())) throw new IOException("Linux backup in progress");
             server = SERVERS.computeIfAbsent(environment.key(), key -> new Server(environment));
         }
         GuestFileBridge files = server.started();
@@ -40,11 +64,14 @@ final class LinuxDocumentServers {
         private GuestFileBridge files;
         private Closeable admission, command;
         private volatile String exit = "";
+        private final CountDownLatch exited = new CountDownLatch(1);
+        private boolean retired;
         private int active;
 
         Server(Home environment) { this.environment = environment; }
 
         synchronized GuestFileBridge started() throws IOException {
+            if (retired) throw new IOException("Linux file helper is stopping");
             active++;
             Main.HANDLER.removeCallbacks(idle);
             if (files != null) return files;
@@ -76,6 +103,7 @@ final class LinuxDocumentServers {
             admission = socket;
             command = execution.launcher().start(socket.name, token, reason -> {
                 exit = reason;
+                exited.countDown();
                 ended(channel);
             });
             try { channel.awaitReady(); }
@@ -94,7 +122,29 @@ final class LinuxDocumentServers {
         }
 
         private synchronized void idle() {
-            if (active == 0) stop();
+            if (!retired && active == 0) stop();
+        }
+
+        private void retire() throws IOException {
+            synchronized (this) {
+                if (active != 0) throw new IOException("Linux files are in use");
+                retired = true;
+                if (files == null) {
+                    synchronized (SERVERS) { SERVERS.remove(environment.key(), this); }
+                    return;
+                }
+                Main.HANDLER.removeCallbacks(idle);
+                files.close();
+            }
+            try {
+                // EVENT_WAIT: the helper's exit releases its store lock. Timeout fails the backup.
+                if (!exited.await(10, TimeUnit.SECONDS)) throw new IOException("Linux file helper did not exit");
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new IOException("Interrupted closing Linux files", interrupted);
+            } finally {
+                stop();
+            }
         }
 
         private void ended(GuestFileBridge channel) {
@@ -103,6 +153,7 @@ final class LinuxDocumentServers {
         }
 
         private synchronized void stop() {
+            retired = true;
             Main.HANDLER.removeCallbacks(idle);
             var stopped = files;
             files = null;

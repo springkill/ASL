@@ -11,6 +11,13 @@ import java.util.Map;
 final class LauncherManifest {
     private static final int MAX_BYTES = 256 * 1024;
 
+    static Map<String, String> linuxApplication(String applicationId, String label) {
+        String template = "io.github.mekhontsev.magicdesk.guesttemplate";
+        String suffix = LinuxHomeProvider.SUFFIX;
+        return Map.of(template, applicationId, "MAGICDESK_LINUX_LABEL", label,
+                template + suffix, applicationId + suffix);
+    }
+
     static byte[] replace(byte[] xml, Map<String, String> replacements) throws IOException {
         if (xml.length < 8 || xml.length > MAX_BYTES) throw invalid();
         var in = ByteBuffer.wrap(xml).order(ByteOrder.LITTLE_ENDIAN);

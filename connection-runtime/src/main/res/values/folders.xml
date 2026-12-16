@@ -8,4 +8,5 @@
     <string name="folder_forget">Forget connection</string>
     <string name="folder_forget_message">New sessions will no longer mount %1$s. Files in Android are not deleted.</string>
     <string name="folder_next">New sessions: %1$s</string>
+    <string name="folder_own_home">This folder is already in this Capsule. Choose a folder from another location.</string>
 </resources>

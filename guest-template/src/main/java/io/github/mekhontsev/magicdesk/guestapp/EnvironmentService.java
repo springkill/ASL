@@ -81,7 +81,7 @@ public final class EnvironmentService extends Service implements ConsoleTerminal
         if (intent != null && "stop".equals(intent.getAction())) { shutdown(); stopSelf(); }
         return START_NOT_STICKY;
     }
-    Path store() { return getDataDir().toPath().resolve("linux"); }
+    Path store() { return EnvironmentCommand.store(this); }
     boolean installed() { return Files.isDirectory(store()); }
     boolean active() { return operation != null; }
     boolean closed() { return closed; }
@@ -100,23 +100,7 @@ public final class EnvironmentService extends Service implements ConsoleTerminal
     }
 
     private ProcessBuilder command(String... arguments) throws IOException {
-        String nativeDir=getApplicationInfo().nativeLibraryDir;
-        var words=new java.util.ArrayList<String>();
-        words.add(nativeDir+"/libshroot_cli.so");
-        words.addAll(java.util.List.of("--parent-pid",Integer.toString(android.os.Process.myPid())));
-        words.addAll(java.util.List.of(arguments));
-        return environment(new ProcessBuilder(words));
-    }
-    private ProcessBuilder environment(ProcessBuilder builder) throws IOException {
-        Path temp=Files.createDirectories(getCacheDir().toPath().resolve("tmp"));
-        builder.directory(getDataDir());
-        builder.environment().remove("LD_PRELOAD"); builder.environment().remove("LD_LIBRARY_PATH");
-        builder.environment().put("HOME",getDataDir().toString());
-        builder.environment().put("TMPDIR",temp.toString());
-        builder.environment().put("PATH","/system/bin");
-        builder.environment().put("TERM","xterm-256color");
-        builder.environment().put("COLORTERM","truecolor");
-        return builder;
+        return EnvironmentCommand.command(this, arguments);
     }
 
     enum Archive { IMPORT, BACKUP, TRANSFER }
@@ -130,9 +114,11 @@ public final class EnvironmentService extends Service implements ConsoleTerminal
         work.execute(() -> {
             Exception failure=null;
             try {
-                if (restore) EnvironmentArchives.restore(getCacheDir().toPath(),store(),
-                        () -> getContentResolver().openInputStream(uri),this::command,resources);
-                else if (action==Archive.TRANSFER) CapsuleExportFolder.write(getContentResolver(),uri,
+                if (restore) {
+                    EnvironmentArchives.restore(getCacheDir().toPath(),store(),
+                            () -> getContentResolver().openInputStream(uri),this::command,resources);
+                    io.github.mekhontsev.magicdesk.LinuxHomeProvider.notifyRoots(this);
+                } else if (action==Archive.TRANSFER) CapsuleExportFolder.write(getContentResolver(),uri,
                         getApplicationInfo().loadLabel(getPackageManager()).toString(),getCacheDir().toPath(),store(),
                         Path.of(getApplicationInfo().sourceDir),this::command,resources);
                 else EnvironmentArchives.backup(getCacheDir().toPath(),store(),
@@ -189,7 +175,7 @@ public final class EnvironmentService extends Service implements ConsoleTerminal
                             "exec "+helper+" --connected-login \"$SHELL\" -l"));
                 }
                 String startup=EnvironmentCommand.terminal(nativeDir+"/libshroot_cli.so",store().toString(),bindings);
-                pty=new NativePtyProcess(environment(new ProcessBuilder(nativeDir+"/libmagicdesk_pty_bridge.so",
+                pty=new NativePtyProcess(EnvironmentCommand.environment(this, new ProcessBuilder(nativeDir+"/libmagicdesk_pty_bridge.so",
                         Integer.toString(rows),Integer.toString(columns),getDataDir().toString(),
                         nativeDir+"/libmagicdesk_mksh.so",startup)),resources);
                 if (resources.isClosed()) { pty.close(); return; }

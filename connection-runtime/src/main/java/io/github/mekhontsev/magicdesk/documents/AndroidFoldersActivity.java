@@ -3,6 +3,8 @@ package io.github.mekhontsev.magicdesk.documents;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.provider.DocumentsContract;
 import android.net.Uri;
 import android.os.Bundle;
 import android.widget.SimpleAdapter;
@@ -78,9 +80,23 @@ public class AndroidFoldersActivity extends Activity {
     private record Display(List<FolderMounts.Status> rows,List<java.util.Map<String,String>> labels) { }
     private void pick() {
         picking=true;
-        try { startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
-                FolderMounts.READ|FolderMounts.WRITE|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION),1); }
+        try { startActivityForResult(treePicker(), 1); }
         catch (RuntimeException e) { picking=false; error(e); }
+    }
+
+    private Intent treePicker() {
+        var tree = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
+                FolderMounts.READ|FolderMounts.WRITE|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        // A default file manager may only show device storage. Prefer a system tree
+        // picker that also browses DocumentsProvider roots, including Linux homes.
+        var roots = new Intent(Intent.ACTION_VIEW).setType(DocumentsContract.Root.MIME_TYPE_ITEM);
+        var flags = PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY | PackageManager.MATCH_SYSTEM_ONLY);
+        var packages = getPackageManager();
+        for (var browser : packages.queryIntentActivities(roots, flags)) {
+            var candidate = new Intent(tree).setPackage(browser.activityInfo.packageName);
+            if (packages.resolveActivity(candidate, flags) != null) return candidate;
+        }
+        return tree;
     }
     @Override protected void onActivityResult(int request,int result,Intent data) {
         super.onActivityResult(request,result,data);
@@ -91,6 +107,8 @@ public class AndroidFoldersActivity extends Activity {
                 (FolderMounts.READ|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)) {
             error(new IllegalArgumentException("This provider did not grant persistent read access")); return;
         }
+        try { catalog.checkTree(scope, data.getData()); }
+        catch (java.io.IOException invalid) { error(invalid); return; }
         offered=data.getFlags(); pending=data.getData(); writeSelected=false; access();
     }
     private void access() {

@@ -16,10 +16,14 @@ public final class LinuxDocumentsProvider extends LinuxHomeProvider {
     private volatile Catalog environments;
     private final java.util.concurrent.atomic.AtomicLong refreshed = new java.util.concurrent.atomic.AtomicLong();
 
+    static String key(GuestEnvironmentCatalog.Entry entry) {
+        return entry.backend().wireName + ":" + entry.id();
+    }
+
     private Catalog catalog(List<GuestEnvironmentCatalog.Entry> entries) {
         var context = getContext();
         return new Catalog(entries, entries.stream().map(environment ->
-                new Home(environment.backend().wireName + ":" + environment.id(), environment.name(),
+                new Home(key(environment), environment.name(),
                         context.getString(R.string.linux_documents_summary, context.getString(environment.backend().title())),
                         () -> backend(environment))).toList());
     }

@@ -219,7 +219,7 @@ static void document_files(void) {
         _exit(run_worker_mode(sockets[1], getppid(), 0, 1));
     }
     close(sockets[1]);
-    send_request(sockets[0], 13, "."); read_path(sockets[0], path);
+    send_request(sockets[0], 13, "~"); read_path(sockets[0], path);
     assert(!strcmp(path, home));
     document_operand(sockets[0], 10, "~/folder", 1, 0);
     document_operand(sockets[0], 10, "~/folder/a ' file", 0, 0);

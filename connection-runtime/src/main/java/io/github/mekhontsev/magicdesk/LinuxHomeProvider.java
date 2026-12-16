@@ -44,10 +44,13 @@ public abstract class LinuxHomeProvider extends DocumentsProvider {
     record Id(String environment, String path) {
         static Id parse(String documentId) throws FileNotFoundException {
             int backend = documentId.indexOf(':'), environment = backend < 0 ? -1 : documentId.indexOf(':', backend + 1);
-            if (environment < 0) throw new FileNotFoundException("Unknown document " + documentId);
+            if (backend <= 0 || environment <= backend + 1) throw new FileNotFoundException("Unknown document " + documentId);
             String path = documentId.substring(environment + 1);
             if (!path.equals(HOME) && !path.startsWith(HOME + "/") && !path.startsWith("/"))
                 throw new FileNotFoundException("Unknown document " + documentId);
+            if (!path.equals(HOME) && !path.equals("/")) {
+                for (String segment : path.substring(path.indexOf('/') + 1).split("/", -1)) requireName(segment);
+            }
             return new Id(documentId.substring(0, environment), path);
         }
         Id child(String name) throws FileNotFoundException {
