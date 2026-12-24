@@ -185,7 +185,7 @@ final class X11HostBinding implements X11Sessions.Listener {
         int display = activity.getDisplay().getDisplayId();
         // An extended desktop keeps the primary display's density whichever display has focus.
         if (extension != null && !extension.ownsDensity(display)) session.releaseDensity(this);
-        else session.hostDensity(this, HostedUiScale.resolve(activity), display, activity.hasWindowFocus());
+        else session.hostDensity(this, HostedViewerActivity.displayArea(activity).automatic(), display, activity.hasWindowFocus());
     }
 
     void focusChanged(boolean focused) {
