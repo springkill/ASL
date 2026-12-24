@@ -144,11 +144,9 @@ public final class EnvironmentService extends Service implements ConsoleTerminal
         if (active() || !installed() || closed) return;
         opened=true;
         int rows=emulator.mRows, columns=emulator.mColumns;
-        var connections=host==null ? java.util.List.<String>of() : host.arguments();
-        var scoped=host!=null && host.sessionScoped() ? host : null;
-        boolean temporaryInternet=scoped!=null && scoped.internet();
+        var grant=host==null ? HostConnection.Grant.NONE : host.grant();
         var resources=new OperationResources(); operation=resources;
-        if (scoped!=null) resources.reserve().attach(scoped);
+        if (grant.scoped()) resources.reserve().attach(host);
         var owner=lifetime.reserve();
         owner.attach(resources);
         status="Starting Linux"; notifyChanged();
@@ -157,7 +155,7 @@ public final class EnvironmentService extends Service implements ConsoleTerminal
             Exception failure=null;
             try {
                 String nativeDir=getApplicationInfo().nativeLibraryDir;
-                var bindings=new java.util.ArrayList<>(connections);
+                var bindings=new java.util.ArrayList<>(grant.arguments());
                 bindings.addAll(io.github.mekhontsev.magicdesk.documents.PhoneStorage.capsule(this)
                         .phoneStorage().arguments(this));
                 var folders=io.github.mekhontsev.magicdesk.documents.FolderMountLease.open(this,
@@ -167,14 +165,13 @@ public final class EnvironmentService extends Service implements ConsoleTerminal
                 resources.reserve().attach(folders);
                 bindings.addAll(folders.arguments());
                 var profile=io.github.mekhontsev.magicdesk.StandaloneNetwork.read(this);
-                if (temporaryInternet && profile.mode()!=io.github.mekhontsev.magicdesk.GuestNetworkProfile.Mode.NONE)
+                if (grant.internet() && profile.mode()!=io.github.mekhontsev.magicdesk.GuestNetworkProfile.Mode.NONE)
                     throw new IOException("Temporary web access requires the private network profile. Reconnect using the new settings.");
                 bindings.addAll(profile.arguments());
-                if (scoped!=null) {
-                    var helper=io.github.mekhontsev.magicdesk.LinuxConnectionContract.SESSION_HELPER;
+                if (grant.scoped()) {
                     bindings.addAll(java.util.List.of("--bind-ro-create",nativeDir,
-                            io.github.mekhontsev.magicdesk.LinuxConnectionContract.HELPERS,"--","/bin/sh","-c",
-                            "exec "+helper+" --connected-login \"$SHELL\" -l"));
+                            io.github.mekhontsev.magicdesk.LinuxConnectionContract.HELPERS,"--"));
+                    bindings.addAll(EnvironmentCommand.login(grant));
                 }
                 String startup=EnvironmentCommand.terminal(nativeDir+"/libshroot_cli.so",store().toString(),bindings);
                 pty=new NativePtyProcess(EnvironmentCommand.environment(this, new ProcessBuilder(nativeDir+"/libmagicdesk_pty_bridge.so",
@@ -276,8 +273,8 @@ public final class EnvironmentService extends Service implements ConsoleTerminal
                 pending.accept(reply);
                 main.post(() -> {
                     if (pending!=host || closed) return;
-                    if (pending.sessionScoped() && !active() && installed()) { startTerminal(); return; }
-                    if (pending.sessionScoped() && active()) pendingTerminal=pending;
+                    if (pending.grant().scoped() && !active() && installed()) { startTerminal(); return; }
+                    if (pending.grant().scoped() && active()) pendingTerminal=pending;
                     status=!active() ? "MagicDesk connected" :
                             "MagicDesk connected. Save your work, then choose End session and New terminal to use it.";
                     notifyChanged();

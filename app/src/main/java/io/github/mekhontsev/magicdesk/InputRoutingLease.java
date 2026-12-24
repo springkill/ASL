@@ -63,6 +63,15 @@ final class InputRoutingLease {
         release();
     }
 
+    /** Takes over routes a previous process journaled, without restoring them. Null when there are none. */
+    String adopt() throws IOException {
+        if (!mOwned.isEmpty()) {
+            throw new IllegalStateException("cannot adopt over an active routing lease");
+        }
+        mOwned.putAll(mStorage.read());
+        return mOwned.isEmpty() ? null : mOwned.values().iterator().next().target;
+    }
+
     void reconcile(final String target, final Set<String> ports) throws IOException {
         if (target == null || target.isEmpty()) {
             throw new IllegalArgumentException("missing routing display identity");

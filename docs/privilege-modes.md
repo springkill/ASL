@@ -25,6 +25,7 @@ boundaries. A missing Desktop capability does not disable an independent tool.
 | Shroot | Explicit User (MagicDesk app UID) or Shell executor (UID 2000 or 0); no host identity switch or renderer elevation. Per-launch guest users and virtual root govern logical IDs and inode permissions, never host root. Trusted programs retain host authority. Missing kernel capabilities reject only the guest launch; see [Shroot](shroot.md). |
 | Embedded X11 servers and clients | User route: server and clients under MagicDesk's app UID. Termux route: selected Termux UID. Shell route: server under MagicDesk's app UID, commands under the captured authorized service UID. Per-session Xauthority and Binder lifetime; renderer always uses the app UID. No per-command elevation or fallback. |
 | Embedded Wayland servers and clients | User route: app-UID compositor and clients, including routed Shroot connections. Termux route: selected Termux UID and private named socket. Shell route: app-UID compositor and one inherited connection, or explicit Shroot routes for independent clients. Root chroot route: app-UID compositor and a session-owned broker under the already-selected root executor, with verified anonymous-buffer admission. No renderer elevation or global SELinux changes. |
+| [Android windows in Linux](graphics.md#android-windows-in-linux) | Off by default. The user approves a window, or new windows of an app for this session, in the focused viewer. Moving an existing task and each drop need a separate approval. The Linux client can then see that window and send it input. It receives no privileged command channel. |
 | MCP request | Listener token and grants, followed by the operation's service and Android permission checks |
 | External `RUN_COMMAND` | Explicit Android permission plus the local external-command opt-in; verified caller identity and the selected executor's prerequisites. Separate from MCP grants. Delegate only to trusted apps; see [External command API](run-command.md). |
 | Built-in CLI | Application commands use a private inherited channel with the same service prerequisites and implementation as MCP. Local `download` runs entirely under the caller's UID without that channel or privilege delegation. |
@@ -169,6 +170,11 @@ Android intent integration checks whether the target is accessible to the
 MagicDesk application. Shell supplies placement authority, not permission to
 launch arbitrary protected targets on behalf of the app. App-authorized
 PendingIntents retain their creator identity and grants.
+
+For a drag out of an Android window in Linux, MagicDesk receives the temporary read grant
+as the app UID on the private display. Only a confirmed drop can import the selected
+files into the Linux session. The Linux client cannot request an arbitrary Android URI or
+use the privileged service to read it.
 
 Retained User, Shell and Termux terminals preserve their selected backend. A failed
 Termux request is not retried as a shell command. Closing a window detaches its

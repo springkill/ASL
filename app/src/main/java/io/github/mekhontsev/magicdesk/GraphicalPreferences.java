@@ -7,6 +7,29 @@ import io.github.mekhontsev.magicdesk.hosted.HostedRenderer;
 final class GraphicalPreferences {
     private GraphicalPreferences() { }
 
+    /** Whether Linux desktops may ask to show Android applications. Off until the user turns it on. */
+    static boolean androidWindows(Context context) {
+        return context.getSharedPreferences("graphics", Context.MODE_PRIVATE).getBoolean("android-windows", false);
+    }
+
+    /** New Linux desktops follow the setting; turning it off also ends requests from running ones. */
+    static void setAndroidWindows(Context context, boolean enabled) {
+        context.getSharedPreferences("graphics", Context.MODE_PRIVATE).edit()
+                .putBoolean("android-windows", enabled).apply();
+        if (!enabled) AndroidWindowService.revokeAll();
+    }
+
+    /** A second choice: an allowed desktop can also list every application without asking. */
+    static boolean androidMenu(Context context) {
+        return androidWindows(context) && context.getSharedPreferences("graphics", Context.MODE_PRIVATE)
+                .getBoolean("android-menu", false);
+    }
+
+    static void setAndroidMenu(Context context, boolean enabled) {
+        context.getSharedPreferences("graphics", Context.MODE_PRIVATE).edit()
+                .putBoolean("android-menu", enabled).apply();
+    }
+
     static boolean venus(Context context) {
         return "venus".equals(context.getSharedPreferences("graphics", Context.MODE_PRIVATE)
                 .getString("shroot-driver", "distribution"));

@@ -40,19 +40,26 @@ final class FrameworkVirtualDisplayApi {
     private final int mOverlay = displayConstant("TYPE_OVERLAY");
     private final int mVirtual = displayConstant("TYPE_VIRTUAL");
     private final int mTrusted = displayConstant("FLAG_TRUSTED");
-    private static int creationFlags() throws ReflectiveOperationException {
-        // Desktop launches its HOME root explicitly; do not request SystemUI navigation.
-        return DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC
-            | DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION
-            | DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
+
+    private static int creationFlags(boolean privateWindow) throws ReflectiveOperationException {
+        final int flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
             | virtualFlag("VIRTUAL_DISPLAY_FLAG_SUPPORTS_TOUCH")
             | virtualFlag("VIRTUAL_DISPLAY_FLAG_TRUSTED")
             | virtualFlag("VIRTUAL_DISPLAY_FLAG_OWN_DISPLAY_GROUP");
+        if (!privateWindow) {
+            // Desktop launches its HOME root explicitly; do not request SystemUI navigation.
+            return flags | DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC
+                    | DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION;
+        }
+        // A window must not move its task to the phone when its backing display vanishes.
+        return flags | virtualFlag("VIRTUAL_DISPLAY_FLAG_DESTROY_CONTENT_ON_REMOVAL")
+                | virtualFlag("VIRTUAL_DISPLAY_FLAG_OWN_FOCUS")
+                | virtualFlag("VIRTUAL_DISPLAY_FLAG_STEAL_TOP_FOCUS_DISABLED");
     }
 
     FrameworkVirtualDisplayApi() throws ReflectiveOperationException { }
 
-    OwnedDisplay create(final Context context, final VirtualDisplaySpec spec)
+    OwnedDisplay create(final Context context, final VirtualDisplaySpec spec, boolean privateWindow)
             throws ReflectiveOperationException {
         final DisplayManager manager = context.getSystemService(DisplayManager.class);
         if (manager == null) { throw new IllegalStateException("display service unavailable"); }
@@ -65,7 +72,7 @@ final class FrameworkVirtualDisplayApi {
                     + " in the current privileged service");
         }
         final int unlockedFlag = spec.alwaysUnlocked ? displayConstant("FLAG_ALWAYS_UNLOCKED") : 0;
-        final int flags = creationFlags() | (spec.protectedContent
+        final int flags = creationFlags(privateWindow) | (spec.protectedContent
                 ? DisplayManager.VIRTUAL_DISPLAY_FLAG_SECURE : 0)
                 | (spec.alwaysUnlocked ? virtualFlag("VIRTUAL_DISPLAY_FLAG_ALWAYS_UNLOCKED") : 0);
         // A secure source must never return to a CPU-readable consumer on Detach.
@@ -82,6 +89,10 @@ final class FrameworkVirtualDisplayApi {
                     "MagicDesk", spec.width, spec.height, spec.densityDpi,
                     output.getSurface(), flags);
             if (display == null) { throw new IllegalStateException("Android did not create the virtual display"); }
+            if (privateWindow && (display.getDisplay().getFlags() & (Display.FLAG_PRIVATE | Display.FLAG_SECURE))
+                    != Display.FLAG_PRIVATE) {
+                throw new IllegalStateException("Android did not create a private unprotected window display");
+            }
             if (spec.protectedContent && (display.getDisplay().getFlags() & Display.FLAG_SECURE) == 0) {
                 throw new IllegalStateException("Android did not create a secure virtual display");
             }
@@ -115,6 +126,11 @@ final class FrameworkVirtualDisplayApi {
         }
 
         Display getDisplay() { return mDisplay.getDisplay(); }
+
+        synchronized void resize(VirtualDisplaySpec spec) {
+            if (mReleased) throw new IllegalStateException("virtual display was removed");
+            mDisplay.resize(spec.width, spec.height, spec.densityDpi);
+        }
 
         synchronized AutoCloseable keepAwake() {
             acquirePresentation();

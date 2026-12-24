@@ -18,6 +18,8 @@ final class HostedWindowPresentation {
         long hostedWindowId();
         HostedSurfaceView hostedSurface();
         boolean wholeDesktopViewer();
+        /** A started whole-desktop viewer: the user can see it, focused or not. */
+        boolean viewerVisible();
         void detachHostedWindow();
     }
     record Observation(int taskId, int displayId, long windowId, boolean focused,
@@ -49,6 +51,7 @@ final class HostedWindowPresentation {
     private long generation;
     private boolean closed;
     private boolean launching;
+    private final Set<Runnable> viewerListeners = new java.util.LinkedHashSet<>();
 
     private static final class Host {
         long generation;
@@ -68,6 +71,25 @@ final class HostedWindowPresentation {
 
     HostedWindowPresentation(Context context, Session session) {
         this.context = context; this.session = session;
+    }
+
+    /** Main thread. Reports changes of {@link #visibleDesktop()} and of its focus and display. */
+    void watchViewer(Runnable listener) { viewerListeners.add(listener); }
+    void unwatchViewer(Runnable listener) { viewerListeners.remove(listener); }
+    void viewerChanged() {
+        if (!viewerListeners.isEmpty()) java.util.List.copyOf(viewerListeners).forEach(Runnable::run);
+    }
+
+    /** Main thread. The whole-desktop viewer in use: focused, else the latest visible; null when none is visible. */
+    Activity visibleDesktop() {
+        Activity latest = source.get(), visible = null;
+        for (var host : hosts.values()) {
+            Activity activity = host.activity.get();
+            if (!shown(activity) || !(activity instanceof ContentHost viewer) || !viewer.viewerVisible()) continue;
+            if (activity.hasWindowFocus()) return activity;
+            if (visible == null || activity == latest) visible = activity;
+        }
+        return visible;
     }
 
     void host(Activity activity) {
@@ -102,6 +124,7 @@ final class HostedWindowPresentation {
         session.viewerAttached();
         DisplayTaskRecents.hostChanged();
         source = new WeakReference<>(activity);
+        viewerChanged();
         long version = ++generation;
         int display = activity.getDisplay() == null ? 0 : activity.getDisplay().getDisplayId();
         int task = activity.getTaskId();
@@ -247,6 +270,7 @@ final class HostedWindowPresentation {
     void close() {
         closed = true; generation++; presented.clear(); recovering.clear(); clientSizes.clear();
         hosts.forEach(this::releaseHost); hosts.clear(); source.clear();
+        viewerChanged();
         session.observationChanged();
     }
 
@@ -257,6 +281,7 @@ final class HostedWindowPresentation {
         hosts.remove(task);
         releaseHost(task, host);
         if (source.get() == activity) source.clear();
+        viewerChanged();
         session.observationChanged();
         if (session.backgroundOutput()) { session.presentationChanged(); return; }
         if (closed || !clientCloseRequested || window == 0 || !recovering.add(window)) return;

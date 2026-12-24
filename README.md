@@ -317,6 +317,15 @@ Termux/PRoot, Shroot, or an explicitly prepared root chroot. Custom entry script
 must preserve the graphical and content-bridge contract.
 See [custom launchers](docs/desktop-entries.md#custom-linux-entry-scripts).
 
+### Android Apps In Linux
+
+Turn on **Settings > Linux graphics > Android apps in Linux desktops**, then start a
+whole X11 or Wayland desktop. Search its menu for **Android Apps** or run
+`magicdesk-android` in its terminal, and approve the app in the viewer. The Linux
+window manager handles its window while the app runs on Android. Copy and paste text,
+drop a Linux file on the app's window, or drag a file out of an app that supports it;
+each drop is confirmed in the viewer. A connected Linux Capsule can request them too. This needs the privileged service. See [Android windows in Linux](docs/graphics.md#android-windows-in-linux).
+
 ### Using Your Existing Desktop Mode
 
 Keep Samsung DeX or another compatible Android desktop shell and use MagicDesk
@@ -531,6 +540,7 @@ ASL develops on `develop` and publishes verified releases from `main`.
 | User console, settings, appearance and display inventory | Ordinary app access; no Shizuku, root or Shroot required |
 | Termux terminals and graphics | Termux external commands, `RUN_COMMAND`; graphics also need XKB data |
 | Files, Shell console, privileged capture and actions | Authorized shell/root service and operation-specific capabilities |
+| Android windows inside Linux | Whole Linux desktop, visible viewer, privileged service, the setting and user approval |
 | Linux environments with Shroot | Linux 5.15+ host kernel with the [required capabilities](https://github.com/mekhontsev/shroot/blob/main/kernel-compatibility.md). User needs only app access; Shell needs the privileged service. |
 | Managed Desktop | Android 15+, privileged service, setup and working framework windowing |
 | External output | Hardware/firmware exposing a usable Android secondary display |

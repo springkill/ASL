@@ -12,6 +12,7 @@ device checks.
 - [User and Shell console commands](#user-and-shell-console-commands)
 - [Open Linux Applications](#open-linux-applications)
 - [Install Linux With Shroot](#install-linux-with-shroot)
+- [Open Android Apps in Linux](#open-android-apps-in-linux)
 - [Choose Or Create A Display](#choose-or-create-a-display)
 - [Control Display Input](#control-display-input)
 - [Prepare And Start Desktop](#prepare-and-start-desktop)
@@ -330,6 +331,36 @@ To add a desktop to an existing environment, explicitly resume package setup,
 for example `sh ~/shrootkit --name debian --resume --gui xfce`, then refresh
 Start again. Existing environment names are never silently replaced;
 `--resume` without `--gui` preserves the installed GUI configuration.
+
+## Open Android Apps in Linux
+
+Use a whole X11 or Wayland desktop hosted by MagicDesk, including a native Termux
+desktop. In a [Linux Capsule](linux-applications.md#optional-magicdesk-connection), also
+select **Request Android windows** when connecting. Opening Android apps needs the [privileged service](privilege-modes.md), but
+not managed Desktop or a change of Android launcher.
+
+1. Turn on **Settings > Linux graphics > Android apps in Linux desktops**, then start
+   the desktop. Desktops that were already running are not affected.
+2. With the Linux viewer in focus, open **Android Apps** in the Linux menu or run
+   `magicdesk-android` in a terminal **inside that desktop**.
+3. Choose the app in the Android prompt. Only approve a desktop you trust: its programs
+   can see the window and send input to it. You can allow later new windows of this app
+   until the Linux session ends.
+4. Move, resize and switch windows with the Linux window manager. If the app allows only
+   one task, MagicDesk can ask to move the existing task instead of opening a second
+   copy. Press **F11** to enter or leave fullscreen.
+
+Outside capsules, for individual launchers also turn on **Share Android app names and icons with new Linux
+desktops** and start a new desktop. Search its menu by app name or run
+`magicdesk-android --list`. A known package works without sharing the list:
+
+```sh
+magicdesk-android --fullscreen org.telegram.messenger
+```
+
+Closing the Linux window ends a new task or returns a borrowed one to Android. Closing
+the viewer leaves the desktop session running. For missing menu entries, device
+requirements and limits, see [Android windows in Linux](graphics.md#android-windows-in-linux).
 
 ## Choose Or Create A Display
 

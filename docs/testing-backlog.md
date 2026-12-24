@@ -188,6 +188,19 @@ Run these without Desktop; managed Desktop self-tests cannot prove isolation:
 - [ ] Verify microphone synchronization, video-only cleanup and standard-provider
   recording without optional vendor internal audio.
 
+- [ ] Check Android windows in Linux with a physical keyboard and mouse,
+  protected content and loss of the privileged service during an active
+  grant. Linux must stay live and a new service must require fresh consent.
+- [ ] Check on firmware that redirects mice or starts its launcher on new displays
+  that opening and closing Android windows in Linux leaves the mouse usable and
+  the application uncovered.
+- [ ] Check F11, a request with `--fullscreen` and an app that turns immersive by
+  itself in a Linux desktop, and a window larger than 4 megapixels on a 4K display.
+- [ ] Check touch, copy and paste, and confirmed drops in both directions between an
+  Android window and Linux applications in X11 and Plasma Wayland desktops.
+- [ ] Check Android windows from a Linux Capsule on a new X11 and a new Wayland display,
+  and that disconnecting the capsule closes them.
+
 ## Appearance Validation
 
 On RM11/API 36, two simultaneous virtual workspaces exercised AGSL CPU, RAM and

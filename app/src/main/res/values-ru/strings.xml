@@ -1229,14 +1229,15 @@
     <string name="console_share_too_many">Слишком много файлов. Отправьте меньше файлов за один раз.</string>
     <string name="linux_connection_title">Подключиться к ASL</string>
     <string name="linux_connection_audio">Только звук</string>
-    <string name="linux_connection_new_x11">Звук и новый экран X11</string>
+    <string name="linux_connection_new_display">Звук и новый экран %1$s</string>
     <string name="graphics_keyboard_hint">Встроенные данные (можно указать другой путь)</string>
     <string name="linux_connection_graphics">Звук + %1$s: %2$s</string>
     <string name="linux_connection_permission">%1$s сможет использовать выбранные звук и графическую сессию. Клиенты X11 имеют общий доступ к своему дисплею. Доступ к командам и файлам не предоставляется.</string>
     <string name="linux_connection_connect">Подключить</string>
     <string name="linux_connection_pending">Подключение&#8230;</string>
     <string name="linux_connection_terminal">Без звука и экрана</string>
-    <string name="linux_connection_scope">Выберите возможности для следующего терминала в %1$s. Доступ к интернету и автоматизации прекращается при завершении терминала или отключении.</string>
+    <string name="linux_connection_scope">Выберите возможности для следующего терминала в %1$s. Доступ к окнам Android, интернету и автоматизации прекращается при выходе или отключении.</string>
+    <string name="linux_connection_windows">Запрашивать окна Android (нужны привилегированная служба и подтверждение в окне просмотра)</string>
     <string name="linux_connection_internet">Временный веб-доступ для следующего терминала (без локальной сети)</string>
     <string name="linux_connection_mcp">Разрешить авторизованным MCP-клиентам просматривать и управлять Linux (включая выполнение команд при наличии права на shell)</string>
     <string name="console_more_actions">Другие действия</string>
@@ -1292,7 +1293,7 @@
     <string name="linux_install_executor">Запуск от имени</string>
     <string name="linux_install_executor_user">Пользователь ASL</string>
     <string name="linux_install_executor_shell">Shell</string>
-    <string name="linux_install_executor_shell_unavailable">Сначала запустите привилегированную службу</string>
+    <string name="linux_shell_required">Сначала запустите привилегированную службу</string>
     <string name="linux_install_distribution">Дистрибутив</string>
     <string name="linux_install_choose_desktop">Выберите, что установить</string>
     <string name="linux_install_choose_desktop_detail">Приложения Linux открываются в отдельных окнах. Полный рабочий стол — в одном окне или на дисплее.</string>
@@ -1382,4 +1383,18 @@
     <string name="section_tools">Инструменты</string>
     <string name="control_section_applications">Приложения</string>
     <string name="recent_apps_empty">Здесь появятся недавно использованные приложения</string>
+    <string name="linux_window_setting">Приложения Android в рабочих столах Linux</string>
+    <string name="linux_window_setting_detail">Программы в полном рабочем столе Linux могут запросить показ приложения Android в окне. Вы разрешаете каждое приложение, после чего рабочий стол видит его и управляет им. Действует для рабочих столов Linux, запущенных после включения; при выключении эти окна закрываются.</string>
+    <string name="linux_window_choose">Открыть Android-приложение в Linux</string>
+    <string name="linux_window_menu">Передавать названия и значки Android-приложений новым рабочим столам Linux</string>
+    <string name="linux_window_remember">Разрешить новые окна этого приложения до конца сеанса Linux</string>
+    <string name="linux_window_unavailable">Приложение недоступно в этом профиле</string>
+    <string name="linux_window_consent">Разрешить этому рабочему столу Linux видеть окно Android-приложения %1$s (%2$s) и управлять им?</string>
+    <string name="linux_window_allow">Разрешить для этого окна</string>
+    <string name="linux_window_transfer">%1$s (%2$s) уже открыто. Перенести текущее окно на этот рабочий стол Linux и разрешить ему видеть приложение и управлять им? При закрытии окна в Linux приложение вернётся в Android.</string>
+    <string name="linux_window_move">Перенести в Linux</string>
+    <string name="linux_window_drop">Передать из Linux в %1$s?</string>
+    <string name="linux_window_export">Скопировать из %1$s в Linux?</string>
+    <string name="linux_window_rejected">Не удалось передать данные в %1$s</string>
+    <string name="linux_window_error">Не удалось открыть окно Android: %1$s</string>
 </resources>

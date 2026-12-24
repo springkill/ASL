@@ -29,14 +29,10 @@ final class LinuxAutomationLaunch implements Closeable {
         byte[] random = new byte[32]; new java.security.SecureRandom().nextBytes(random);
         token = java.util.HexFormat.of().formatHex(random);
     }
-    LinuxAutomationLaunch(Context context, CommandExecution commands, String graphicsId, String environment) throws IOException {
-        this();
+    LinuxAutomationLaunch(Context context, int uid, ExecutorSocketEndpoint.Factory factory,
+            String graphicsId, String environment) throws IOException {
+        this(uid, factory, graphicsId, environment);
         helper = context.getApplicationInfo().nativeLibraryDir + "/libmagicdesk_linux_settings.so";
-        try {
-            var brokerSlot = resources.reserve();
-            var broker = new ExecutorEndpointBroker(context, commands, ignored -> close()); brokerSlot.attach(broker);
-            open(commands.uid,broker.factory,graphicsId,environment);
-        } catch (IOException | RuntimeException error) { close(); throw error; }
     }
 
     LinuxAutomationLaunch(int uid, ExecutorSocketEndpoint.Factory factory,String graphicsId,String environment) throws IOException {

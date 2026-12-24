@@ -83,6 +83,7 @@ final class SettingsView {
         void setConsoleVolumeBlackScreen(boolean enabled);
         void configureGraphicsRenderer();
         void setShrootVenus(boolean enabled);
+        void setAndroidWindows(boolean enabled);
 
         void openDeviceSetup();
 
@@ -123,6 +124,7 @@ final class SettingsView {
     private Switch mPointerCrossesDisplays;
     private Switch mRetainShortcutFilter;
     private Switch mWaylandTouch;
+    private Switch mAndroidMenu;
     private final java.util.EnumMap<DesktopCompatibilityPolicy.Option, Switch> mCompatibility =
             new java.util.EnumMap<>(DesktopCompatibilityPolicy.Option.class);
     private Switch mOpenFilesWithSingleClick;
@@ -150,6 +152,7 @@ final class SettingsView {
     private Switch mConsoleVolumeBlackScreen;
     private TextView mGraphicsRenderer;
     private android.widget.Switch mShrootVenus;
+    private Switch mAndroidWindows;
     private TextView mShellBackend;
     private TextView mMaximumAccess;
     private TextView mLimitsStatus;
@@ -226,6 +229,20 @@ final class SettingsView {
         mShrootVenus = addSwitch(content, R.string.shroot_venus);
         mShrootVenus.setOnCheckedChangeListener((button, checked) -> {
             if (!mRendering) mActions.setShrootVenus(checked);
+        });
+        mAndroidWindows = addSwitch(content, R.string.linux_window_setting);
+        mAndroidWindows.setOnCheckedChangeListener((button, checked) -> {
+            if (!mRendering) mActions.setAndroidWindows(checked);
+        });
+        final TextView androidWindows = new TextView(mActivity);
+        androidWindows.setText(R.string.linux_window_setting_detail);
+        androidWindows.setTextSize(12);
+        UiAppearance.text(androidWindows, UiColor.MUTED);
+        androidWindows.setPadding(dp(8), 0, dp(8), dp(7));
+        content.addView(androidWindows);
+        mAndroidMenu = addSwitch(content, R.string.linux_window_menu);
+        mAndroidMenu.setOnCheckedChangeListener((button, checked) -> {
+            if (!mRendering) GraphicalPreferences.setAndroidMenu(mActivity, checked);
         });
 
         addSection(content, R.string.settings_section_input);
@@ -506,6 +523,11 @@ final class SettingsView {
         mWaylandTouch.setChecked(WaylandTouchSettings.enabled(mActivity));
         mGraphicsRenderer.setText(GraphicalPreferences.rendererLabel(GraphicalPreferences.renderer(mActivity)));
         mShrootVenus.setChecked(GraphicalPreferences.venus(mActivity));
+        final boolean androidWindows = GraphicalPreferences.androidWindows(mActivity);
+        mAndroidWindows.setChecked(androidWindows);
+        mAndroidMenu.setChecked(GraphicalPreferences.androidMenu(mActivity));
+        mAndroidMenu.setEnabled(androidWindows);
+        mAndroidMenu.setAlpha(androidWindows ? 1f : 0.5f);
         for (final IntegrationPackage integration : IntegrationPackage.values()) {
             final String saved = integration.configured(mActivity);
             mIntegrationPackages.get(integration).setText(integration.restartRequired(mActivity)

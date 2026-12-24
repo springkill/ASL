@@ -570,4 +570,14 @@ interface IShellCommandService {
     boolean setBluetoothDeviceConnected(String address, boolean connected) = 178;
     void setPhoneTrayVisible(ITaskObserverCallback callback, int displayId, boolean visible) = 179;
     int readPhoneDensityOverride(@nullable String stored) = 165;
+    DesktopDisplayInfo createWindowDisplay(int width, int height, int densityDpi, int outputDisplayId,
+        IBinder ownerToken) = 190;
+    void resizeWindowDisplay(int displayId, String uniqueId, IBinder ownerToken,
+        int width, int height, int densityDpi) = 191;
+    void startWindowActivity(int displayId, String uniqueId, IBinder ownerToken, in ComponentName activity,
+        int sourceDisplayId, String sourceUniqueId, int taskId,
+        io.github.mekhontsev.magicdesk.IWindowDisplayObserver observer) = 192;
+    void deliverWindowContent(int displayId, String uniqueId, IBinder ownerToken, int taskId,
+        in Intent content) = 193;
+    void prepareWindowDrop(int displayId, String uniqueId, IBinder ownerToken) = 194;
 }

@@ -1,5 +1,6 @@
 package io.github.mekhontsev.magicdesk.guestapp;
 
+import io.github.mekhontsev.magicdesk.LinuxConnectionContract;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -26,6 +27,22 @@ final class EnvironmentCommand {
         builder.environment().put("TERM","xterm-256color");
         builder.environment().put("COLORTERM","truecolor");
         return builder;
+    }
+
+    /** Guest command of a terminal with session services; empty keeps the ordinary login shell. */
+    static List<String> login(HostConnection.Grant grant) {
+        if (!grant.scoped()) return List.of();
+        String helper = grant.automation() || grant.internet() ? LinuxConnectionContract.SESSION_HELPER + " --connected-login " : "";
+        if (!grant.windows()) return List.of("/bin/sh", "-c", "exec " + helper + "\"$SHELL\" -l");
+
+        // The credential stays in its private file: command lines are visible to every process of the guest.
+        String protocol = grant.graphicsProtocol();
+        return List.of("/bin/sh", "-c", "IFS= read -r MAGICDESK_WINDOW_TOKEN < " + LinuxConnectionContract.CREDENTIALS + "/"
+                + LinuxConnectionContract.WINDOW_TOKEN_FILE + " || exit 1; "
+                + "export MAGICDESK_WINDOW_TOKEN MAGICDESK_WINDOW_SOCKET=" + LinuxConnectionContract.WINDOW_SOCKET
+                + " MAGICDESK_ANDROID=" + LinuxConnectionContract.HELPERS + "/" + LinuxConnectionContract.windowHelper(protocol)
+                + "; exec " + LinuxConnectionContract.HELPERS + "/libmagicdesk_guest_files.so --session " + protocol
+                + " -- --login " + helper + "\"$SHELL\"");
     }
 
     static String terminal(String runtime, String store, List<String> connections) {

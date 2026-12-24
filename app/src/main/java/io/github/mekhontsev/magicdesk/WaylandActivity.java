@@ -12,9 +12,10 @@ import io.github.mekhontsev.magicdesk.wayland.WaylandSession;
 /** An Android host borrows one Wayland toplevel; it does not own the compositor. */
 public final class WaylandActivity extends HostedViewerActivity implements WaylandSessions.Listener,
         BuiltInWindowRegistry.PresentationSource, BuiltInWindowRegistry.CloseHandler, BuiltInWindowRegistry.ImmersiveSource,
-        BuiltInWindowRegistry.ApplicationSource, BuiltInWindowRegistry.DesktopPresentationListener, HostedWindowPresentation.ContentHost {
+        BuiltInWindowRegistry.ApplicationSource, BuiltInWindowRegistry.DesktopPresentationListener {
     @Override public long hostedWindowId() { return window; }
     @Override public HostedSurfaceView hostedSurface() { return surface; }
+    @Override protected HostedWindowPresentation viewerPresentation() { return session == null ? null : session.presentation; }
     @Override public boolean wholeDesktopViewer() { return session != null && session.desktop; }
     /** The desktop's other outputs keep its windows; a desktop shown nowhere else moves here. */
     @Override protected boolean followsToDefaultDisplay(int removedDisplay) {

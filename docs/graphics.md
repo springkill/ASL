@@ -50,6 +50,7 @@ or enumerates additional devices. It is not a complete driver inventory or a
 guest Mesa report; compositor initialization does not prove presentation support.
 
 - [Boundaries](#boundaries)
+- [Android Windows In Linux](#android-windows-in-linux)
 - [Offscreen Sessions](#offscreen-sessions)
 - [Linux Buffer Import](#linux-buffer-import)
 - [Protocol Adapters](#protocol-adapters)
@@ -95,6 +96,161 @@ for an empty list. AHardwareBuffer is the Android interchange allocation, not a 
 that arbitrary Linux DMA-BUFs are compatible with the device's driver. The
 graphics library does not bundle Mesa or a device-specific driver. Native buffer
 references follow the [Vulkan AHardwareBuffer import contract](https://docs.vulkan.org/refpages/latest/refpages/source/VkImportAndroidHardwareBufferInfoANDROID.html).
+
+## Android Windows In Linux
+
+A full Linux desktop can show Android apps in its own windows. This needs the
+privileged service, but neither managed Desktop nor a change of launcher.
+**Settings > Linux graphics > Android apps in Linux desktops** enables it and is
+off by default: a desktop started while it is off receives no request endpoint.
+Turning it off ends the open windows of running desktops at once.
+
+In the visible viewer of the desktop, open **Android Apps** in the Linux menu or
+run `magicdesk-android` in a terminal in that desktop. The launcher is installed
+in the session runtime directory, not in the user's home. If a desktop replaces
+its inherited PATH or application search path, run `"$MAGICDESK_ANDROID"` from the
+same session. Use the display of the running desktop: for example, the Wayland
+socket inside KWin, not the socket KWin uses to display its own output on Android.
+A console opened before Plasma starts may also lack its menu environment
+(`XDG_MENU_PREFIX`).
+
+`magicdesk-android PACKAGE` skips the picker, and `--fullscreen` works with or
+without a package. **Share Android app names and icons with new Linux desktops**,
+below the main switch, publishes a launcher for each application. The Linux menu and
+`magicdesk-android --list` then use a snapshot of the current profile taken when the
+desktop starts; the latter prints package names and labels separated by a tab. Menu
+grouping depends on the desktop. Each application has its own matching X11 WM_CLASS and
+Wayland app ID. The list does not permit any launch.
+
+1. Select an Android application in the prompt shown over the viewer, or request it by
+   package. MagicDesk checks the current launcher entry, identifies the package and asks
+   to share that window with the Linux desktop. A request from Linux cannot specify an
+   arbitrary Android Intent, task, profile or display. Only share windows with a trusted
+   session: its programs can see the pixels and send input. You may allow new windows of
+   that installation for this session. This never approves moving an existing task.
+2. Android runs the app on a private, non-secure virtual display. The client is an
+   X11 toplevel or Wayland xdg-toplevel, not an Android freeform window. The Linux
+   window manager controls decorations, placement, stacking and focus. **F11** requests
+   fullscreen or a return to a normal window. When Android reports that the app asks for
+   immersive mode, the window follows it; leaving fullscreen manually takes precedence,
+   and an app cannot undo fullscreen you requested. On Wayland, a compositor without
+   server decorations may require its window management shortcuts. No MagicDesk HOME or
+   WMShell is involved.
+3. If an app only supports a single task, approve moving that task instead. Selecting
+   it again in the same session requests activation from the window manager. Wayland
+   activation requires compositor support and a launch token. Closing the Linux window
+   normally returns a borrowed task behind the viewer on its original display, or on
+   the phone if that display is gone. A task created for the window ends with it.
+   Disconnecting just the whole-desktop viewer retains the session.
+
+### Clipboard And Drag
+
+**Copy and paste.** X11 uses the focused viewer's clipboard. A Wayland desktop running
+inside another compositor can have a separate selection. In that case, use **Ctrl+V** in
+the Android window to request plain text from the inner desktop. Focusing the window
+alone does not import it. Text copied in the focused Android app is offered to that
+desktop. This additional path does not export sensitive clips, file grants or private
+URIs. It requires a Wayland data device (version 3). The desktop may lose the selection
+when its source window closes.
+
+**Drop into an Android app.** Drop local files, PNG data or text from Linux onto the app
+window, then confirm the recipient and content in the viewer. A single file uses the
+app's Android open handler, falling back to sharing; text and multiple files use sharing.
+The app must provide a matching public handler. The result acknowledges Android dispatch,
+not what the app does afterwards. This is not a drop into a specific Android control.
+
+**Drag out of an Android app.** Start a cross-app drag in the app, move outside its
+window and release over a Linux drop target, then confirm the copy in the viewer. Android
+must offer plain text or grant read access to the selected content URIs. Local
+rearrangements, sensitive clips and drags without a file grant cannot export files. Linux
+receives local copies in the session, not the Android URIs. Neither direction uses the
+clipboard.
+
+XDND and Wayland negotiate copy only. A dedicated descriptor carries the selected format,
+never the clipboard or frame stream. File lists use the session's existing file access;
+only read grants for exported copies cross into the target app, lent through the
+privileged service for the time of the launch. An expired or cancelled request cannot
+select another task. The inline limit is 65,536 characters; X11 selection data (including
+a file list, not the files) is limited to 1 MiB.
+
+`AndroidWindowDropActivity` receives a drag out of the app on the private display. Only
+the service's shell identity can start it, and only with the Binder ticket of a window
+that is being opened. It starts behind the selected task and its drag target takes no
+focus; it cannot authorize a window or keep one open after the selected task leaves. A
+drop needs both a release in the viewer and a matching request from the Linux window. X11
+routes the confirmed drop at the release point through the server. Wayland starts a copy
+drag with the original press serial, including inside a nested compositor: the client can
+negotiate formats before the drop, but receives no data until confirmation. Closing the
+window or losing the viewer cancels a pending confirmation.
+
+### Authorization
+
+Each graphical session with the setting on owns one `AndroidWindowService`. Its
+endpoint admits only the captured executor UID, and a connection must first send the
+session's random 256-bit token; four clients at most, including pending requests,
+share its worker. A token admits a request, not a window: `AndroidWindowConsent` shows
+the choice and the confirmation only in a focused, visible whole-desktop viewer of that
+session, and obscured touches cannot confirm. A remembered approval lives in that
+service only: it covers new windows of the same installed package version under the same
+privileged service, and ends with the session or when the setting is turned off. The
+application list is sent at most once per session, only while both settings are on.
+`AndroidWindowTarget` resolves the choice through the launcher catalog of the current
+Android profile and applies the same activity authorization as other launches, then again
+before the task starts or moves.
+An X11 or Wayland window of a single Linux application cannot request Android windows.
+
+A [connected Linux Capsule](linux-applications.md#optional-magicdesk-connection) has a
+launch endpoint, token and approvals of its own, given only when the user selects Android
+windows for that connection while the setting is on. Each dialog names the capsule's
+package. A capsule gets the picker and direct launches, not the application list, and its
+Android windows cannot exchange files with the desktop: it has a separate filesystem.
+Plain text and other inline data need no such mapping.
+
+The client receives no command channel, filesystem or privileged Binder. Each drop, in
+either direction, needs its own confirmation in the viewer.
+
+Loss of the privileged service destroys the private display. Reopen the app after
+reconnecting; a replacement service cannot inherit the old window grant. Secure video
+is not exported.
+
+### Ownership
+
+The privileged service owns the private display under the window's Binder token and
+lists it for no other client, so display selection, managed Desktop and automation never
+treat it as a user display. Each authorized connection owns one task observation and one
+display. The host checks the top task before attaching output and ends the connection if
+the selected task, package or profile changes. Firmware can answer a new display with
+its own launcher: such a task is never window content, and it is removed when it covers
+the application; repeated insertion ends the window with an error. Closing removes the
+drag receiver on the UI thread, then commits pending transitions before the display is
+released; returning a borrowed task already includes that commit.
+
+Some firmware also sends every mouse without a display association to the newest
+display and leaves it on that display after removal, where it is unusable.
+`WindowMouseGuard` associates such mice with the display they are on before a private
+display is added, moves them with the desktop's viewer, and covers mice connected later.
+It keeps the associations after the last window closes, until a new ordinary display is
+connected and Android has a valid default again. A mouse with an association of its own
+is not touched. Desktop and manual input control suspend the guard and own all
+associations while active. A journal lets a replacement service continue; associations
+end with a reboot. The guard is absent where Android has one global pointer (API 34) or
+moves the cursor through its own display topology.
+
+Touch, a pen and the primary mouse button all become one Android touch contact; pinch and
+other multi-touch gestures are not transferred. A focus loss cancels held input; only a
+current cross-app drag keeps its pointer stream while a system drag panel takes focus.
+Detaching the viewer or receiving a client visibility
+suspension drops the frame producer, not the task. There is no frame polling. An
+ImageReader copies the latest Android image into a three-slot shared XRGB pool, with a
+generation on every release. X11 uses local MIT-SHM 1.2; Wayland uses `wl_shm`. Replaced
+pools cannot release slots in a new generation. This path is not zero-copy. Resizing reconfigures the
+Android display, so a resizable app can lay out more content. The buffer
+limit is 4,194,304 pixels per frame; Wayland reduces the integer buffer scale before
+exceeding it. Larger windows retain their logical size: the client reduces frame
+resolution and density together, scales the image via XRender or Wayland viewporter and
+maps input back to frame coordinates. Without viewporter the Wayland surface can be
+smaller. Adjacent resizes in a single read share one display reconfiguration, and
+input preserves its position relative to size changes.
 
 ## Offscreen Sessions
 

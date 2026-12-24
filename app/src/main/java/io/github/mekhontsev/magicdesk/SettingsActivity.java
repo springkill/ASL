@@ -820,6 +820,12 @@ public final class SettingsActivity extends Activity
     }
 
     @Override
+    public void setAndroidWindows(boolean enabled) {
+        GraphicalPreferences.setAndroidWindows(this, enabled);
+        render();
+    }
+
+    @Override
     public void configureGraphicsRenderer() {
         var modes = io.github.mekhontsev.magicdesk.hosted.HostedRenderer.values();
         String[] labels = java.util.Arrays.stream(modes)

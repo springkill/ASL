@@ -33,6 +33,7 @@ public final class SystemBarInsetsTest {
                     Rect previous;
                     <T> T getParcelableExtra(String key,Class<T> type) { return type.cast(previous); }
                 }
+                static class HostedWindowPresentation { interface ContentHost {} int changes; void viewerChanged() { changes++; } }
                 static class HostedUiScale {
                     static class Area {}
                     static Area measure(Activity activity) { return new Area(); }
@@ -44,6 +45,8 @@ public final class SystemBarInsetsTest {
                     Window getWindow() { return w; } Display getDisplay() { return display; }
                     public void onConfigurationChanged(Configuration c) {}
                     protected void onCreate(Bundle state) {}
+                    protected void onStart() {} protected void onStop() {}
+                    public void onWindowFocusChanged(boolean focused) {}
                     protected void onDestroy() {}
                     Intent getIntent() { return intent; }
                     boolean isInMultiWindowMode() { return multi; }
@@ -135,6 +138,8 @@ public final class SystemBarInsetsTest {
                 """ + "static " + RuntimeSourceFixture.nestedClass("HostedViewerActivity", "HostedViewerActivity")
                         + "static " + RuntimeSourceFixture.nestedClass("CaptionInsetsHandoff", "CaptionInsetsHandoff") + """
                 static class Viewer extends HostedViewerActivity {
+                    final HostedWindowPresentation presentation = new HostedWindowPresentation();
+                    protected HostedWindowPresentation viewerPresentation() { return presentation; }
                     boolean desktop=true, follows; int detached; public boolean wholeDesktopViewer(){return desktop;}
                     protected boolean followsToDefaultDisplay(int removed) { return follows; }
                     public void detachHostedWindow() { detached++; finishing=true; }

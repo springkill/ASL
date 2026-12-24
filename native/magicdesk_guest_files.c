@@ -23,6 +23,7 @@
 #include <sys/syscall.h>
 #include "magicdesk_guest_session.inc"
 #include "magicdesk_child_fds.h"
+#include "magicdesk_fd_message.h"
 #include "magicdesk_parent_socket.h"
 #include "magicdesk_unix_connect.h"
 
@@ -54,25 +55,6 @@ static int transfer(int fd, void *data, size_t size, int writing) {
         size -= (size_t)n;
     }
     return 0;
-}
-
-static int reply(int socket, int fd, int error) {
-    unsigned char status = error > 0 && error < 256 ? (unsigned char)error : fd < 0 ? EIO : 0;
-    struct iovec io = {&status, 1};
-    union { struct cmsghdr align; char bytes[CMSG_SPACE(sizeof(int))]; } ancillary = {0};
-    struct msghdr message = {.msg_iov = &io, .msg_iovlen = 1};
-    if (fd >= 0) {
-        message.msg_control = ancillary.bytes;
-        message.msg_controllen = sizeof(ancillary.bytes);
-        struct cmsghdr *c = CMSG_FIRSTHDR(&message);
-        c->cmsg_level = SOL_SOCKET;
-        c->cmsg_type = SCM_RIGHTS;
-        c->cmsg_len = CMSG_LEN(sizeof(int));
-        memcpy(CMSG_DATA(c), &fd, sizeof(fd));
-    }
-    ssize_t n;
-    do { n = sendmsg(socket, &message, MSG_NOSIGNAL); } while (n < 0 && errno == EINTR);
-    return n == 1 ? 0 : -1;
 }
 
 struct imports {
@@ -346,12 +328,12 @@ static int open_document(int socket, const char *path) {
     unsigned char mode;
     if (transfer(socket, &mode, 1, 0)) return -1;
     static const int flags[] = {O_RDONLY, O_WRONLY | O_TRUNC, O_WRONLY | O_APPEND, O_RDWR, O_RDWR | O_TRUNC};
-    if (mode >= sizeof(flags) / sizeof(*flags)) return reply(socket, -1, EINVAL);
+    if (mode >= sizeof(flags) / sizeof(*flags)) return md_send_file(socket, -1, EINVAL);
     int fd = open(path, flags[mode] | O_NOCTTY | O_CLOEXEC);
     int error = fd < 0 ? errno : 0;
     struct stat st;
     if (fd >= 0 && (fstat(fd, &st) || !S_ISREG(st.st_mode))) { close(fd); fd = -1; error = EISDIR; }
-    int result = reply(socket, fd, error);
+    int result = md_send_file(socket, fd, error);
     if (fd >= 0) close(fd);
     return result;
 }
@@ -399,7 +381,7 @@ static int serve_document(int socket, int operation, char *path) {
         /* Requests with operands must still consume them before the error. */
         if (operation == 9 || operation == 10) { unsigned char ignored; if (transfer(socket, &ignored, 1, 0)) return -1; }
         if (operation == 12) return -1;
-        return operation == 9 ? reply(socket, -1, EINVAL) : file_status(socket, EINVAL);
+        return operation == 9 ? md_send_file(socket, -1, EINVAL) : file_status(socket, EINVAL);
     }
     switch (operation) {
       case 7: return list_documents(socket, resolved);
@@ -445,7 +427,7 @@ static int serve(int socket, struct imports *files) {
                 || st.st_size > 128LL * 1024 * 1024)) {
             close(fd); fd = -1; error = EINVAL;
         }
-        int result = reply(socket, fd, error);
+        int result = md_send_file(socket, fd, error);
         if (fd >= 0) close(fd);
         if (result) return 1;
     }

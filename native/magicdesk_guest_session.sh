@@ -83,6 +83,13 @@ md_session_exit() {
 }
 trap md_session_exit EXIT
 
+if [ -n "${MAGICDESK_ANDROID:-}" ] && "$MAGICDESK_ANDROID" --menu "$XDG_RUNTIME_DIR"; then
+    export PATH="$XDG_RUNTIME_DIR/android/bin:$PATH"
+    export MAGICDESK_ANDROID_MENU="$XDG_RUNTIME_DIR/android"
+    export XDG_CONFIG_DIRS="$XDG_RUNTIME_DIR/android:${XDG_CONFIG_DIRS:-/etc/xdg}"
+    export XDG_DATA_DIRS="$XDG_RUNTIME_DIR/android:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+fi
+
 # Activated D-Bus services must inherit the same authority as the client.
 if [ "$md_protocol" = x11-routed ]; then
     : "${MAGICDESK_X11_AUTHORITY:?Missing X11 authority}"
@@ -90,7 +97,12 @@ if [ "$md_protocol" = x11-routed ]; then
     printf '%s' "$MAGICDESK_X11_AUTHORITY" | base64 -d > "$XAUTHORITY"
     unset MAGICDESK_X11_AUTHORITY
 fi
-if [ -n "${MAGICDESK_AUTOMATION_HELPER:-}" ] && [ -n "${MAGICDESK_AUTOMATION_SOCKET:-}" ] && [ -n "${MAGICDESK_AUTOMATION_TOKEN:-}" ]; then
+if [ "$1" = --login ]; then
+    # The login profile ran before menu setup. A connected terminal owns its optional bus.
+    shift
+    [ "$#" -gt 0 ] || exit 2
+    "$@"
+elif [ -n "${MAGICDESK_AUTOMATION_HELPER:-}" ] && [ -n "${MAGICDESK_AUTOMATION_SOCKET:-}" ] && [ -n "${MAGICDESK_AUTOMATION_TOKEN:-}" ]; then
     dbus-run-session -- "$MAGICDESK_AUTOMATION_HELPER" --automation "$@"
 else
     dbus-run-session -- "$@"

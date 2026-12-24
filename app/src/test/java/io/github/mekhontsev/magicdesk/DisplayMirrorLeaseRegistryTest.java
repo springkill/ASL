@@ -33,9 +33,31 @@ public final class DisplayMirrorLeaseRegistryTest {
                 static class Entry {
                     final IBinder owner;
                     final Display display = new Display();
-                    int unlinks;
+                    WindowTaskLease task;
+                    boolean privateWindow;
+                    int unlinks, unwatches;
+                    void unwatch() { unwatches++; }
                     void unlink() { unlinks++; }
                     Entry(IBinder owner) { this.owner = owner; }
+                }
+                static class FrameworkWindowCommitBarrier {
+                    static int calls;
+                    static boolean fail;
+                    static void awaitSystemTransitions() throws ReflectiveOperationException {
+                        calls++;
+                        if (fail) throw new ReflectiveOperationException();
+                    }
+                }
+                static class WindowTaskLease {
+                    final Entry entry;
+                    boolean fail;
+                    int attempts;
+                    WindowTaskLease(Entry entry) { this.entry = entry; }
+                    void returnTask(DesktopDisplayInfo[] catalog) throws ReflectiveOperationException {
+                        attempts++;
+                        check(entry.unwatches > 0 && entry.display.releases == 0, "return out of order");
+                        if (fail) throw new ReflectiveOperationException();
+                    }
                 }
                 static class DesktopDisplayInfo {
                     final int id; final String uniqueId, source = "virtual";
@@ -64,7 +86,13 @@ public final class DisplayMirrorLeaseRegistryTest {
                 final Map<Integer, Entry> mDisplays = new LinkedHashMap<>();
                 final List<ShellDisplayViewer> mViewers = new ArrayList<>();
                 boolean mClosed;
-                DesktopDisplayInfo[] list() {
+                static class WindowMouseGuard {
+                    final List<Integer> outputs = new ArrayList<>();
+                    void follow(int output) { outputs.add(output); }
+                }
+                final WindowMouseGuard mMouse = new WindowMouseGuard();
+                DesktopDisplayInfo[] list() { return catalog(null); }
+                DesktopDisplayInfo[] catalog(IBinder owner) {
                     return new DesktopDisplayInfo[]{new DesktopDisplayInfo(0), new DesktopDisplayInfo(1),
                             new DesktopDisplayInfo(2), new DesktopDisplayInfo(3)};
                 }
@@ -79,12 +107,35 @@ public final class DisplayMirrorLeaseRegistryTest {
                 }
                 public static void verify() {
                     Fixture f = new Fixture(); Owner owner = new Owner();
+                    Entry borrowed = new Entry(owner);
+                    borrowed.privateWindow = true;
+                    var lease = borrowed.task = new WindowTaskLease(borrowed);
+                    lease.fail = true;
+                    rejects(() -> f.release(borrowed));
+                    check(borrowed.display.releases == 0 && borrowed.task == lease, "lost a borrowed task");
+                    lease.fail = false;
+                    f.release(borrowed);
+                    check(borrowed.task == null && lease.attempts == 2 && borrowed.display.releases == 1,
+                            "retry did not return task before removing source");
+                    check(FrameworkWindowCommitBarrier.calls == 0, "double commit on task return");
+                    Entry app = new Entry(owner);
+                    app.privateWindow = true;
+                    FrameworkWindowCommitBarrier.fail = true;
+                    rejects(() -> f.release(app));
+                    check(app.display.releases == 0, "removed display mid-transition");
+                    FrameworkWindowCommitBarrier.fail = false;
+                    f.release(app);
+                    check(app.display.releases == 1 && FrameworkWindowCommitBarrier.calls == 2,
+                            "app display not retired after commit");
                     Entry first = new Entry(owner), second = new Entry(owner);
                     f.mDisplays.put(1, first); f.mDisplays.put(2, second);
+                    second.privateWindow = true;
                     var primary = f.open(1, 0, true, owner);
+                    check(f.mMouse.outputs.isEmpty(), "a user display moved the mouse");
                     var mirror = f.open(1, 0, false, owner);
                     var another = f.open(1, 3, false, owner);
                     var peer = f.open(2, 0, false, owner);
+                    check(f.mMouse.outputs.equals(List.of(0)), "the mouse did not follow the window's viewer");
                     primary.surface.attach(null, null); mirror.surface.attach(null, null);
                     check(first.display.directAttaches == 1 && FrameworkRuntime.mirrors.size() == 3,
                             "owned mirror replaced direct Surface instead of using mirror API");
@@ -108,10 +159,11 @@ public final class DisplayMirrorLeaseRegistryTest {
                             "one failure stranded independent tokens");
                     f.close();
                     check(first.display.releases == 1, "shutdown repeated terminal cleanup");
+                    check(FrameworkWindowCommitBarrier.calls == 3, "public display used private window barrier");
                     rejects(() -> f.open(3, 0, false, owner));
                 }
                 """ + RuntimeSourceFixture.topLevelMethods("ShellVirtualDisplays",
-                        "openViewer", "closeViewer", "close", "requireOpen"),
+                        "openViewer", "closeViewer", "close", "release", "requireOpen"),
                 "DisplayPresentationGraph", "ResourceCleanup");
     }
 }

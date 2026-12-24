@@ -71,6 +71,15 @@ assigns the package its own UID and private data. That outer sandbox separates
 it from MagicDesk and other packages; it does not isolate programs from one
 another inside the same APK. Explicit file and display grants still matter.
 
+Android windows in Linux desktops are off by default. A program in a desktop that you
+allowed can see the approved Android window, including its text, and control it. Treat
+a request as coming from any program in the session. Close the Linux window to end
+access to that task. If you allowed new windows of the app for the session, end the
+Linux session or turn the setting off to revoke that permission. Moving an existing
+Android task always requires confirmation. Sharing the names, packages and icons of the
+current profile's launcher is a separate choice; treat that list as visible to all
+programs in the session.
+
 For ordinary crashes, display compatibility and feature requests, use
 [GitHub issues](https://github.com/mekhontsev/magicdesk/issues) or
 [community support](README.md#community-and-support).
