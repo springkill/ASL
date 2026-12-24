@@ -16,6 +16,7 @@ import android.widget.TextView;
 
 /** Ordinary Android host for its own retained Linux session. No MagicDesk dependency. */
 public final class EnvironmentActivity extends Activity {
+    private static final int USB_SETTINGS=15;
     private EnvironmentService service;
     private EnvironmentTerminalView terminal;
     private TextView status;
@@ -132,6 +133,8 @@ public final class EnvironmentActivity extends Activity {
         menu.add(0,7,6,"Export backup");
         menu.add(0,10,7,R.string.capsule_export);
         menu.add(0,8,7,io.github.mekhontsev.magicdesk.connections.R.string.folder_title);
+        if (io.github.mekhontsev.magicdesk.UsbSettings.supported(this))
+            menu.add(0,USB_SETTINGS,7,io.github.mekhontsev.magicdesk.connections.R.string.usb_title);
         if (internet) menu.add(0,9,8,io.github.mekhontsev.magicdesk.connections.R.string.net_title);
         return true;
     }
@@ -167,6 +170,8 @@ public final class EnvironmentActivity extends Activity {
                 .putExtra(io.github.mekhontsev.magicdesk.documents.AndroidFoldersActivity.SCOPE,
                         io.github.mekhontsev.magicdesk.documents.FolderMounts.INDEPENDENT));
         else if (item.getItemId()==9) startActivity(new Intent(this,io.github.mekhontsev.magicdesk.NetworkSettingsActivity.class));
+        else if (item.getItemId()==USB_SETTINGS) io.github.mekhontsev.magicdesk.UsbSettings.show(new AlertDialog.Builder(this),
+                io.github.mekhontsev.magicdesk.documents.FolderMounts.INDEPENDENT, () -> { });
         else return super.onOptionsItemSelected(item);
         return true;
     }

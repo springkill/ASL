@@ -8,11 +8,11 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 import static org.junit.Assert.*;
 
-public class GuestFolderPublicationTest {
+public class GuestPublicationTest {
     @Rule public TemporaryFolder temp=new TemporaryFolder();
     @Test public void perStoreArgumentRecordsAreDataAndIncompleteTablesFailClosed() throws Exception {
         Path home=temp.getRoot().toPath(),store=Files.createDirectories(home.resolve("a space/instances/id"));
-        Path table=home.resolve(GuestLaunchSettings.DIR+store+".folders");
+        Path table=home.resolve(GuestLaunchSettings.DIR+store+".bindings");
         String shell=Files.isExecutable(Path.of("/system/bin/sh")) ? "/system/bin/sh" : "/bin/sh";
         var cmd=new ProcessBuilder(shell,"-c","md_store=$1; shift; "+GuestLaunchSettings.arguments()+
                 "printf '%s\\n' \"$@\"", "test", store.toString(),"--","/bin/test").redirectErrorStream(true);
@@ -23,7 +23,16 @@ public class GuestFolderPublicationTest {
         Files.writeString(table,"--bind-fuse-ro\n@peer\n"+path+"\nend\n");
         assertEquals(List.of("--bind-fuse-ro","@peer",path,"--","/bin/test"),output(cmd,0));
         Files.writeString(table,"--bind-fuse-ro\n@peer\n");
-        assertEquals(List.of("Android folder mounts are unavailable"),output(cmd,1));
+        assertEquals(List.of("Android providers are unavailable"),output(cmd,1));
+        Files.writeString(table,"--bind-fuse-ro\n@peer\n"+path+"\n--usb-provider\nusb-peer\nend\n");
+        assertEquals(List.of("--usb-provider","usb-peer","--bind-fuse-ro","@peer",path,"--","/bin/test"),output(cmd,0));
+        Files.writeString(table,"--usb-provider\nusb-peer\nend\n");
+        assertEquals(List.of("--usb-provider","usb-peer","--","/bin/test"),output(cmd,0));
+        for (String invalid:List.of("","--usb-provider\n","--usb-provider\n\nend\n","--usb-provider\nend\n",
+                "--usb-provider\npeer\n--network\nbridge\nend\n")) {
+            Files.writeString(table,invalid);
+            assertEquals(List.of("Android providers are unavailable"),output(cmd,1));
+        }
         Files.delete(table);
         Path network=home.resolve(GuestLaunchSettings.DIR+store+".network");
         Files.writeString(network,"bridge\n127.0.0.1:8000:80/tcp\nend\n");

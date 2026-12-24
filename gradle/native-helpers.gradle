@@ -88,14 +88,20 @@ def resolveNativeCompilerCommand = {
             + 'ANDROID_NDK_HOME')
 }
 
+def executable = ['-fPIE', '-pie']
+def staticExecutable = ['-static', '-fno-pie', '-ffunction-sections', '-fdata-sections', '-Wl,--gc-sections']
+def jniLibrary = ['-shared', '-fPIC', '-Wl,-z,defs', '-Wl,-z,max-page-size=16384']
+def jniHeaders = termuxNativeHost ? ['include', 'include/linux'].collect {
+    new File(System.getProperty('java.home'), it)
+} : []
 def registerNativeHelper = { String taskName, String sourceName,
-        String outputName, boolean staticExecutable = false, List includeDirs = [] ->
+        String outputName, List flags = executable, List includeDirs = [] ->
     def source = rootProject.file("native/${sourceName}")
     def output = new File(nativeOutputRoot, "arm64-v8a/${outputName}")
     tasks.register(taskName, Exec) {
         inputs.file(source)
         inputs.property('nativeTarget', nativeTarget)
-        inputs.property('staticExecutable', staticExecutable)
+        inputs.property('flags', flags)
         outputs.file(output)
         doFirst {
             output.parentFile.mkdirs()
@@ -107,9 +113,7 @@ def registerNativeHelper = { String taskName, String sourceName,
             }
             commandLine resolveNativeCompilerCommand() + link + [
                     '-std=c17', '-O2', '-Wall', '-Wextra', '-Werror',
-                    '-Wl,-z,noexecstack', '-o', output.absolutePath] +
-                    (staticExecutable ? ['-static', '-fno-pie', '-ffunction-sections', '-fdata-sections',
-                                         '-Wl,--gc-sections'] : ['-fPIE', '-pie']) +
+                    '-Wl,-z,noexecstack', '-o', output.absolutePath] + flags +
                     includeDirs.collectMany { ['-I', it.absolutePath] } + sources
         }
     }
@@ -122,7 +126,7 @@ def uinputTask = registerNativeHelper(
 def ptyTask = registerNativeHelper(
         'buildMagicDeskPtyBridge',
         'magicdesk_pty_bridge.c',
-        'libmagicdesk_pty_bridge.so', true)
+        'libmagicdesk_pty_bridge.so', staticExecutable)
 ptyTask.configure {
     inputs.file(rootProject.file('native/magicdesk_exec_status.h'))
     inputs.file(rootProject.file('native/magicdesk_deadline.h'))
@@ -147,7 +151,10 @@ def screenrecordTask = registerNativeHelper(
 screenrecordTask.configure { inputs.file(rootProject.file('native/magicdesk_deadline.h')) }
 def guestSessionInclude = layout.buildDirectory.dir('generated/guestSession').get().asFile
 def guestFilesTask = registerNativeHelper(
-        'buildMagicDeskGuestFiles', 'magicdesk_guest_files.c', 'libmagicdesk_guest_files.so', true, [guestSessionInclude])
+        'buildMagicDeskGuestFiles', 'magicdesk_guest_files.c', 'libmagicdesk_guest_files.so', staticExecutable, [guestSessionInclude])
+def descriptorsTask = registerNativeHelper('buildMagicDeskDescriptors', 'magicdesk_descriptors.c',
+        'libmagicdesk_descriptors.so', jniLibrary, jniHeaders)
+descriptorsTask.configure { inputs.file(rootProject.file('native/magicdesk_fd_message.h')) }
 def embedGuestSession = tasks.register('embedGuestSession', Exec) {
     def source = rootProject.file('native/magicdesk_guest_session.sh')
     def generator = rootProject.file('native/embed-guest-session.cmake')
@@ -361,5 +368,5 @@ def packageVenus = tasks.register('packageVenus', Copy) {
 }
 tasks.named('preBuild').configure {
     dependsOn packageVenus
-    dependsOn uinputTask, ptyTask, serviceTask, processSignalTask, screenrecordTask, guestFilesTask, packageGuest, packageGuestLicenses, packageSettings, packageSettingsLicenses, packageCommands, packageShell, packageShellLicenses
+    dependsOn uinputTask, ptyTask, serviceTask, processSignalTask, screenrecordTask, guestFilesTask, descriptorsTask, packageGuest, packageGuestLicenses, packageSettings, packageSettingsLicenses, packageCommands, packageShell, packageShellLicenses
 }

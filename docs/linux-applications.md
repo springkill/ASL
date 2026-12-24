@@ -79,6 +79,19 @@ Saving affects new process trees only. An explicitly supplied CLI `--network`
 replaces the saved mode and port rules for that launch. Two launches cannot
 reserve the same host port and protocol at once.
 
+## USB Devices
+
+On a device with USB host support, choose **USB devices** from the Capsule
+menu. Select models or all authorized devices. Clear the selection to turn
+sharing off, which is the default. The Capsule saves this choice for future
+sessions. Restart the Linux session to change its selection.
+
+Use **Grant access** to authorize a connected device for this Capsule.
+MagicDesk's own grants do not apply. A matching device becomes visible
+in an already enabled session. USB needs neither an internet permission
+nor a connection to MagicDesk. Settings and grants are not part of a Linux
+backup. See [USB access and limits](shroot.md#usb-devices).
+
 ## Android Folders
 
 To share the whole phone storage, allow **Settings > Session > Phone storage in

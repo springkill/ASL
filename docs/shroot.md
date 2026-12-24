@@ -9,6 +9,7 @@ or a managed MagicDesk Desktop.
 - [Install Linux](#linux-installer) or [resume an existing installation](#resume-an-interrupted-installation).
 - [Open a terminal](#named-environments), [launch a graphical desktop](#graphical-connections) or [boot system services](#systemd-openrc-and-runit).
 - [Connect Android folders](#android-folders-and-backups), [back up Linux](#android-folders-and-backups) or [install it as a separate Android app](linux-applications.md).
+- [Share USB devices](#usb-devices).
 
 ## Requirements
 
@@ -259,6 +260,33 @@ CLI command at a different directory does not register it in Apps. For
 manual image installs, offline imports and the full command reference, see
 [Shroot environment libraries](https://github.com/mekhontsev/shroot/blob/main/library.md)
 and [images and attachments](https://github.com/mekhontsev/shroot/blob/main/images.md).
+
+### USB Devices
+
+In **Console > New session > Shroot environments**, choose a distribution
+and open **USB devices**. The setting applies to new launches of this
+environment, including graphical applications, desktops and services.
+
+- Leave everything unchecked to disable USB sharing (the default).
+- Select models by vendor and product ID to share authorized devices of those
+  models. This includes identical units, not just one bus address.
+- Select **All authorized devices** to include any model, including devices
+  authorized after launch.
+
+The saved selection is not an Android permission. Use **Grant access** for
+a connected device if needed, including after reconnection. Android can
+require consent again. A running session with a matching selection sees
+devices appear and disappear without restarting. Check discovery with
+`lsusb`. Android supplies read/write handles; a program requiring a strictly
+read-only handle cannot use that grant. While a program holds a device, Android
+and other sessions can be unable to use it.
+
+The entry appears only on devices with USB host support. For Termux, start the
+session with **New terminal** in this menu and a standalone Shroot that supports
+`--usb-provider`. Other Termux launches, and a CLI started outside MagicDesk,
+do not use these settings.
+[Linux Capsules](linux-applications.md#usb-devices) manage their own selection
+and Android permissions.
 
 ### Android Folders And Backups
 

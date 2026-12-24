@@ -6,7 +6,7 @@ import zipfile
 
 
 VERIFY = Path(__file__).resolve().parents[1] / "verify-apks.sh"
-HELPERS = ("uinput_bridge", "pty_bridge", "mksh", "service_launcher", "process_signal", "screenrecord", "guest_files",
+HELPERS = ("uinput_bridge", "pty_bridge", "mksh", "service_launcher", "process_signal", "screenrecord", "guest_files", "descriptors",
            "command_client", "command_bridge", "linux_settings",
            "wayland_executor", "wayland_client", "graphics_host", "venus_server", "venus_icd", "venus_probe")
 SHROOT_HELPERS = ("guest_bootstrap", "guest_supervisor", "guest_run", "guest_service", "guest_image", "cli")

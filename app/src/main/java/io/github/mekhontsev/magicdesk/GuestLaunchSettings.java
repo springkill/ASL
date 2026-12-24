@@ -94,7 +94,7 @@ final class GuestLaunchSettings {
                     md_launch_store=${md_store%/}
                     case "$md_launch_store/" in /*/../*|*/./*|*//*|[!/]*) md_launch_store=$(realpath -- "$md_store") || exit 1;; esac
                     md_launch_file="$md_launch_root$md_launch_store"
-                """+GuestFolderPublication.folderArguments()+"""
+                """+GuestPublication.arguments()+"""
                     if [ -f "$md_launch_file.network" ]; then
                         md_end=
                         {

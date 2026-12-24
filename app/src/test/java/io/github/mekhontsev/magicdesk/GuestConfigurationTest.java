@@ -48,6 +48,33 @@ public class GuestConfigurationTest {
         assertThrows(IllegalArgumentException.class, () -> GuestDnsConfiguration.servers(List.of()));
     }
 
+    @Test public void usbSelectionIsEitherAllAuthorizedOrSpecificModels() {
+        var selected = new java.util.HashSet<String>();
+        UsbSettings.select(selected, "*", true);
+        UsbSettings.select(selected, "8564:4000", true);
+        assertEquals(java.util.Set.of("8564:4000"), selected);
+        UsbSettings.select(selected, "1234:5678", true);
+        assertEquals(2, selected.size());
+        UsbSettings.select(selected, "*", true);
+        assertEquals(java.util.Set.of("*"), selected);
+        UsbSettings.select(selected, "*", false);
+        assertTrue(selected.isEmpty());
+    }
+
+    @Test public void standaloneUsbEndpointIsPassedExactlyOnceWithoutChangingTheAccount() {
+        var entry = new GuestEnvironmentCatalog.Entry("guest", "id", "src", "/my store", DesktopExecBackend.TERMUX);
+        for (boolean boot : new boolean[]{false, true}) {
+            var options = new GuestSessionOptions("alice", boot);
+            String plain = GuestEnvironmentCatalog.login(entry, options);
+            String attached = GuestEnvironmentCatalog.login(entry, options, "endpoint 1");
+            assertFalse(plain.contains("--usb-provider"));
+            String option = " --usb-provider 'endpoint 1'";
+            assertTrue(attached.contains(option));
+            assertEquals(attached.indexOf(option), attached.lastIndexOf(option));
+            assertEquals(plain, attached.replace(option, ""));
+        }
+    }
+
     @Test public void managedTerminalUsesImageAccountLoginAndStableStore() {
         var env = new LinuxLaunchRecipe.Environment(LinuxLaunchRecipe.Kind.MANAGED_GUEST, "/library/instances/id", DesktopExecBackend.SHELL, "");
         var recipe = LinuxLaunchRecipe.build("Work", env, "", "", "", LinuxLaunchRecipe.Presentation.TERMINAL);

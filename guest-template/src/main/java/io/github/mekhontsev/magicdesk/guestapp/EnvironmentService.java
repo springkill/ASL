@@ -157,13 +157,13 @@ public final class EnvironmentService extends Service implements ConsoleTerminal
             Exception failure=null;
             try {
                 String nativeDir=getApplicationInfo().nativeLibraryDir;
-                var folders=io.github.mekhontsev.magicdesk.documents.FolderMountLease.open(this,
+                var attachments=new io.github.mekhontsev.magicdesk.GuestAttachments(this,
                         io.github.mekhontsev.magicdesk.documents.FolderMounts.INDEPENDENT, android.os.Process.myUid(),
                         (name,uid,timeout,receiver) -> new io.github.mekhontsev.magicdesk.UnixSocketEndpoint(
                                 name,uid,timeout,receiver,getCacheDir().toPath()));
-                resources.reserve().attach(folders);
+                resources.reserve().attach(attachments);
                 var bindings=new java.util.ArrayList<>(connections);
-                bindings.addAll(folders.arguments());
+                bindings.addAll(attachments.arguments());
                 var profile=io.github.mekhontsev.magicdesk.StandaloneNetwork.read(this);
                 if (temporaryInternet && profile.mode()!=io.github.mekhontsev.magicdesk.GuestNetworkProfile.Mode.NONE)
                     throw new IOException("Temporary web access requires the private network profile. Reconnect using the new settings.");
