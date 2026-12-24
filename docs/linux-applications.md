@@ -117,7 +117,8 @@ Capsule and select a subdirectory such as `Projects`. Grant access, then select
 folder under `/mnt/android`. Use **Forget** in the receiver to remove its
 connection. The source Capsule keeps its files and its home entry in Files.
 The two APKs have separate Android identities and need no running ASL session.
-A Capsule cannot connect its own home back to itself. For an older Capsule,
+An environment cannot connect its own home back to itself, in a Capsule or in
+MagicDesk; the home of another environment can be connected. For an older Capsule,
 export an update from the same source and install it over the existing app.
 
 These mounts expose documents, not a POSIX backing store for a distribution.

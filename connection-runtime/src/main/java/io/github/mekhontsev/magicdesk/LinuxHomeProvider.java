@@ -37,6 +37,19 @@ public abstract class LinuxHomeProvider extends DocumentsProvider {
         context.getContentResolver().notifyChange(DocumentsContract.buildRootsUri(context.getPackageName() + SUFFIX), null);
     }
 
+    /** Whether a document of this app belongs to the environment with this executor and store. */
+    public static boolean owns(android.content.Context context, String scope, String documentId) throws IOException {
+        try (var client = context.getContentResolver().acquireContentProviderClient(context.getPackageName() + SUFFIX)) {
+            if (client == null || !(client.getLocalContentProvider() instanceof LinuxHomeProvider provider))
+                throw new IOException("Linux files are not available");
+            return provider.owns(scope, documentId);
+        }
+    }
+
+    final boolean owns(String scope, String documentId) throws FileNotFoundException {
+        return environment(Id.parse(documentId)).scope().equals(scope);
+    }
+
     private static final String HOME = "~";
     private static final String[] ROOT_COLUMNS = {Root.COLUMN_ROOT_ID, Root.COLUMN_FLAGS, Root.COLUMN_ICON,
             Root.COLUMN_TITLE, Root.COLUMN_SUMMARY, Root.COLUMN_DOCUMENT_ID};

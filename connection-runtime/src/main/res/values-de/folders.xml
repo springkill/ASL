@@ -8,5 +8,5 @@
     <string name="folder_forget">Verbindung entfernen</string>
     <string name="folder_forget_message">Neue Sitzungen binden %1$s nicht mehr ein. Die Dateien in Android werden nicht gelöscht.</string>
     <string name="folder_next">In neuen Sitzungen: %1$s</string>
-    <string name="folder_own_home">Dieser Ordner gehört bereits zu dieser Capsule. Wähle einen Ordner an einem anderen Speicherort.</string>
+    <string name="folder_own_home">Dieser Ordner gehört bereits zu dieser Linux-Umgebung. Wähle einen Ordner an einem anderen Speicherort.</string>
 </resources>

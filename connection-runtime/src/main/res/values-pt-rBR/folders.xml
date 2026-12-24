@@ -8,5 +8,5 @@
     <string name="folder_forget">Esquecer conexão</string>
     <string name="folder_forget_message">As novas sessões não montarão mais %1$s. Os arquivos no Android não serão excluídos.</string>
     <string name="folder_next">Em novas sessões: %1$s</string>
-    <string name="folder_own_home">Esta pasta já está nesta Capsule. Escolha uma pasta em outro local.</string>
+    <string name="folder_own_home">Esta pasta já está neste ambiente Linux. Escolha uma pasta em outro local.</string>
 </resources>

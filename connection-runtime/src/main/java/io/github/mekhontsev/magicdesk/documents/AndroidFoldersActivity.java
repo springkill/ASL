@@ -73,7 +73,7 @@ public class AndroidFoldersActivity extends Activity {
             rows=display.rows;
             list.setAdapter(new SimpleAdapter(this,display.labels,android.R.layout.simple_list_item_2,
                     new String[]{"path","mode"},new int[]{android.R.id.text1,android.R.id.text2}));
-            if (pending!=null) access();
+            if (pending!=null) offer();
             else if (first && rows.isEmpty() && !picking) pick();
         });
     }
@@ -107,9 +107,20 @@ public class AndroidFoldersActivity extends Activity {
                 (FolderMounts.READ|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)) {
             error(new IllegalArgumentException("This provider did not grant persistent read access")); return;
         }
-        try { catalog.checkTree(scope, data.getData()); }
-        catch (java.io.IOException invalid) { error(invalid); return; }
-        offered=data.getFlags(); pending=data.getData(); writeSelected=false; access();
+        offered=data.getFlags(); pending=data.getData(); writeSelected=false; offer();
+    }
+    /** Admit the selection before opening it or offering access modes. */
+    private void offer() {
+        Uri tree=pending;
+        work(() -> {
+            try { catalog.checkTree(scope,tree); return ""; }
+            catch (java.io.IOException | RuntimeException invalid) { return String.valueOf(invalid.getMessage()); }
+        },refusal -> {
+            if (!tree.equals(pending)) return;
+            if (refusal.isEmpty()) { access(); return; }
+            pending=null;
+            error(new java.io.IOException(refusal));
+        });
     }
     private void access() {
         if (accessDialog!=null) return;
