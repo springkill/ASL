@@ -109,6 +109,10 @@ final class DesktopSelfTestWindowSuite {
                 targetDisplayId, desktopTask.taskId, "WINDOW-000");
         require(result, "WINDOW-000", "Clear stale self-test windows", () -> {
             DesktopSelfTestCleanup.removeFixtureTasks();
+            // The surface reference below must be the settled desktop, not a frame of its opening.
+            final WindowTransitionHealthDiagnostics.IdleResult idle = WindowTransitionHealthDiagnostics
+                    .awaitDisplayIdle(appContext, targetDisplayId, STEP_TIMEOUT_MILLIS);
+            if (!idle.idle) throw new IOException("desktop did not finish opening: " + idle.detail);
             return "ready";
         });
         final SurfaceReferenceResult surfaceReference =
