@@ -64,6 +64,21 @@ from the source files into `assets/licenses/mksh/NOTICE.txt`.
 - Original release archive mirror: https://deb.debian.org/debian/pool/main/m/mksh/mksh_59c.orig.tar.gz
 - Build adapter: [`native/android-shell`](native/android-shell).
 
+## SSH Client
+
+The bundled `ssh` and `dropbearkey` commands and the remote MCP tunnel use
+Dropbear 2026.95 with its bundled LibTomCrypt and LibTomMath, built from the
+hash-verified release archive. No SSH server code is included. Build-only patches
+replace `getpass`, which Android lacks, with OpenSSH 10.2p1's `readpassphrase`,
+and report an accepted forward to MagicDesk. License texts are packaged under
+`assets/licenses/dropbear`.
+
+- Source: https://matt.ucc.asn.au/dropbear/releases/dropbear-2026.95.tar.bz2
+- Release archive mirror: https://deb.debian.org/debian/pool/main/d/dropbear/dropbear_2026.95.orig.tar.bz2
+- Password input: https://github.com/openssh/openssh-portable/tree/V_10_2_P1/openbsd-compat
+- Licenses: MIT-style (Dropbear), Unlicense (LibTomCrypt, LibTomMath), ISC (`readpassphrase`).
+- Build adapter: [`native/android-ssh`](native/android-ssh).
+
 ## D-Bus Client Library
 
 The shared Linux settings/automation helper statically links libdbus 1.16.2

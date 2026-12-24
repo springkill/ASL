@@ -165,6 +165,7 @@ renderer, controls and automation API.
 - Static Sixel and inline Kitty graphics, including placeholders through tmux.
 - Clickable links, titles, notifications, progress and OSC-marked command output.
 - Persistent User/Shell command recall through bundled upstream mksh.
+- Built-in [SSH client and key generator](docs/automation.md#ssh-client) in User and Shell.
 - Touch scrolling, selection handles, Android keyboard resizing and paragraph copy.
 - One picker for retained User/Shell/Termux PTYs and discovered tmux sessions.
 - Session files and folders from Android Share, the picker, camera or clipboard, with

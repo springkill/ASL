@@ -265,6 +265,23 @@ The [Linux installer](shroot.md#linux-installer) verifies recipe archives
 before replacing their cached copies. A plain `curl -o FILE` does not provide
 that guarantee.
 
+### SSH Client
+
+User and Shell include the Dropbear SSH client and key generator. They run as
+the current console identity. The APK does not start an SSH server. Termux and Linux sessions use their own clients.
+
+```sh
+ssh user@host
+mkdir -p "$HOME/.ssh"
+dropbearkey -t ed25519 -f "$HOME/.ssh/id_dropbear"
+dropbearkey -y -f "$HOME/.ssh/id_dropbear"
+ssh -i "$HOME/.ssh/id_dropbear" user@host
+```
+
+Verify the host fingerprint on first login. Install only the public key on the
+server. Use `ssh -h` for supported options: this is not OpenSSH and its key
+format and configuration options differ.
+
 ### Application Commands
 
 ```sh
