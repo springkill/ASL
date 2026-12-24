@@ -268,6 +268,10 @@ picker. New Linux sessions see it at the displayed path, for example
 `/mnt/android/Projects`. This is a live mount, not a copy. See
 [Android folders](linux-applications.md#android-folders) for permissions and removal.
 
+**Phone storage (/sdcard)** in the same place is a separate, optional native
+mount of the current profile's shared storage. It is off by default; see
+[Phone storage](linux-applications.md#phone-storage).
+
 To move or back up a distribution, stop its launches first. In the owning
 MagicDesk Console, use a destination writable by that executor:
 

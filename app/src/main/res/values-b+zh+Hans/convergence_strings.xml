@@ -23,9 +23,6 @@
     <string name="linux_desktop_opening">正在打开 %1$s…</string>
     <string name="linux_desktop_failed">无法打开 Linux 桌面：%1$s</string>
     <string name="linux_desktop_shortcut_unsupported">当前主屏幕应用不支持添加快捷方式。</string>
-    <string name="settings_linux_storage">Linux 访问手机存储</string>
-    <string name="settings_linux_storage_allowed">已允许：新的 Linux 会话可在 /sdcard 访问</string>
-    <string name="settings_linux_storage_denied">未允许：点按以授予所有文件访问权限</string>
     <string name="phone_desktop_tile_added">已将“ASL 桌面”添加到系统控制中心</string>
     <string name="phone_desktop_tile_already_added">系统控制中心里已有“ASL 桌面”</string>
     <string name="phone_desktop_tile_unsupported">系统未接受这个开关。请编辑系统控制中心，手动添加“ASL 桌面”。</string>

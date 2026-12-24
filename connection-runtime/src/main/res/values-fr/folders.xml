@@ -1,6 +1,11 @@
 <resources>
     <string name="folder_title">Dossiers Android</string>
     <string name="folder_connect">Connecter un dossier</string>
+    <string name="folder_storage">Stockage du téléphone (/sdcard)</string>
+    <string name="folder_storage_off">Désactivé</string>
+    <string name="folder_storage_permission">Android autorise cette application à lire et à modifier les fichiers du stockage partagé, même si Linux est en lecture seule. Désactiver /sdcard ne révoque pas cette autorisation. Pour un seul dossier, choisissez « Connecter un dossier ».</string>
+    <string name="folder_storage_settings">Ouvrir les paramètres</string>
+    <string name="folder_storage_denied">Autorisez l’application à accéder à tous les fichiers ou désactivez /sdcard dans Dossiers Android.</string>
     <string name="folder_ro">Lecture seule</string>
     <string name="folder_rw">Lecture et écriture</string>
     <string name="folder_access">Accès au dossier</string>

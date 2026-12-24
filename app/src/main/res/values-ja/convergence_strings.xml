@@ -23,9 +23,6 @@
     <string name="linux_desktop_opening">%1$s を開いています…</string>
     <string name="linux_desktop_failed">Linux デスクトップを開けませんでした: %1$s</string>
     <string name="linux_desktop_shortcut_unsupported">ホームアプリはショートカットを追加できません。</string>
-    <string name="settings_linux_storage">Linux からスマートフォンのストレージにアクセス</string>
-    <string name="settings_linux_storage_allowed">許可済み: 新しい Linux セッションでは /sdcard で利用できます</string>
-    <string name="settings_linux_storage_denied">未許可: タップしてすべてのファイルへのアクセスを許可</string>
     <string name="phone_desktop_tile_added">ASL デスクトップをクイック設定に追加しました</string>
     <string name="phone_desktop_tile_already_added">ASL デスクトップはすでにクイック設定にあります</string>
     <string name="phone_desktop_tile_unsupported">クイック設定がタイルを受け付けませんでした。クイック設定を編集して ASL デスクトップを追加してください。</string>
