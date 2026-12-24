@@ -43,7 +43,7 @@ tasks.named('preBuild').configure { dependsOn icon }
 if (providers.gradleProperty('magicDeskDeviceFixture').getOrElse('false') == 'true') {
     def fixture = layout.buildDirectory.dir('generated/deviceFixture').get()
     def prepare = tasks.register('prepareDeviceFixture', Sync) {
-        dependsOn ':app:buildMagicDeskDescriptors'
+        dependsOn ':app:preBuild'
         from(project(':app').layout.buildDirectory.dir('generated/magicdeskNative')) {
             include 'arm64-v8a/libmagicdesk_descriptors.so'
         }
