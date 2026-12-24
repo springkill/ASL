@@ -196,6 +196,10 @@ int main(void) {
     expect(server.socket, MD_SIZE, 960, 2016, 480);
     assert(client.scale == 3);
     assert(md_x11_density(1920, 508) == 160 && md_x11_density(0, 0) == 160);
+    assert(md_x11_extent(900, 160) == 900 && md_x11_extent(900, 80) == 900);
+    // A 3392x2400 tablet panel opens a tablet-sized window, not a 342x266 dp one.
+    assert(md_initial_extent(3392, md_x11_extent(900, 420)) == 2362);
+    assert(md_initial_extent(2400, md_x11_extent(700, 420)) == 1800);
     md_size(&client, 450, 700, 1, md_x11_density(1920, 254));
     expect(server.socket, MD_SIZE, 450, 700, 320);
     md_size(&client, 450, 700, 1, 160);

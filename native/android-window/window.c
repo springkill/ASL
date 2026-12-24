@@ -48,6 +48,11 @@ int md_x11_density(int pixels, int millimeters) {
     return dpi < 80 ? 80 : dpi > 640 ? 640 : dpi;
 }
 
+// X11 sizes are physical pixels; Wayland sizes are already logical.
+int md_x11_extent(int logical, int density) {
+    return density > 160 ? logical * density / 160 : logical;
+}
+
 void md_size(struct md_window *w, int width, int height, int scale, int density) {
     if (width <= 0 || height <= 0 || scale <= 0) return;
     w->logical_width = width;
