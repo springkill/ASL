@@ -159,6 +159,13 @@ public final class HostedWindowPresentationTest {
                 monitor.started = false;
                 presentation.viewerChanged();
                 check(presentation.visibleDesktop() == phone && seen.get(seen.size() - 1) == phone, "stopped viewer still shown");
+                check(presentation.wholeDesktopTask(5, 0) == 3 && presentation.wholeDesktopTask(0, 0) == 2,
+                        "a stopped viewer behind another window is still the desktop of its display");
+                check(presentation.wholeDesktopTask(0, 1) == -1, "an application window is not the desktop");
+                check(presentation.wholeDesktopTask(9, 0) == -1 && !presentation.showsWholeDesktopOn(9), "no viewer there");
+                monitor.destroyed = true;
+                check(!presentation.showsWholeDesktopOn(5), "a closed viewer cannot be shown again");
+                monitor.destroyed = false;
                 presentation.unwatchViewer(watch);
                 int before = seen.size();
                 presentation.hostRemoved(phone, 0, false);

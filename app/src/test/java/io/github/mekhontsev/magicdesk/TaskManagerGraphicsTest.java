@@ -47,6 +47,9 @@ public final class TaskManagerGraphicsTest {
                 var desktop=session("desktop", "X11", false);
                 f.openGraphics(desktop.id);
                 check(ToolApplications.opened.equals(List.of("desktop:0")), "whole desktop not reopened");
+                LinuxDesktopPlacement.shown="desktop:0"; f.openGraphics(desktop.id);
+                check(ToolApplications.opened.size()==1, "a desktop already on this display was opened twice");
+                LinuxDesktopPlacement.shown="";
                 var app=session("app", "Wayland", true);
                 app.windows.add(new GraphicalSessions.Window(1,"hidden",false));
                 app.windows.add(new GraphicalSessions.Window(2,"client",true));
@@ -155,6 +158,13 @@ public final class TaskManagerGraphicsTest {
                 }
                 final Object activity=new Object(); Throwable error;
                 void result(Throwable error){this.error=error;}
+                static class LinuxDesktopPlacement {
+                    static String shown="";
+                    static boolean showOpen(Object activity,GraphicalSessions.Session session,long window,
+                            java.util.function.Consumer<Throwable> result) {
+                        return shown.equals(session.id+":"+window);
+                    }
+                }
                 static class ToolApplications {
                     static final List<String> opened=new ArrayList<>();
                     static void openSibling(Object activity,String intent,java.util.function.Consumer<Throwable> result) {

@@ -241,7 +241,6 @@ final class HostedWindowPresentation {
     }
     boolean isClosed() { return closed; }
 
-    /** Main thread. Whether a live whole-desktop viewer of this session is on {@code displayId} now. */
     /** Whether a whole-desktop viewer other than {@code self} shows on a display other than {@code displayId}. */
     boolean showsWholeDesktopBesides(Activity self, int displayId) {
         for (Host host : hosts.values()) {
@@ -254,15 +253,23 @@ final class HostedWindowPresentation {
         return false;
     }
 
-    boolean showsWholeDesktopOn(int displayId) {
-        for (Host host : hosts.values()) {
-            Activity activity = host.activity.get();
-            if (activity == null || activity.isFinishing() || activity.isDestroyed()
-                    || !(activity instanceof ContentHost content) || !content.wholeDesktopViewer()) continue;
+    /** Main thread. Whether a live whole-desktop viewer of this session is on {@code displayId} now. */
+    boolean showsWholeDesktopOn(int displayId) { return wholeDesktopTask(displayId, 0) >= 0; }
+
+    /**
+     * Main thread. The task of the live whole-desktop viewer on {@code displayId}, or -1.
+     * A nonzero {@code window} selects a viewer of that window; zero accepts any.
+     */
+    int wholeDesktopTask(int displayId, long window) {
+        for (var entry : hosts.entrySet()) {
+            Activity activity = entry.getValue().activity.get();
+            ContentHost content = liveContent(activity);
+            if (content == null || !content.wholeDesktopViewer()
+                    || window != 0 && content.hostedWindowId() != window) continue;
             var display = activity.getDisplay();
-            if (display != null && display.getDisplayId() == displayId) return true;
+            if (display != null && display.getDisplayId() == displayId) return entry.getKey();
         }
-        return false;
+        return -1;
     }
     void retain(Set<Long> windows) {
         presented.retainAll(windows); recovering.retainAll(windows); clientSizes.keySet().retainAll(windows);

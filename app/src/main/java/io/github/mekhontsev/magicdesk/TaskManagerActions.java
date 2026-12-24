@@ -104,7 +104,8 @@ final class TaskManagerActions {
             final var session = requireGraphics(id);
             if (window != 0 && applicationWindows(session).stream().noneMatch(item -> item.id() == window))
                 throw new IllegalStateException("Graphical window has closed");
-            ToolApplications.openSibling(activity, session.windowIntent(activity, window), this::result);
+            if (!LinuxDesktopPlacement.showOpen(activity, session, window, this::result))
+                ToolApplications.openSibling(activity, session.windowIntent(activity, window), this::result);
         } catch (RuntimeException error) { result(error); }
     }
 

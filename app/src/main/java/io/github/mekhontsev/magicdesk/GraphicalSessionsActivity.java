@@ -243,7 +243,11 @@ public final class GraphicalSessionsActivity extends Activity {
 
     private void openWindow(long id) {
         if (session == null) return;
-        try { ToolApplications.openSibling(this, session.windowIntent(this, id), error -> { if (error != null) showError(error); }); }
+        final BuiltInWindowLauncher.Callback done = error -> { if (error != null) showError(error); };
+        try {
+            if (!LinuxDesktopPlacement.showOpen(this, session, id, done))
+                ToolApplications.openSibling(this, session.windowIntent(this, id), done);
+        }
         catch (RuntimeException error) { showError(error); }
     }
 
