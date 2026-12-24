@@ -234,8 +234,7 @@ final class AutomationFileTransfers {
     }
 
     static String identifier(String id) {
-        if (!id.matches("[a-zA-Z0-9_-]{16,64}")) throw new IllegalArgumentException("transferId must have 16-64 letters, digits, underscores or hyphens");
-        return id;
+        return AutomationJsonArguments.identifier("transferId", id);
     }
 
     static String digestArgument(String value) {

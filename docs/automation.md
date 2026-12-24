@@ -1012,7 +1012,9 @@ Omit `library` to use that executor's default, or pass an absolute path for
 one operation (`--library DIR`). A missing default lists as empty; listing a
 missing explicit library fails without creating it.
 `guest.start` takes literal `shroot` arguments and returns an operation
-ID; `guest.status` waits for output/exit revisions and returns a bounded output
+ID. Supply your own unique `operationId` to observe the operation even when the
+reply to the start is lost; a repeated ID is rejected, never run again.
+`guest.status` waits for output/exit revisions and returns a bounded output
 tail, while `guest.cancel` cancels that operation's command tree. Accepted is not
 completed, and cancelled is not rolled back. Receipts survive MCP disconnect but
 not app restart. The same services support CLI, terminal and shortcut selection
