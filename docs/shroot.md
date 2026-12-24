@@ -276,6 +276,9 @@ shroot backup work ~/work.tar.zst
 shroot restore ~/work.tar.zst --name restored
 ```
 
+Browsing the environment in Android's Files does not need to be stopped first;
+see [Linux files in Android](linux-applications.md#linux-files-in-android).
+
 The same archive can be restored under User or Shell, or loaded as a Linux
 ARM64 image with `docker load -i work.tar.zst`. It preserves guest files
 and metadata, not externally mounted Android

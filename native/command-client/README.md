@@ -27,6 +27,11 @@ responses carry read-input, stdout, stderr and exit frames. Java constants live
 in `AutomationCliWire`; the shared parser owns syntax and the tool catalog.
 There is no reconnect/replay after a lost action result.
 
+`--store-access STORE COMMAND...` asks the app to retire its idle file helper for
+that store, then executes the command. The open connection is the reservation
+and ends with the command. Only an explicit refusal prevents execution; Shroot
+always owns the actual store lock.
+
 Connection and IO deadlines bound failure, not readiness. An idle owner uses
 socket EOF, not heartbeat polling. The wrapper needs ordinary socket/fork/
 signalfd support, not the optional guest kernel capabilities. It does not

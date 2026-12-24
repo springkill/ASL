@@ -50,6 +50,26 @@ class ShrootAdapter(unittest.TestCase):
     def delegated(self, args, binary=None):
         return self.with_lease(lambda endpoint: self.run_adapter(args, endpoint, binary))
 
+    @staticmethod
+    def read(client, size):
+        value = b''
+        while len(value) < size:
+            part = client.recv(size - len(value))
+            if not part:
+                raise AssertionError('short handshake')
+            value += part
+        return value
+
+    def handshake(self, client, operation):
+        def number():
+            return struct.unpack('!I', self.read(client, 4))[0]
+        client.settimeout(10)
+        self.assertEqual(number(), 0x8d444301)
+        self.assertEqual(number(), operation)
+        self.assertEqual(self.read(client, number()), b'M' * 43)
+        self.assertEqual(self.read(client, number()), b'fixture')
+        return number
+
     def with_lease(self, invoke):
         errors = []
         with socket.socket() as server:
@@ -57,21 +77,7 @@ class ShrootAdapter(unittest.TestCase):
             def serve():
                 try:
                     with server.accept()[0] as client:
-                        client.settimeout(10)
-                        def read(size):
-                            value = b''
-                            while len(value) < size:
-                                part = client.recv(size - len(value))
-                                if not part:
-                                    raise AssertionError('short handshake')
-                                value += part
-                            return value
-                        def number():
-                            return struct.unpack('!I', read(4))[0]
-                        self.assertEqual(number(), 0x8d444301)
-                        self.assertEqual(number(), 1)
-                        self.assertEqual(read(number()), b'M' * 43)
-                        self.assertEqual(read(number()), b'fixture')
+                        self.handshake(client, 1)
                         client.sendall(struct.pack('!II', 0, 43) + b'D' * 43)
                         self.assertEqual(client.recv(1), b'', 'lease outlived launch')
                 except BaseException as error:
@@ -86,6 +92,57 @@ class ShrootAdapter(unittest.TestCase):
             if errors:
                 raise errors[0]
             return result
+
+    def store_access(self, server, child, *arguments):
+        env = dict(os.environ, MAGICDESK_COMMAND_BUILD='fixture',
+                   MAGICDESK_COMMAND_ENDPOINT=f'{server.getsockname()[1]}:' + 'M' * 43)
+        return subprocess.Popen([str(self.bridge), '--store-access', '/store with spaces',
+                                 sys.executable, '-c', child, *arguments], env=env,
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+    def reserve(self, client, refusal):
+        number = self.handshake(client, 3)
+        self.assertEqual(number(), os.getuid())
+        self.assertEqual(self.read(client, number()), b'/store with spaces')
+        client.sendall(struct.pack('!I', len(refusal)) + refusal)
+
+    def test_store_reservation_lasts_until_the_command_exits(self):
+        with socket.socket() as server:
+            server.bind(('127.0.0.1', 0)); server.listen(); server.settimeout(10)
+            with self.store_access(server, 'import sys; print(sys.argv[1], flush=True); input(); sys.exit(37)',
+                                   'original name') as command:
+                try:
+                    with server.accept()[0] as client:
+                        self.reserve(client, b'')
+                        self.assertTrue(select.select([command.stdout], [], [], 10)[0], 'command did not start')
+                        self.assertEqual(command.stdout.readline(), b'original name\n')
+                        self.assertFalse(select.select([client], [], [], 0)[0], 'exec dropped the reservation')
+                        command.communicate(b'done\n', timeout=10)
+                        self.assertEqual(command.returncode, 37)
+                        self.assertEqual(client.recv(1), b'', 'reservation outlived the command')
+                finally:
+                    if command.poll() is None:
+                        command.kill()
+
+    def test_refused_store_reservation_never_starts_the_command(self):
+        with socket.socket() as server:
+            server.bind(('127.0.0.1', 0)); server.listen(); server.settimeout(10)
+            command = self.store_access(server, 'print("started")')
+            with server.accept()[0] as client:
+                self.reserve(client, b'Linux files are in use')
+                output, error = command.communicate(timeout=10)
+            self.assertEqual((command.returncode, output, error), (125, b'', b'shroot: Linux files are in use\n'))
+
+    def test_command_runs_under_its_own_store_lock_without_a_live_app(self):
+        with socket.socket() as server:
+            server.bind(('127.0.0.1', 0)); server.settimeout(10)
+            # Bound but not listening: the connection is refused.
+            output, error = self.store_access(server, 'print("started")').communicate(timeout=10)
+            self.assertEqual((output, error), (b'started\n', b''))
+            server.listen()
+            command = self.store_access(server, 'print("started")')
+            server.accept()[0].close()
+            self.assertEqual(command.communicate(timeout=10)[0], b'started\n')
 
     def test_repeated_cancellation_does_not_extend_the_host_child_grace(self):
         def run(endpoint):

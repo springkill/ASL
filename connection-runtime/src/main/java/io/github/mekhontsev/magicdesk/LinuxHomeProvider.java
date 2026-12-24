@@ -26,13 +26,28 @@ public abstract class LinuxHomeProvider extends DocumentsProvider {
         java.io.Closeable start(String socket, String token, Consumer<String> exited) throws IOException;
     }
     public record Backend(int uid, ExecutorSocketEndpoint.Factory endpoints, Launcher launcher) { }
-    public record Home(String key, String name, String summary, Supplier<Backend> backend) { }
+    /** {@code key} names the location in saved document URIs. {@code scope} is the executor and
+     * store that folder mounts and exclusive store operations also use; it owns the file helper. */
+    public record Home(String key, String scope, String name, String summary, Supplier<Backend> backend) { }
     protected abstract List<Home> homes(boolean cached);
 
     private String authority() { return getContext().getPackageName() + SUFFIX; }
 
     public static void notifyRoots(android.content.Context context) {
         context.getContentResolver().notifyChange(DocumentsContract.buildRootsUri(context.getPackageName() + SUFFIX), null);
+    }
+
+    /** Whether a document of this app belongs to the environment with this executor and store. */
+    public static boolean owns(android.content.Context context, String scope, String documentId) throws IOException {
+        try (var client = context.getContentResolver().acquireContentProviderClient(context.getPackageName() + SUFFIX)) {
+            if (client == null || !(client.getLocalContentProvider() instanceof LinuxHomeProvider provider))
+                throw new IOException("Linux files are not available");
+            return provider.owns(scope, documentId);
+        }
+    }
+
+    final boolean owns(String scope, String documentId) throws FileNotFoundException {
+        return environment(Id.parse(documentId)).scope().equals(scope);
     }
 
     private static final String HOME = "~";

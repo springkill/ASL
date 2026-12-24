@@ -69,6 +69,68 @@ public class GuestRuntimeTest {
         }
     }
 
+    @Test public void exclusiveCommandsNameTheirStoreAsTheCatalogDoes() throws Exception {
+        Path root = temporary.newFolder("library root").toPath().toRealPath();
+        Path store = Files.createDirectories(root.resolve("instances/store path"));
+        Path alias = Files.createSymbolicLink(temporary.getRoot().toPath().resolve("alias"), root);
+        var lookups = new java.util.ArrayList<List<String>>();
+        GuestEnvironmentLibrary.Images images = arguments -> {
+            lookups.add(List.of(arguments));
+            if (!arguments[3].equals("work")) throw new IOException("Unknown environment");
+            return store + "\n";
+        };
+        for (String operation : List.of("list", "inspect", "path", "exec", "login", "run", "install", "restore", "prune", ""))
+            assertNull(operation, GuestImageTool.exclusiveStore(root.toString(), operation, "work", images));
+        for (String operation : List.of("backup", "remove", "resolver", "maintain"))
+            assertEquals(store.toString(), GuestImageTool.exclusiveStore("", operation,
+                    alias.resolve("instances/store path").toString(), images));
+        assertEquals(root.toString(), GuestImageTool.exclusiveStore("", "relocate-library", alias.toString(), images));
+        assertNull(GuestImageTool.exclusiveStore("", "remove", store + "-missing", images));
+        assertNull(GuestImageTool.exclusiveStore("", "backup", "", images));
+        assertTrue("Paths need no catalog lookup", lookups.isEmpty());
+        for (String operation : List.of("backup", "remove", "resolver")) {
+            assertEquals(store.toString(), GuestImageTool.exclusiveStore(root.toString(), operation, "work", images));
+            assertEquals(List.of("--library", root.toString(), "path", "work"), lookups.remove(0));
+            assertNull(GuestImageTool.exclusiveStore(root.toString(), operation, "missing", images));
+            lookups.clear();
+        }
+    }
+
+    @Test public void exclusiveCommandsReachShrootThroughTheStoreReservation() throws Exception {
+        Path root = temporary.newFolder().toPath();
+        Path prepare = Files.writeString(root.resolve("prepare"), """
+                #!/bin/sh
+                echo "$@" > "$BUNDLE/prepared"
+                echo 'md_guest=$BUNDLE'
+                case "$*" in *' backup work') echo "md_exclusive='/a store'";; esac
+                """);
+        Path cli = Files.writeString(root.resolve("libshroot_cli.so"), "#!/bin/sh\nprintf '%s\\n' \"$@\"\n");
+        Path bridge = Files.writeString(root.resolve("bridge"), "#!/bin/sh\nprintf '[%s]\\n' \"$1\" \"$2\"; shift 2; exec \"$@\"\n");
+        for (Path executable : List.of(prepare, cli, bridge)) assertTrue(executable.toFile().setExecutable(true));
+        var script = GuestRuntimeCommand.BODY.replace("/system/bin/app_process", prepare.toString());
+        for (boolean exclusive : new boolean[] {true, false}) {
+            var pb = new ProcessBuilder("sh", "-c", script, "shroot", "--library", "/other library",
+                    exclusive ? "backup" : "resolve", "work");
+            pb.environment().keySet().removeIf(k -> k.startsWith("MAGICDESK_"));
+            pb.environment().putAll(java.util.Map.of("BUNDLE", root.toString(), "MAGICDESK_GUEST_LIBRARIES", "/lib",
+                    "MAGICDESK_COMMAND_APK", "/apk", "MAGICDESK_RUNTIME", "/runtime", "HOME", root.toString(),
+                    "MAGICDESK_COMMAND_BRIDGE", bridge.toString(), "md_exclusive", "/inherited"));
+            assertEquals((exclusive ? "[--store-access]\n[/a store]\n" : "") + "--library\n/other library\n"
+                    + (exclusive ? "backup" : "resolve") + "\nwork\n", FixtureCommand.output(pb, 0, 5000));
+            assertTrue(Files.readString(root.resolve("prepared")).endsWith(
+                    "/runtime/guest-runtime /other library " + (exclusive ? "backup" : "resolve") + " work\n"));
+        }
+    }
+
+    @Test public void reservedStoreMatchesTheIdentityFilesServes() throws Exception {
+        String store = "/data/local/tmp/linux/instances/a";
+        assertEquals("app:10123:" + store, AutomationCommandRuntime.storeScope(10123, 10123, store));
+        assertEquals("shell:2000:" + store, AutomationCommandRuntime.storeScope(2000, 10123, store));
+        assertEquals("shell:0:" + store, AutomationCommandRuntime.storeScope(0, 10123, store));
+        assertThrows(IOException.class, () -> AutomationCommandRuntime.storeScope(10124, 10123, store));
+        assertThrows(IOException.class, () -> AutomationCommandRuntime.storeScope(10123, 10123, "work"));
+    }
+
     @Test public void linuxLaunchesUseTheLinuxLoginMaskInsteadOfAndroids() throws Exception {
         Path root = temporary.newFolder().toPath();
         Path prepare = Files.writeString(root.resolve("prepare"),

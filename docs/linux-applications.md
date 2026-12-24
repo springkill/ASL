@@ -117,7 +117,8 @@ Capsule and select a subdirectory such as `Projects`. Grant access, then select
 folder under `/mnt/android`. Use **Forget** in the receiver to remove its
 connection. The source Capsule keeps its files and its home entry in Files.
 The two APKs have separate Android identities and need no running ASL session.
-A Capsule cannot connect its own home back to itself. For an older Capsule,
+An environment cannot connect its own home back to itself, in a Capsule or in
+MagicDesk; the home of another environment can be connected. For an older Capsule,
 export an update from the same source and install it over the existing app.
 
 These mounts expose documents, not a POSIX backing store for a distribution.
@@ -154,9 +155,14 @@ Linux uses, not copies.
 socket. Paths are resolved inside Linux, so symbolic links follow the guest's
 view. A dangling link is listed but cannot be opened. The Capsule file helper
 does not attach folders from its terminal. The helper stops after five
-minutes without requests. Capsule backup and export close an idle helper
-before the native backup starts. A file operation in progress must finish
-first. The location becomes available again once the native backup ends.
+minutes without requests. An idle helper does not block an operation that needs
+the environment to itself: Capsule export and backup, and `shroot backup`,
+`remove`, `resolver`, `maintain` and `relocate-library` or `magicdesk linux dns`
+in a MagicDesk console or through `guest.start`, first close the helper of that
+environment and wait for its exit. A file operation in progress must finish
+first; the command then reports that Linux files are in use. The location
+becomes available again once the operation ends. Descriptors that Android apps
+already hold stay open, so close editors before a backup.
 Deleting a top-level system directory such as `/usr` is refused. Termux
 environments are not offered.
 

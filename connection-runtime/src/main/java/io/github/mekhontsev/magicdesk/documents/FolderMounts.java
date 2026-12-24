@@ -98,10 +98,12 @@ public final class FolderMounts {
             clean = clean.substring(0, clean.offsetByCodePoints(clean.length(), -1));
         return clean;
     }
+    /** Another environment's home is a valid folder; an environment's own is not. May load the Linux catalog. */
     void checkTree(String scope, Uri tree) throws IOException {
         if (!DocumentsContract.isTreeUri(tree) || !"content".equals(tree.getScheme()) || scope.isBlank() || scope.contains("\n"))
             throw new IOException("Invalid folder");
-        if (INDEPENDENT.equals(scope) && (app.getPackageName() + LinuxHomeProvider.SUFFIX).equals(tree.getAuthority()))
+        if ((app.getPackageName() + LinuxHomeProvider.SUFFIX).equals(tree.getAuthority())
+                && LinuxHomeProvider.owns(app, scope, DocumentsContract.getTreeDocumentId(tree)))
             throw new IOException(app.getString(R.string.folder_own_home));
     }
     public Mount remember(String scope, Uri tree, String label, int offered, boolean writable) throws IOException {

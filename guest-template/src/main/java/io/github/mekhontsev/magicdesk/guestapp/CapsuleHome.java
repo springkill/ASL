@@ -2,19 +2,20 @@ package io.github.mekhontsev.magicdesk.guestapp;
 
 import io.github.mekhontsev.magicdesk.LinuxHomeProvider;
 import io.github.mekhontsev.magicdesk.UnixSocketEndpoint;
+import io.github.mekhontsev.magicdesk.documents.FolderMounts;
 import java.io.File;
 import java.nio.file.Files;
 import java.util.List;
 
 /** An installed Capsule has one home, owned and served by this APK's UID. */
 public final class CapsuleHome extends LinuxHomeProvider {
-    static final String KEY = "capsule:home";
+    private static final String KEY = "capsule:home";
 
     @Override protected List<Home> homes(boolean cached) {
         var app = getContext();
         if (!Files.isDirectory(EnvironmentCommand.store(app))) return List.of();
         String label = app.getApplicationInfo().loadLabel(app.getPackageManager()).toString();
-        return List.of(new Home(KEY, label, null, this::backend));
+        return List.of(new Home(KEY, FolderMounts.INDEPENDENT, label, null, this::backend));
     }
 
     private Backend backend() {

@@ -79,7 +79,8 @@ final class ShellCommandSession implements AutoCloseable {
                 // The blank line ends a trailing backslash continuation before the status assignment.
                 .append(command).append("\n\n").append(status).append("=$?\n}")
                 .append(redirectStdout ? "\n" : " 2>&1\n").append("fi\n");
-        final String completion = "printf '\\n" + mMarker + "%s\\t%s\\n' \"$" + status + "\" \"$PWD\"";
+        final String completion = "printf '" + ShellCommandOutput.delimiter(mMarker)
+                + "%s\\t%s\\n' \"$" + status + "\" \"$PWD\"";
         // Each pipe has its own boundary: a fast stdout drain cannot discard
         // delayed stderr, and binary output never passes through a UTF-8 decoder.
         return shell.append(completion).append('\n').append(completion)

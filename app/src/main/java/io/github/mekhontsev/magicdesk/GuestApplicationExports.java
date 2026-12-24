@@ -129,10 +129,7 @@ final class GuestApplicationExports {
                  var owner=resources.reserve(); var session=execution.session("")) {
                 owner.attach(session::close);
                 requireActive(resources);
-                try (var reservation=LinuxDocumentServers.reserveForArchive(LinuxDocumentsProvider.key(source))) {
-                    var result=session.execute(GuestEnvironmentCatalog.command("backup",source.name(),file),null);
-                    if (result.exitCode()!=0) throw new IOException(result.stderr().isBlank() ? result.output() : result.stderr());
-                }
+                writeBackup(session,source,file);
                 execution.requireCurrent();
                 archive=GeneratedContentProvider.exportArchive(context,source.name()+".tar.zst",output -> {
                     var copied=session.execute("cat "+ShellCommandLine.quote(file),(bytes,offset,count) -> {
@@ -147,6 +144,12 @@ final class GuestApplicationExports {
             if (archive!=null) rollback(archive::discard,failure);
             throw failure;
         }
+    }
+
+    /** Addresses the selected store: its name may already belong to another environment. */
+    static void writeBackup(ShellCommandSession session,GuestEnvironmentCatalog.Entry source,String file) throws IOException {
+        var result=session.execute(GuestEnvironmentCatalog.storeCommand(source,"backup",file));
+        if (result.exitCode()!=0) throw new IOException(result.stderr().isBlank() ? result.output() : result.stderr());
     }
 
     private static void removeArchive(CommandExecution execution,String file) throws IOException {

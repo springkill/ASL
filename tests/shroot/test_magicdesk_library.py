@@ -89,7 +89,7 @@ def main():
             raise AssertionError('A missing explicitly selected library must not list as empty')
         result = executor.execute(shlex.join(['test', '!', '-e', library]))
         assert result['exitCode'] == 0, result
-        call('install', remote, '--rootfs', '--name', 'first', '--dns', 'preserve')
+        call('install', remote, '--rootfs', '--name', 'first')
         first, = catalog()
         call('exec', 'first', '--env', "LIBSHROOT_TEST=retained ' value", '--',
              '/bin/client-guest', "spaces ' ; $(false)")

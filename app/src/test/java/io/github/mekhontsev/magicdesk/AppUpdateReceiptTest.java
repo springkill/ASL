@@ -32,6 +32,31 @@ public final class AppUpdateReceiptTest {
         assertEquals(0, receipt.getInt("installerStatus"));
     }
 
+    @Test public void oldestFinishedReceiptsAreEvictedFirst() throws Exception {
+        var history = new java.util.ArrayList<JSONObject>();
+        for (int i = 15; i >= 0; --i)
+            history.add(result("installed").put("updateId", "update-" + i).put("createdAt", 1000 + i));
+        assertEquals(java.util.List.of("update-0"), MagicDeskAppUpdates.evictions(history));
+        java.util.Collections.reverse(history);
+        assertEquals(java.util.List.of("update-0"), MagicDeskAppUpdates.evictions(history));
+
+        history.get(0).put("state", "completion_unknown");
+        assertEquals(java.util.List.of("update-1"), MagicDeskAppUpdates.evictions(history));
+        history.get(9).remove("createdAt");
+        assertEquals(java.util.List.of("update-9"), MagicDeskAppUpdates.evictions(history));
+        history.get(4).remove("createdAt");
+        history.add(result("failed").put("updateId", "latest").put("createdAt", 2000));
+        assertEquals(java.util.List.of("update-4", "update-9"), MagicDeskAppUpdates.evictions(history));
+    }
+
+    @Test public void unfinishedReceiptsAreNeverEvicted() throws Exception {
+        var history = new java.util.ArrayList<JSONObject>();
+        for (int i = 0; i < 15; ++i) history.add(result("preparing").put("updateId", "update-" + i));
+        assertTrue(MagicDeskAppUpdates.evictions(history).isEmpty());
+        history.add(result("preparing").put("updateId", "update-15"));
+        assertThrows(IOException.class, () -> MagicDeskAppUpdates.evictions(history));
+    }
+
     @Test public void powerRestoreDoesNotChangeInstallationOutcome() throws Exception {
         for (String power : new String[] {"pending", "restored", "failed", "not_requested"}) {
             var receipt = result("submitted");

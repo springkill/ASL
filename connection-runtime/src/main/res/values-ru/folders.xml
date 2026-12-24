@@ -8,5 +8,5 @@
     <string name="folder_forget">Забыть подключение</string>
     <string name="folder_forget_message">В новых сессиях папка %1$s больше не будет подключаться. Файлы в Android не удаляются.</string>
     <string name="folder_next">В новых сессиях: %1$s</string>
-    <string name="folder_own_home">Эта папка уже находится в текущей Capsule. Выберите папку в другом расположении.</string>
+    <string name="folder_own_home">Эта папка уже находится в этом окружении Linux. Выберите папку в другом расположении.</string>
 </resources>

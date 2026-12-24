@@ -7,6 +7,30 @@
 #include <string.h>
 #include <unistd.h>
 
+/* Android's file helper shares the store lock while it is idle. Ask the app to
+ * retire it and keep it away until this command exits. Only an explicit refusal
+ * stops the command: an app that is gone has no helper, and Shroot's own lock
+ * decides in every other case. */
+int md_command_store(int argc, char **argv) {
+    if (argc < 2 || argv[0][0] != '/' || argv[1][0] != '/') return 2;
+    int fd = md_command_connect(getenv("MAGICDESK_COMMAND_ENDPOINT"), getenv("MAGICDESK_COMMAND_BUILD"),
+                                MD_COMMAND_STORE_ACCESS);
+    if (fd >= 0) {
+        char refusal[512] = "";
+        int r = md_command_number(fd, getuid());
+        if (!r) r = md_command_text(fd, argv[0]);
+        if (!r) r = md_command_read_text(fd, refusal, sizeof(refusal));
+        if (!r && *refusal) {
+            close(fd);
+            fprintf(stderr, "shroot: %s\n", refusal); return 125;
+        }
+        /* The open connection is the reservation. */
+        if (r || fcntl(fd, F_SETFD, 0)) close(fd);
+    }
+    execv(argv[1], argv + 1);
+    fprintf(stderr, "magicdesk-connect: %s\n", strerror(errno)); return 125;
+}
+
 /* Application adapter only. Shroot receives ordinary attachments, environment
  * and an opaque owner FD; registration never enters its syscall engine. */
 int md_command_shroot(int argc, char **argv) {
