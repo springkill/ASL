@@ -81,19 +81,6 @@ reserve the same host port and protocol at once.
 
 ## Android Folders
 
-To share the whole phone storage, allow **Settings > Session > Phone storage in
-Linux**, which opens Android's all-files access page for MagicDesk. New Shroot
-sessions of the User executor then see the storage at `/sdcard`, the name
-Android also uses for it. Shell executor sessions see it without that
-permission. A Linux image has no `/storage` directory, so Android's
-`/storage/emulated/0` paths are reached through `/sdcard`. This is the storage itself: Linux programs read and
-write the actual files, including **Download**, with the storage's own rules;
-Android does not allow executable files there. Revoking the access stops
-sharing it with later sessions.
-
-The document picker below shares individual folders without all-files access.
-Android does not offer the storage root or **Download** there.
-
 In a Linux APK, choose **Android folders** from the terminal menu. In MagicDesk
 choose **Console > New session > Shroot environments**, select the User or Shell
 environment, then **Android folders**. Select a directory in Android's picker
@@ -125,6 +112,28 @@ These mounts expose documents, not a POSIX backing store for a distribution.
 Provider capabilities determine which edits are possible. Atomic replacement,
 recursive deletion through `rmdir`, Unix ownership and executable files are not
 provided. A provider returning a non-seekable descriptor may not support random IO.
+
+### Phone Storage
+
+Linux does not see the phone's shared storage unless you choose it for that
+environment. For a single folder, prefer **Connect folder**; Android's picker
+does not offer the storage root or **Download**. To use the whole primary shared
+storage of the current Android profile, select **Phone storage (/sdcard)** in
+**Android folders** and choose **Read only** or **Read and write**. The setting
+is off by default and applies to new sessions of this environment. It mounts the
+storage itself, without a document provider. Android does not allow executable
+files there, and its `/storage/emulated/0` paths are reached through `/sdcard`.
+
+User environments require Android's **All files access** for MagicDesk. Each
+Linux Capsule needs its own grant. Android grants the entire app read and write
+access, even when the Linux mount is read-only. **Off** removes the mount from
+future launches; revoke the app permission separately in Android Settings.
+Shell uses the existing command service's access, not an app permission.
+Android restrictions on private files still apply.
+
+If the selected storage is unavailable, the launch fails rather than writing to
+a local Linux directory under the same name. Restore access or choose **Off**.
+The mounted files and permission are not included in Linux backups.
 
 ## File-Creation Mask
 

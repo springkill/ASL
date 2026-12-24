@@ -4,6 +4,7 @@ import android.content.Context;
 import android.os.IBinder;
 import android.os.RemoteException;
 import android.util.Log;
+import io.github.mekhontsev.magicdesk.documents.PhoneStorage;
 import java.io.Closeable;
 import java.io.IOException;
 import java.io.DataInputStream;
@@ -172,7 +173,8 @@ final class AutomationCommandRuntime implements AutoCloseable {
         String build = AutomationCliWire.read(input, 128);
         if (!BuildConfig.SOURCE_ID.equals(build)) throw new IOException("CLI build differs from MagicDesk; reopen the launch");
         var output = new DataOutputStream(client.getOutputStream());
-        if (operation == AutomationCliWire.LEASE || operation == AutomationCliWire.STORE_ACCESS) {
+        if (operation == AutomationCliWire.LEASE || operation == AutomationCliWire.STORE_ACCESS
+                || operation == AutomationCliWire.PHONE_STORAGE) {
             if (!MessageDigest.isEqual(mKey.getBytes(StandardCharsets.UTF_8), key.getBytes(StandardCharsets.UTF_8)))
                 throw new IOException("Invalid command owner");
             if (operation == AutomationCliWire.STORE_ACCESS) {
@@ -186,6 +188,17 @@ final class AutomationCommandRuntime implements AutoCloseable {
                 retainOwner(client, input, reservation);
                 AutomationCliWire.write(output, "");
                 return true;
+            }
+            if (operation == AutomationCliWire.PHONE_STORAGE) {
+                int executor = input.readInt();
+                boolean app = executor == android.os.Process.myUid();
+                if (!app && executor != ShellAccess.SHELL_UID && executor != ShellAccess.ROOT_UID)
+                    throw new IOException("Unknown Linux executor");
+                String path;
+                try { path = PhoneStorage.primary(mContext, app).getPath(); }
+                catch (IOException | SecurityException unavailable) { path = ""; }
+                AutomationCliWire.write(output, path);
+                return false;
             }
             var consoles = new DesktopAutomationConsoleSessions(false);
             var lease = mLeases.create(client, () -> !mClosed, consoles);
