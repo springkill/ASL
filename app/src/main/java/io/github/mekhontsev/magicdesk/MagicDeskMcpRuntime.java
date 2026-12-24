@@ -11,7 +11,7 @@ import org.json.JSONObject;
 import java.io.Closeable;
 import java.io.IOException;
 
-/** Independently owned local and opt-in network adapters to the shared command runtime. */
+/** Independent MCP transports to the shared command runtime. */
 final class MagicDeskMcpRuntime implements Closeable {
     private static volatile MagicDeskMcpRuntime sActive;
     private static volatile Snapshot sLast = Snapshot.inactive();
@@ -22,6 +22,7 @@ final class MagicDeskMcpRuntime implements Closeable {
     private MagicDeskMcpBackend mBackend;
     private MagicDeskMcpHttpServer mLocal;
     private MagicDeskMcpHttpServer mNetwork;
+    private McpRemoteAccess mRemote;
     private String mNetworkEndpoint = "";
     private String mNetworkError = "";
     private String mLocalError = "";
@@ -42,8 +43,8 @@ final class MagicDeskMcpRuntime implements Closeable {
         }
         if (mBackend == null) {
             mBackend = new MagicDeskMcpBackend(mContext);
-            mHandler = new McpJsonRpcHandler(mBackend.scoped(false));
-            mNetworkHandler = new McpJsonRpcHandler(mBackend.scoped(true));
+            mHandler = new McpJsonRpcHandler(mBackend.scoped(MagicDeskMcpPreferences.Scope.LOCAL));
+            mNetworkHandler = new McpJsonRpcHandler(mBackend.scoped(MagicDeskMcpPreferences.Scope.NETWORK));
         }
         if (mLocal == null) {
             final MagicDeskMcpHttpServer server = new MagicDeskMcpHttpServer(mHandler,
@@ -57,6 +58,7 @@ final class MagicDeskMcpRuntime implements Closeable {
                 mLocalError = ShellAccess.usefulMessage(error);
             }
         }
+        mRemote = McpRemoteAccess.reconcile(mContext, mRemote, mSettings);
         if (!mSettings.networkEnabled) {
             stopNetwork();
             unobserveNetwork();
@@ -131,6 +133,8 @@ final class MagicDeskMcpRuntime implements Closeable {
     }
 
     private void stop() {
+        if (mRemote != null) mRemote.close();
+        mRemote = null;
         unobserveNetwork();
         stopNetwork();
         if (mLocal != null) mLocal.close();
@@ -169,6 +173,14 @@ final class MagicDeskMcpRuntime implements Closeable {
                 network == null ? 0 : network.requests, network == null ? 0 : network.rejected);
     }
 
+    static McpRemoteAccess.Status remoteStatus() {
+        var runtime = sActive;
+        if (runtime == null) return McpRemoteAccess.Status.OFF;
+        synchronized (runtime) {
+            return runtime.mRemote == null ? McpRemoteAccess.Status.OFF : runtime.mRemote.status();
+        }
+    }
+
     static JSONObject snapshotJson() throws JSONException {
         final Snapshot snapshot = snapshot();
         return new JSONObject().put("enabled", snapshot.enabled).put("running", snapshot.running)
@@ -176,7 +188,9 @@ final class MagicDeskMcpRuntime implements Closeable {
                 .put("networkPermissions", snapshot.networkAccess.toJson())
                 .put("endpoint", snapshot.endpoint).put("connections", snapshot.connections)
                 .put("requests", snapshot.requests).put("rejected", snapshot.rejected)
-                .put("lastError", snapshot.lastError).put("network", snapshot.networkJson());
+                .put("lastError", snapshot.lastError).put("network", snapshot.networkJson())
+                .put("remote", new JSONObject().put("state", remoteStatus().state().name()
+                        .toLowerCase(java.util.Locale.ROOT)).put("encrypted", true));
     }
 
     static final class Snapshot {

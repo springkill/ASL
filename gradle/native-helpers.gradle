@@ -178,14 +178,21 @@ windowFramesTask.configure {
             rootProject.file('hosted-runtime/src/main/cpp/android_keycodes.h'))
 }
 
-def cmakeAndroidTarget = {
+def cmakeAndroidTarget = { boolean console = false ->
     def compiler = resolveNativeCompilerCommand()
     if (termuxNativeHost) {
         def api = termuxApiLibraries()
         def flags = "-fno-termux-rpath -B\"${api}\" -L\"${api}\""
+        def cflags = compiler[1]
+        if (console) {
+            // Termux's pwd.h rewrites home and shell paths. Use Bionic's headers
+            // without replacing the Termux compiler's own runtime search path.
+            def headers = new File(api, '../../../include').canonicalFile
+            cflags += " -nostdlibinc -isystem \"${headers}/aarch64-linux-android\" -isystem \"${headers}\""
+        }
         return [
             "-DCMAKE_C_COMPILER=${compiler[0]}", "-DCMAKE_ASM_COMPILER=${compiler[0]}",
-            "-DCMAKE_C_FLAGS=${compiler[1]}", "-DCMAKE_ASM_FLAGS=${compiler[1]}",
+            "-DCMAKE_C_FLAGS=${cflags}", "-DCMAKE_ASM_FLAGS=${compiler[1]}",
             "-DCMAKE_EXE_LINKER_FLAGS=${flags}", "-DCMAKE_SHARED_LINKER_FLAGS=${flags}"
         ]
     }
@@ -286,6 +293,22 @@ def packageCommands = tasks.register('packageCommandClient', Copy) {
     into new File(nativeOutputRoot, 'arm64-v8a')
 }
 
+def sshBuild = layout.buildDirectory.dir('androidSsh').get().asFile
+def configureSsh = tasks.register('configureAndroidSsh', Exec) {
+    inputs.files rootProject.fileTree('native/android-ssh')
+    inputs.property 'nativeTarget', nativeTarget
+    outputs.file new File(sshBuild, 'build.ninja')
+    outputs.dir new File(sshBuild, 'licenses')
+    doFirst {
+        commandLine(['cmake', '-S', rootProject.file('native/android-ssh'), '-B', sshBuild,
+                '-G', 'Ninja'] + cmakeAndroidTarget(true))
+    }
+}
+def buildSsh = tasks.register('buildAndroidSsh', Exec) {
+    dependsOn configureSsh
+    commandLine 'cmake', '--build', sshBuild
+}
+
 def shellBuild = layout.buildDirectory.dir('androidShell').get().asFile
 def shellLicenses = layout.buildDirectory.dir('androidShellLicenses').get().asFile
 android.sourceSets.main.assets.srcDir shellLicenses
@@ -305,14 +328,16 @@ def buildShell = tasks.register('buildAndroidShell', Exec) {
     commandLine 'cmake', '--build', shellBuild, '--parallel', '2'
 }
 def packageShell = tasks.register('packageAndroidShell', Copy) {
-    dependsOn buildShell
+    dependsOn buildShell, buildSsh
     from new File(shellBuild, 'libmagicdesk_mksh.so')
+    from new File(sshBuild, 'libmagicdesk_ssh.so')
     into new File(nativeOutputRoot, 'arm64-v8a')
 }
 def packageShellLicenses = tasks.register('packageAndroidShellLicenses', Sync) {
-    dependsOn configureShell
-    from new File(shellBuild, 'licenses')
-    into new File(shellLicenses, 'licenses/mksh')
+    dependsOn configureShell, configureSsh
+    from(new File(shellBuild, 'licenses')) { into 'mksh' }
+    from(new File(sshBuild, 'licenses')) { into 'dropbear' }
+    into new File(shellLicenses, 'licenses')
 }
 
 def guestLicenses = layout.buildDirectory.dir('guestRuntimeLicenses').get().asFile

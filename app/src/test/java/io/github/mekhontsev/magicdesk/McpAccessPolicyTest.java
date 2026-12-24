@@ -90,6 +90,24 @@ public final class McpAccessPolicyTest {
         }
     }
 
+    @Test public void shellOutputIsNotReturnedAfterItsPermissionWasRevoked() throws Exception {
+        final AtomicReference<McpAccessPolicy> access = new AtomicReference<>(new McpAccessPolicy(Set.of("shell")));
+        final McpBackend raw = new McpBackend() {
+            @Override public JSONArray listTools() { return new JSONArray(); }
+            @Override public JSONArray listResources() { return new JSONArray(); }
+            @Override public String readResource(String uri) { return "{}"; }
+            @Override public JSONObject callTool(String name, JSONObject args) throws org.json.JSONException {
+                access.set(new McpAccessPolicy(Set.of()));
+                return MagicDeskMcpBackend.actionResult(DesktopAutomationResult.success("done",
+                        new JSONObject().put("output", "private-test-value")));
+            }
+        };
+        final JSONObject result = new McpAuthorizedBackend(raw, "remote", access::get)
+                .callTool("console.execute", new JSONObject());
+        assertFalse(result.getJSONObject("structuredContent").getBoolean("success"));
+        assertFalse(result.toString().contains("private-test-value"));
+    }
+
     @Test public void everyToolHasAnExplicitPermissionAndUnknownToolsAreDenied() throws Exception {
         final McpAccessPolicy observe = new McpAccessPolicy(Set.of());
         final var all = MagicDeskMcpBackend.describeTools();

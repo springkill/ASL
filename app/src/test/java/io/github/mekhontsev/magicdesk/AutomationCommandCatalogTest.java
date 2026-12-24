@@ -43,6 +43,12 @@ public final class AutomationCommandCatalogTest {
         AutomationCommandCatalog.check("share", new JSONObject("{text:a,files:['/file']}"));
     }
 
+    @Test public void guestStartAcceptsACallerOwnedReceipt() throws Exception {
+        AutomationCommandCatalog.check("guest.start",
+                new JSONObject("{arguments:[exec,name],operationId:known_request_id}"));
+        invalid("guest.start", "{arguments:[exec,name],operationId:1}");
+    }
+
     @Test public void optionalRoutingDoesNotMakeAmbiguousRoutesValid() throws Exception {
         invalid("console.execute", "{sessionId:s,command:pwd,stdout:{}}");
         invalid("console.execute", "{sessionId:s,command:pwd,stdout:{terminalId:t,tmuxTarget:p}}");

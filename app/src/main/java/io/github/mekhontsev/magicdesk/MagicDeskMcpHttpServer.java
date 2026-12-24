@@ -21,23 +21,34 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.Future;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
+import java.util.function.Predicate;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLSocket;
 
 /** Bounded authenticated HTTP listener. The runtime, not the listener, owns the backend. */
 final class MagicDeskMcpHttpServer implements Closeable {
     private static final int SOCKET_TIMEOUT_MILLIS = 30_000;
     /** Bounds a whole request, so trickled bytes cannot hold a worker past one idle timeout each. */
     private static final long REQUEST_READ_DEADLINE_MILLIS = 60_000;
+    /** Bounds the whole unauthenticated TLS handshake, including both SSH hops. */
+    private static final long HANDSHAKE_DEADLINE_MILLIS = 20_000;
     private static final int MAX_REQUEST_LINE_BYTES = 8 * 1024;
     private static final int MAX_HEADER_BYTES = 32 * 1024;
     private static final int MAX_BODY_BYTES = 1024 * 1024;
 
     private final McpJsonRpcHandler mHandler;
-    private final Supplier<String> mTokenSupplier;
+    private final Predicate<String> mAuthorized;
+    private final SSLContext mRemoteTls;
+    private final ScheduledThreadPoolExecutor mExpiry;
+    private final long mHandshakeMillis;
+    private final long mRequestMillis;
     private final AtomicLong mConnections = new AtomicLong();
     private final AtomicLong mRequests = new AtomicLong();
     private final AtomicLong mRejected = new AtomicLong();
@@ -58,12 +69,35 @@ final class MagicDeskMcpHttpServer implements Closeable {
 
     MagicDeskMcpHttpServer(final McpJsonRpcHandler handler, final Supplier<String> tokenSupplier,
                            final java.util.concurrent.ThreadFactory workerThreads) {
-        if (handler == null || tokenSupplier == null) {
+        this(handler, header -> isAuthorized(header, tokenSupplier.get()), null, workerThreads,
+                HANDSHAKE_DEADLINE_MILLIS, REQUEST_READ_DEADLINE_MILLIS);
+        if (tokenSupplier == null) throw new IllegalArgumentException("MCP token supplier required");
+    }
+
+    static MagicDeskMcpHttpServer remote(McpJsonRpcHandler handler, SSLContext tls, Predicate<String> authorized) {
+        return remote(handler, tls, authorized, HANDSHAKE_DEADLINE_MILLIS, REQUEST_READ_DEADLINE_MILLIS);
+    }
+
+    static MagicDeskMcpHttpServer remote(McpJsonRpcHandler handler, SSLContext tls, Predicate<String> authorized,
+            long handshakeMillis, long requestMillis) {
+        return new MagicDeskMcpHttpServer(handler, authorized, java.util.Objects.requireNonNull(tls),
+                work -> TcpListener.daemon(work, "MagicDeskMcpRemoteRequest"), handshakeMillis, requestMillis);
+    }
+
+    private MagicDeskMcpHttpServer(McpJsonRpcHandler handler, Predicate<String> authorized, SSLContext tls,
+            java.util.concurrent.ThreadFactory workerThreads, long handshakeMillis, long requestMillis) {
+        if (handler == null || authorized == null) {
             throw new IllegalArgumentException(
                     "MCP HTTP dependencies are required");
         }
         mHandler = handler;
-        mTokenSupplier = tokenSupplier;
+        mAuthorized = authorized;
+        mRemoteTls = tls;
+        mHandshakeMillis = handshakeMillis;
+        mRequestMillis = requestMillis;
+        mExpiry = tls == null ? null : new ScheduledThreadPoolExecutor(1,
+                work -> TcpListener.daemon(work, "MagicDeskMcpRemoteExpiry"));
+        if (mExpiry != null) mExpiry.setRemoveOnCancelPolicy(true);
         mWorkers = new ThreadPoolExecutor(4, 4, 30L, TimeUnit.SECONDS,
                 new ArrayBlockingQueue<>(32), workerThreads, new ThreadPoolExecutor.AbortPolicy());
         // Use the full bounded capacity before queueing. Long shell calls must
@@ -126,6 +160,7 @@ final class MagicDeskMcpHttpServer implements Closeable {
         }
         mOpenConnections.clear();
         mWorkers.shutdownNow();
+        if (mExpiry != null) mExpiry.shutdownNow();
         DesktopAutomationEventJournal.record(
                 "mcp", "server_stop", true, "server stopped");
     }
@@ -146,24 +181,12 @@ final class MagicDeskMcpHttpServer implements Closeable {
             Socket socket = null;
             try {
                 socket = server.accept();
-                synchronized (this) {
-                    if (!mRunning) {
-                        return;
-                    }
-                    mOpenConnections.add(socket);
-                    mConnections.incrementAndGet();
-                }
-                final Socket accepted = socket;
                 try {
-                    mWorkers.execute(() -> handle(accepted));
+                    submit(socket);
                     socket = null; // The worker now owns the connection.
                 } catch (RejectedExecutionException error) {
-                    mRejected.incrementAndGet();
-                    writeResponse(new BufferedOutputStream(accepted.getOutputStream()),
-                            503, "Service Unavailable", "", null);
-                } catch (RuntimeException error) {
-                    mRejected.incrementAndGet();
-                    throw error;
+                    if (mRemoteTls == null) writeResponse(new BufferedOutputStream(socket.getOutputStream()),
+                            503, "Service Unavailable", "", null, false);
                 }
             } catch (SocketException error) {
                 if (mRunning) {
@@ -182,31 +205,84 @@ final class MagicDeskMcpHttpServer implements Closeable {
         }
     }
 
+    private synchronized void submit(Socket socket) throws IOException {
+        if (!mRunning) throw new IOException("MCP stopped");
+        mOpenConnections.add(socket);
+        mConnections.incrementAndGet();
+        try {
+            mWorkers.execute(() -> handle(socket));
+        } catch (RuntimeException failure) {
+            mOpenConnections.remove(socket);
+            mRejected.incrementAndGet();
+            throw failure;
+        }
+    }
+
+    private Socket transport(Socket socket) throws IOException {
+        if (mRemoteTls == null) return socket;
+        // SSH authenticates each hop. End-to-end TLS authenticates the phone.
+        socket.setSoTimeout(SOCKET_TIMEOUT_MILLIS);
+        SSLSocket tls = (SSLSocket) mRemoteTls.getSocketFactory().createSocket(
+                socket, socket.getInetAddress().getHostAddress(), socket.getPort(), true);
+        tls.setUseClientMode(false);
+        tls.setEnabledProtocols(new String[]{"TLSv1.3"});
+        Future<?> expiry = expire(socket, mHandshakeMillis);
+        try { tls.startHandshake(); } finally { expiry.cancel(false); }
+        return tls;
+    }
+
+    /**
+     * TLS reads whole records, and every fragment of one restarts the socket timeout. Only closing the
+     * transport at an absolute time bounds a peer that trickles a handshake or a request.
+     */
+    private Future<?> expire(Socket socket, long millis) throws IOException {
+        try {
+            return mExpiry.schedule(() -> closeQuietly(socket), millis, TimeUnit.MILLISECONDS);
+        } catch (RejectedExecutionException stopped) {
+            throw new IOException("MCP stopped", stopped);
+        }
+    }
+
     private void handle(final Socket socket) {
-        try (Socket connection = socket;
-                BufferedInputStream input = new BufferedInputStream(new DeadlineInputStream(
-                        connection, System.nanoTime() + REQUEST_READ_DEADLINE_MILLIS * 1_000_000L));
-                BufferedOutputStream output = new BufferedOutputStream(
-                        connection.getOutputStream())) {
-            final Request request;
-            try {
-                request = readRequest(input);
-            } catch (IOException | RuntimeException error) {
-                mRejected.incrementAndGet();
-                writeResponse(output, 400, "Bad Request", "", null);
-                return;
-            }
-            mRequests.incrementAndGet();
-            final Response response = route(request);
-            writeResponse(output, response.status, response.reason,
-                    response.body, response.extraHeaders);
+        try (socket; Socket connection = transport(socket)) {
+            var deadline = new DeadlineInputStream(connection, 0);
+            var input = new BufferedInputStream(deadline);
+            var output = new BufferedOutputStream(connection.getOutputStream());
+            boolean more;
+            do {
+                deadline.startRequest();
+                more = exchange(socket, input, output);
+            } while (more && mRunning);
         } catch (IOException | RuntimeException error) {
-            if (mRunning) {
-                noteError(error);
-            }
+            if (mRunning && mRemoteTls == null) noteError(error);
         } finally {
             forgetConnection(socket);
         }
+    }
+
+    private boolean exchange(Socket socket, BufferedInputStream input, BufferedOutputStream output) throws IOException {
+        final Request request;
+        final Future<?> expiry = mRemoteTls == null ? null : expire(socket, mRequestMillis);
+        try {
+            if (mRemoteTls != null) {
+                input.mark(1);
+                if (input.read() == -1) return false;
+                input.reset();
+            }
+            request = readRequest(input);
+        } catch (IOException | RuntimeException error) {
+            mRejected.incrementAndGet();
+            writeResponse(output, 400, "Bad Request", "", null, false);
+            return false;
+        } finally {
+            if (expiry != null) expiry.cancel(false);
+        }
+        mRequests.incrementAndGet();
+        final Response response = route(request);
+        boolean keep = mRemoteTls != null && response.status < 400
+                && "keep-alive".equalsIgnoreCase(request.headers.get("connection"));
+        writeResponse(output, response.status, response.reason, response.body, response.extraHeaders, keep);
+        return keep;
     }
 
     private synchronized void forgetConnection(final Socket socket) {
@@ -218,14 +294,11 @@ final class MagicDeskMcpHttpServer implements Closeable {
             return new Response(404, "Not Found", "", null);
         }
         final String origin = request.headers.get("origin");
-        if (!(mNetworkOrigin == null ? isAllowedOrigin(origin)
-                : isAllowedNetworkOrigin(origin, mNetworkOrigin))) {
+        if (!acceptsOrigin(origin)) {
             mRejected.incrementAndGet();
             return new Response(403, "Forbidden", "", null);
         }
-        if (!isAuthorized(
-                request.headers.get("authorization"),
-                mTokenSupplier.get())) {
+        if (!mAuthorized.test(request.headers.get("authorization"))) {
             mRejected.incrementAndGet();
             final Map<String, String> headers = new HashMap<>();
             headers.put("WWW-Authenticate", "Bearer");
@@ -383,6 +456,11 @@ final class MagicDeskMcpHttpServer implements Closeable {
         return MessageDigest.isEqual(provided, expected);
     }
 
+    private boolean acceptsOrigin(String origin) {
+        if (mRemoteTls != null) return origin == null;
+        return mNetworkOrigin == null ? isAllowedOrigin(origin) : isAllowedNetworkOrigin(origin, mNetworkOrigin);
+    }
+
     static boolean isAllowedNetworkOrigin(final String origin, final String expected) {
         if (origin == null) return true; // Non-browser MCP clients omit Origin.
         return expected.equals(origin);
@@ -393,7 +471,7 @@ final class MagicDeskMcpHttpServer implements Closeable {
             final int status,
             final String reason,
             final String body,
-            final Map<String, String> extraHeaders) throws IOException {
+            final Map<String, String> extraHeaders, boolean keep) throws IOException {
         final byte[] encoded = body == null
                 ? new byte[0] : body.getBytes(StandardCharsets.UTF_8);
         final StringBuilder headers = new StringBuilder()
@@ -403,7 +481,7 @@ final class MagicDeskMcpHttpServer implements Closeable {
                 .append("Content-Length: ").append(encoded.length)
                 .append("\r\n")
                 .append("Cache-Control: no-store\r\n")
-                .append("Connection: close\r\n");
+                .append(keep ? "Connection: keep-alive\r\n" : "Connection: close\r\n");
         if (extraHeaders != null) {
             for (final Map.Entry<String, String> header
                     : extraHeaders.entrySet()) {
@@ -484,7 +562,7 @@ final class MagicDeskMcpHttpServer implements Closeable {
     /** Lowers the socket timeout to the time left before each blocking read of the request. */
     static final class DeadlineInputStream extends java.io.FilterInputStream {
         private final Socket mSocket;
-        private final long mDeadline;
+        private long mDeadline;
         private int mTimeout;
 
         /** {@code deadline} is a {@link System#nanoTime()} value. */
@@ -492,6 +570,10 @@ final class MagicDeskMcpHttpServer implements Closeable {
             super(socket.getInputStream());
             mSocket = socket;
             mDeadline = deadline;
+        }
+
+        void startRequest() {
+            mDeadline = System.nanoTime() + REQUEST_READ_DEADLINE_MILLIS * 1_000_000L;
         }
 
         private void beforeRead() throws IOException {

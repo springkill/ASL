@@ -13,6 +13,36 @@ spec.loader.exec_module(mcp)
 
 
 class ClientTest(unittest.TestCase):
+    def test_remote_transport_is_exclusive_and_never_replays_commands(self):
+        remote = Mock()
+        with self.assertRaises(mcp.ToolError):
+            mcp.Client("http://127.0.0.1:8765/mcp", "token", remote=remote)
+        client = mcp.Client(remote=remote)
+        remote.post.side_effect = mcp.urllib.error.URLError("disconnected")
+        with self.assertRaises(mcp.urllib.error.URLError):
+            client.call("console.execute")
+        self.assertEqual(1, remote.post.call_count)
+
+    def test_lost_guest_start_reply_is_observed_by_id_and_never_replayed(self):
+        requests = []
+
+        def post(body, timeout):
+            params = json.loads(body)["params"]
+            requests.append((params["name"], params["arguments"]["operationId"]))
+            if params["name"] == "guest.start":
+                raise mcp.urllib.error.URLError("disconnected")
+            return json.dumps({"result": {"structuredContent": reply}}).encode()
+
+        client = mcp.Client(remote=Mock(post=post))
+        reply = {"success": True, "data": {"state": "running"}}
+        self.assertEqual({"state": "running"}, client.call("guest.start", {"arguments": ["exec", "a"]}))
+        self.assertEqual(["guest.start", "guest.status"], [name for name, _ in requests])
+        self.assertEqual(1, len({identity for _, identity in requests}))
+        reply = {"success": False, "message": "not found"}
+        with self.assertRaisesRegex(mcp.ToolError, "do not replay"):
+            client.call("guest.start", {"arguments": ["exec", "a"], "operationId": "known-request-id"})
+        self.assertEqual(("guest.status", "known-request-id"), requests[-1])
+
     def test_per_call_request_bound_does_not_mutate_client(self):
         client = mcp.Client("http://127.0.0.1:8765/mcp", "token", timeout=270, request_timeout=240)
         client.opener = Mock()
