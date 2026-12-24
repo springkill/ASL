@@ -747,9 +747,9 @@ helper with separate app and executor UIDs:
 
 ```sh
 am instrument --no-restart -w -e wayland_fd true -e wayland_executor shell \
-  io.github.mekhontsev.magicdesk/.ShellProbeInstrumentation
+  io.github.springkill.asl/io.github.mekhontsev.magicdesk.ShellProbeInstrumentation
 am instrument --no-restart -w -e wayland_fd true -e wayland_executor termux \
-  io.github.mekhontsev.magicdesk/.ShellProbeInstrumentation
+  io.github.springkill.asl/io.github.mekhontsev.magicdesk.ShellProbeInstrumentation
 ```
 
 `WaylandRuntimeInstrumentation` launches the compositor and native window fixture
@@ -760,7 +760,7 @@ delivery and release, window destruction and server shutdown:
 ```sh
 am instrument --no-restart -w \
   -e client /absolute/termux/path/to/build/wayland-portable/wayland-window-test \
-  io.github.mekhontsev.magicdesk/.WaylandRuntimeInstrumentation
+  io.github.springkill.asl/io.github.mekhontsev.magicdesk.WaylandRuntimeInstrumentation
 ```
 
 Require an explicit `passed` result; instrumentation completion alone is not a
@@ -801,7 +801,7 @@ pointer interaction, on-demand keyboard input, remapping and scope revocation:
 ```sh
 am instrument --no-restart -w -e shell true \
   -e client /absolute/termux/path/to/build/wayland-portable/wayland-shell-test \
-  io.github.mekhontsev.magicdesk/.WaylandRuntimeInstrumentation
+  io.github.springkill.asl/io.github.mekhontsev.magicdesk.WaylandRuntimeInstrumentation
 ```
 
 Add `-e chrome_display DISPLAY_ID` to exercise the Android shell host on an
@@ -816,7 +816,7 @@ automatic catalog-driven hosting instead of fixture-supplied window placement:
 ```sh
 am instrument --no-restart -w -e workspace_display DISPLAY_ID \
   -e client /absolute/termux/path/to/build/wayland-portable/wayland-shell-test \
-  io.github.mekhontsev.magicdesk/.WaylandRuntimeInstrumentation
+  io.github.springkill.asl/io.github.mekhontsev.magicdesk.WaylandRuntimeInstrumentation
 ```
 
 It checks movement without redundant configure, exact input holes, unmap/remap,
@@ -881,7 +881,7 @@ session's Wayland socket available inside the guest, then run:
 
 ```sh
 am instrument --no-restart -w -e display DISPLAY_ID -e command 'GUEST_LAUNCH_COMMAND' \
-  io.github.mekhontsev.magicdesk/.HostedGuestEditorInstrumentation
+  io.github.springkill.asl/io.github.mekhontsev.magicdesk.HostedGuestEditorInstrumentation
 ```
 
 With `-e ime true`, select the debug-only `HostedFixtureIme` first; the test uses

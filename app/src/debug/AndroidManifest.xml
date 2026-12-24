@@ -51,34 +51,34 @@
     </application>
 
     <instrumentation
-        android:name=".ConnectionRuntimeInstrumentation"
+        android:name="io.github.mekhontsev.magicdesk.ConnectionRuntimeInstrumentation"
         android:functionalTest="true"
         android:targetPackage="${applicationId}" />
     <instrumentation
-        android:name=".LinuxAudioInstrumentation"
+        android:name="io.github.mekhontsev.magicdesk.LinuxAudioInstrumentation"
         android:functionalTest="true"
         android:targetPackage="${applicationId}" />
     <instrumentation
-        android:name=".GuestFilesInstrumentation"
+        android:name="io.github.mekhontsev.magicdesk.GuestFilesInstrumentation"
         android:targetPackage="${applicationId}" />
     <instrumentation
-        android:name=".ShellPanelInstrumentation"
+        android:name="io.github.mekhontsev.magicdesk.ShellPanelInstrumentation"
         android:functionalTest="true"
         android:targetPackage="${applicationId}" />
     <instrumentation
-        android:name=".ShellProbeInstrumentation"
+        android:name="io.github.mekhontsev.magicdesk.ShellProbeInstrumentation"
         android:functionalTest="true"
         android:targetPackage="${applicationId}" />
     <instrumentation
-        android:name=".WaylandRuntimeInstrumentation"
+        android:name="io.github.mekhontsev.magicdesk.WaylandRuntimeInstrumentation"
         android:functionalTest="true"
         android:targetPackage="${applicationId}" />
     <instrumentation
-        android:name=".HostedInputInstrumentation"
+        android:name="io.github.mekhontsev.magicdesk.HostedInputInstrumentation"
         android:functionalTest="true"
         android:targetPackage="${applicationId}" />
     <instrumentation
-        android:name=".HostedGuestEditorInstrumentation"
+        android:name="io.github.mekhontsev.magicdesk.HostedGuestEditorInstrumentation"
         android:functionalTest="true"
         android:targetPackage="${applicationId}" />
     <instrumentation
@@ -86,7 +86,7 @@
         android:functionalTest="true"
         android:targetPackage="${applicationId}" />
     <instrumentation
-        android:name=".platform.nubia.NubiaVendorProbeInstrumentation"
+        android:name="io.github.mekhontsev.magicdesk.platform.nubia.NubiaVendorProbeInstrumentation"
         android:functionalTest="true"
         android:targetPackage="${applicationId}" />
 </manifest>

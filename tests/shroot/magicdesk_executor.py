@@ -17,6 +17,8 @@ from fixture_channel import run_channel
 from shell_workspace import workspace_leaf
 
 PACKAGE = 'io.github.springkill.asl'
+# The code keeps its own namespace, so 'PACKAGE/.Name' does not name a component.
+CODE_PACKAGE = 'io.github.mekhontsev.magicdesk'
 PRIVATE_DIRECTORY = 'cache/guest-fixtures'
 
 
@@ -245,5 +247,5 @@ class MagicDeskExecutor:
             active = tuple(self.active)
         for identity in active:
             self._transport_command(shlex.join(['am', 'start-foreground-service', '-n',
-                PACKAGE + '/.GuestFixtureService', '--es', 'operation', 'cancel',
+                PACKAGE + '/' + CODE_PACKAGE + '.GuestFixtureService', '--es', 'operation', 'cancel',
                 '--es', 'runId', identity]))

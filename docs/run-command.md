@@ -23,7 +23,7 @@ a new privilege backend nor switches identities to satisfy a request.
 
 ## Request
 
-Start `io.github.mekhontsev.magicdesk/.RunCommandService` using
+Start `io.github.springkill.asl/io.github.mekhontsev.magicdesk.RunCommandService` using
 `startForegroundService()`, with action `io.github.mekhontsev.magicdesk.RUN_COMMAND`.
 The caller remains subject to Android background-service and Activity-launch rules.
 A visible caller Activity is the simplest entry point. The service is not restarted

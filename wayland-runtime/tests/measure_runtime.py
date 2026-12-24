@@ -45,7 +45,7 @@ def main():
                            "-e", "pacing", "true", "-e", "width", str(args.width), "-e", "height", str(args.height)]
                 if variant == "baseline":
                     command += ["-e", "server_library", args.baseline]
-                command += ["io.github.mekhontsev.magicdesk/.WaylandRuntimeInstrumentation"]
+                command += ["io.github.springkill.asl/io.github.mekhontsev.magicdesk.WaylandRuntimeInstrumentation"]
                 frequencies = {}
                 for path in sorted(Path("/sys/devices/system/cpu/cpufreq").glob("policy*/scaling_cur_freq")):
                     try:
