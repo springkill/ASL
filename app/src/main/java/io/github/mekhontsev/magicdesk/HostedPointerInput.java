@@ -21,7 +21,7 @@ final class HostedPointerInput {
     private float x = .5f, y = .5f, startX, startY, previousX, previousY;
     private int buttons, physicalButtons;
     private long buttonEpoch;
-    private boolean contact, pendingTap, syntheticButton, scrolling, relative, moved, windowGesture;
+    private boolean contact, pendingTap, syntheticButton, scrolling, relative, windowGesture;
     private long captureSerial;
 
     HostedPointerInput(View view) {
@@ -86,7 +86,7 @@ final class HostedPointerInput {
     private void forget() {
         windowGesture = false;
         view.removeCallbacks(longPress);
-        contact = pendingTap = scrolling = moved = false;
+        contact = pendingTap = scrolling = false;
     }
 
     private void longPress() {
@@ -211,18 +211,13 @@ final class HostedPointerInput {
             previousX = cx; previousY = cy;
             scrolling = true;
         } else if (!scrolling) {
-            float px = event.getX(), py = event.getY();
-            float dx = px - startX, dy = py - startY;
-            if (dx * dx + dy * dy > slopSquared) {
-                moved = true;
-                if (pendingTap) {
-                    pendingTap = false;
-                    view.removeCallbacks(longPress);
-                    syntheticButton = !relative;
-                    if (syntheticButton) position(startX, startY);
-                    updateButtons();
-                }
+            // Android batches samples: a finger can leave the tap area and return within one event.
+            for (int i = 0; i < event.getHistorySize() && pendingTap; i++) {
+                float hx = event.getHistoricalX(0, i), hy = event.getHistoricalY(0, i);
+                if (endTap(hx, hy) && !relative) position(hx, hy);
             }
+            float px = event.getX(), py = event.getY();
+            endTap(px, py);
             if (relative) {
                 if (captureSerial != 0) relativePixels(captureSerial, px - previousX, py - previousY);
                 else {
@@ -235,11 +230,23 @@ final class HostedPointerInput {
             updateButtons();
         }
         if (action == MotionEvent.ACTION_UP) {
-            boolean tap = pendingTap && !moved && !scrolling;
+            boolean tap = pendingTap && !scrolling;
             if (tap) { syntheticButton = true; updateButtons(); }
             release();
             if (tap) view.performClick();
         }
+        return true;
+    }
+
+    /** A contact that leaves the tap area becomes a drag, or plain motion on a raw touchpad. */
+    private boolean endTap(float px, float py) {
+        float dx = px - startX, dy = py - startY;
+        if (!pendingTap || !(dx * dx + dy * dy > slopSquared)) return false;
+        pendingTap = false;
+        view.removeCallbacks(longPress);
+        syntheticButton = !relative;
+        if (syntheticButton) position(startX, startY);
+        updateButtons();
         return true;
     }
 

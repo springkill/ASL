@@ -3,7 +3,6 @@ package io.github.mekhontsev.magicdesk;
 import android.graphics.Point;
 import android.os.SystemClock;
 import android.view.InputDevice;
-import android.view.KeyCharacterMap;
 import android.view.MotionEvent;
 
 /** Injects display-targeted pointer actions. */
@@ -42,8 +41,10 @@ public final class DesktopPointerInjector {
     /** A gesture keeps its device and downTime even across hotplug and lost Binder replies. */
     private static final class Stream {
         final FrameworkInputInjectionApi api;
-        final int display, device, source;
+        final int display, device;
         final long downTime;
+        // Null for a mouse. Its virtual device keeps the touch on this display; a physical touchscreen is routed to the phone.
+        final SyntheticTouch touch;
         final MotionEvent.PointerProperties[] properties = { new MotionEvent.PointerProperties() };
         final MotionEvent.PointerCoords[] coords = { new MotionEvent.PointerCoords() };
 
@@ -51,11 +52,10 @@ public final class DesktopPointerInjector {
             if (display < 0) throw new IllegalArgumentException("missing target display");
             this.display = display;
             api = FrameworkRuntime.current().inputInjection();
-            source = mouse ? InputDevice.SOURCE_MOUSE : InputDevice.SOURCE_TOUCHSCREEN;
-            // A physical touchscreen is routed to the phone, not to this synthetic touch's display.
-            device = mouse ? mouseDeviceId() : KeyCharacterMap.VIRTUAL_KEYBOARD;
+            touch = mouse ? null : new SyntheticTouch();
+            device = mouse ? mouseDeviceId() : 0;
             properties[0].id = 0;
-            properties[0].toolType = mouse ? MotionEvent.TOOL_TYPE_MOUSE : MotionEvent.TOOL_TYPE_FINGER;
+            properties[0].toolType = MotionEvent.TOOL_TYPE_MOUSE;
             coords[0].size = 1;
             downTime = SystemClock.uptimeMillis();
         }
@@ -94,11 +94,12 @@ public final class DesktopPointerInjector {
         }
 
         void send(int x, int y, int action, int buttons, int changedButton) throws ReflectiveOperationException {
+            long now = SystemClock.uptimeMillis();
             coords[0].x = x;
             coords[0].y = y;
-            coords[0].pressure = source == InputDevice.SOURCE_TOUCHSCREEN && action == MotionEvent.ACTION_DOWN ? 1 : 0;
-            MotionEvent event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, 1,
-                    properties, coords, 0, buttons, 1, 1, device, 0, source, 0);
+            MotionEvent event = touch != null ? touch.obtain(downTime, now, action, x, y, 0)
+                    : MotionEvent.obtain(downTime, now, action, 1, properties, coords, 0, buttons, 1, 1,
+                            device, 0, InputDevice.SOURCE_MOUSE, 0);
             try {
                 api.actionButton(event, changedButton);
                 api.inject(display, event, WAIT_FOR_RESULT);

@@ -33,6 +33,10 @@ public final class SystemBarInsetsTest {
                     Rect previous;
                     <T> T getParcelableExtra(String key,Class<T> type) { return type.cast(previous); }
                 }
+                static class HostedUiScale {
+                    static class Area {}
+                    static Area measure(Activity activity) { return new Area(); }
+                }
                 static class Activity {
                     Intent intent=new Intent(); boolean multi=true, finishing, destroyed;
                     Window w=new Window(); Display display=new Display();
@@ -171,6 +175,10 @@ public final class SystemBarInsetsTest {
                     host.multi=true; fullscreen.listener.apply(fullscreen,insets);
                     check(fullscreen.top==30, "old caption returned on later multiwindow entry");
                     Viewer viewer=new Viewer(); View root=new View(); viewer.installViewerInsets(root);
+                    var area=Viewer.displayArea(viewer);
+                    check(area==Viewer.displayArea(viewer), "queried display again without configuration change");
+                    viewer.onConfigurationChanged(new Configuration());
+                    check(area!=Viewer.displayArea(viewer), "retained obsolete display metrics");
                     var bars=viewer.w.controller; viewer.w.decor.published=insets;
                     insets.visible=32; insets.keyboard=0; root.listener.apply(root,insets);
                     check(bars.hides==0 && bars.shown==0, "windowed host took the system bars");

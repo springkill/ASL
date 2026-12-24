@@ -152,7 +152,7 @@ public final class ConsoleContentDeliveryTest {
     @Test public void newRecipientWaitsForOutputParsingAndStartupCommandOrdering() throws Exception {
         RuntimeSourceFixture.verify("""
                 final Object mLock=new Object();
-                boolean mClosed,mReceivedOutput,mTitleChanged,mMetadataChanged,mNotificationChanged;
+                boolean mClosed,mAppending,mReceivedOutput,mTitleChanged,mMetadataChanged,mNotificationChanged;
                 String mTitle="",mNotification="";
                 final CompletableFuture<Void> mInputReady=new CompletableFuture<>();
                 final List<String> order=new ArrayList<>();
@@ -180,7 +180,7 @@ public final class ConsoleContentDeliveryTest {
                     var closed=new Fixture();closed.mClosed=true;closed.mPendingOutput.data=new byte[]{1};
                     closed.drainOutput();check(!closed.mInputReady.isDone(),"closed terminal declared ready");
                 }
-                """ + RuntimeSourceFixture.methods("ConsoleTerminalSession", "drainOutput"));
+                """ + RuntimeSourceFixture.methods("ConsoleTerminalSession", "drainOutput", "appendOutput"));
     }
 
     @Test public void paletteUpdatesArePublishedAtBatchEndWithoutRebuildingToolbarState() throws Exception {

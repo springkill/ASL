@@ -211,7 +211,10 @@ public final class EnvironmentService extends Service implements ConsoleTerminal
         if (!main.post(() -> {
             try {
                 if (!closed) {
-                    emulator.append(buffer,count);
+                    // Anything the emulator writes while parsing output answers a query from the program.
+                    appending=true;
+                    try { emulator.append(buffer,count); }
+                    finally { appending=false; }
                     if (observer!=null) observer.screenChanged();
                 }
             } finally { delivered.countDown(); }
@@ -221,10 +224,14 @@ public final class EnvironmentService extends Service implements ConsoleTerminal
         delivered.await();
     }
     void open() { if (!opened) startTerminal(); }
+    private long inputSequence;
+    private boolean appending;
+    @Override public long inputSequence() { return inputSequence; }
     @Override public void write(byte[] data) { write(data,0,data.length); }
     private void write(byte[] data,int offset,int count) {
         NativePtyProcess pty=terminal;
         if (pty==null || closed) return;
+        if (!appending) inputSequence++;
         byte[] captured=java.util.Arrays.copyOfRange(data,offset,offset+count);
         input.execute(() -> { try { pty.write(captured); } catch (IOException error) {
             main.post(() -> {

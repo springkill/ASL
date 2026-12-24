@@ -115,6 +115,44 @@ public final class HostedPointerInputTest {
             """);
     }
 
+    @Test public void aBatchedTouchExcursionIsADragNotATap() throws Exception {
+        verify("""
+            var path=new ArrayList<Float>();
+            var f=new Input();
+            f.input.bind(new Output(){
+                public void pointer(float x,float y){super.pointer(x,y);path.add(x);}
+                public void button(float x,float y,Button b,boolean down){f.out.button(x,y,b,down);}
+            });
+            f.send(0,1,100,100);
+            var nearby=f.event(2,1,100,100); nearby.historyX=new float[]{103,Float.NaN}; nearby.historyY=new float[]{100,100};
+            f.input.event(nearby);
+            check(f.out.edges.isEmpty() && f.view.pending!=null, "movement within the slop ended the tap");
+            var move=f.event(2,1,100,100); move.historyX=new float[]{300,150}; move.historyY=new float[]{100,100};
+            path.clear(); f.input.event(move);
+            check(f.input.dragging() && f.out.pressX==.1f && f.view.pending==null, "excursion did not start a drag at its origin");
+            check(path.equals(List.of(.1f,.3f,.1f)), "client cannot see that the finger moved: "+path);
+            f.send(1,1,100,100);
+            check(f.view.clicks==0 && f.out.edges.equals(List.of("PRIMARY:true","PRIMARY:false")), "excursion became a tap");
+            f.send(0,1,100,100); f.send(1,1,100,100);
+            check(f.view.clicks==1, "stationary tap lost after the drag");
+            """);
+    }
+
+    @Test public void aBatchedTouchpadExcursionIsMotionNotATap() throws Exception {
+        verify("""
+            for (boolean captured : new boolean[]{false,true}) {
+                var f=new Input(); f.source=InputDevice.SOURCE_TOUCHPAD;
+                java.util.function.Consumer<MotionEvent> send=e -> { if (captured) f.input.captured(e,9); else f.input.event(e); };
+                send.accept(f.event(0,1,100,200));
+                var move=f.event(2,1,100,200); move.historyX=new float[]{200,200}; move.historyY=new float[]{200,100};
+                send.accept(move); send.accept(f.event(1,1,100,200));
+                check(f.out.edges.isEmpty() && f.view.clicks==0, "motion inside one batch became a tap, captured="+captured);
+                send.accept(f.event(0,1,100,200)); send.accept(f.event(1,1,100,200));
+                check(f.view.clicks==1, "stationary tap lost after movement");
+            }
+            """);
+    }
+
     @Test public void capturedTouchpadUsesContactDifferencesAndRebasesEachTouch() throws Exception {
         verify("""
             var f=new Input(); f.source=InputDevice.SOURCE_TOUCHPAD;
@@ -507,7 +545,7 @@ public final class HostedPointerInputTest {
             static final int AXIS_HSCROLL=10,AXIS_VSCROLL=9,
                 AXIS_GESTURE_SCROLL_X_DISTANCE=50,AXIS_GESTURE_SCROLL_Y_DISTANCE=51;
             int action,count,source,tool,buttons,classification,device; float x,y,h,v,gx,gy;
-            float[] historyY=new float[0];
+            float[] historyX,historyY=new float[0];
             int getActionMasked(){return action;} int getPointerCount(){return count;}
             int getActionIndex(){return count-1;} int getSource(){return source;}
             int getToolType(int i){return tool;} int getClassification(){return classification;}
@@ -515,7 +553,8 @@ public final class HostedPointerInputTest {
             int getPointerId(int i){return i;}
             float getPressure(){return .5f;} float getPressure(int i){return .5f;}
             float getHistoricalPressure(int i,int h){return .4f;}
-            float getHistoricalX(int i,int h){return x;} float getHistoricalY(int i,int h){return y;}
+            float getHistoricalX(int i,int h){return historyX==null ? x : historyX[h];}
+            float getHistoricalY(int i,int h){return historyX==null ? y : historyY[h];}
             boolean isFromSource(int mask){return (source & mask)==mask;}
             float getX(){return x;} float getY(){return y;}
             float getX(int i){return x;} float getY(int i){return y;}

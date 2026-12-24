@@ -14,6 +14,7 @@ public final class DesktopPointerInjectorTest {
                 check(devices.equals(Collections.nCopies(12, 2)), "device changed inside drag " + devices);
                 check(SystemClock.now == 7, "short drag lost its duration");
                 check(recycled == 16, "unrecycled event");
+                check(kinds.equals(Set.of("3:8194")), "mouse gesture is not a mouse: " + kinds);
                 """);
     }
 
@@ -45,6 +46,7 @@ public final class DesktopPointerInjectorTest {
                     catch (IllegalStateException error) { check(error==rejected, "wrong failure"); }
                     check(events.equals(List.of("0:0:0", stage==0?"3:0:0":"1:0:0")), "touch " + events);
                     check(devices.equals(List.of(-1,-1)) && scans==0,"touch used physical input");
+                    check(kinds.equals(Set.of("1:4098")), "touch is not a finger contact: " + kinds);
                 }
                 """);
     }
@@ -53,6 +55,7 @@ public final class DesktopPointerInjectorTest {
         RuntimeSourceFixture.verify("io.github.mekhontsev.magicdesk", """
             static final List<String> events = new ArrayList<>();
             static final List<Integer> devices = new ArrayList<>();
+            static final Set<String> kinds = new HashSet<>();
             static final IllegalStateException rejected=new IllegalStateException("injection"), cleanup=new IllegalStateException("cleanup");
             static int scans, recycled, failAction=-1; static boolean failCancel;
             static class Point { final int x,y; Point(int x,int y){this.x=x; this.y=y;} }
@@ -75,7 +78,8 @@ public final class DesktopPointerInjectorTest {
                 int action,state,button,device;
                 static MotionEvent obtain(long down,long time,int action,int count,PointerProperties[] props,PointerCoords[] coords,
                         int meta,int state,float xp,float yp,int device,int edge,int source,int flags) {
-                    MotionEvent e=new MotionEvent();e.action=action;e.state=state;e.device=device;return e;
+                    MotionEvent e=new MotionEvent();e.action=action;e.state=state;e.device=device;
+                    kinds.add(props[0].toolType+":"+source); return e;
                 }
                 void recycle(){recycled++;}
             }
@@ -94,6 +98,7 @@ public final class DesktopPointerInjectorTest {
                 }
             }
             """ + "static " + RuntimeSourceFixture.nestedClass("DesktopPointerInjector","DesktopPointerInjector")
+                        + "static " + RuntimeSourceFixture.nestedClass("SyntheticTouch","SyntheticTouch")
                         + "public static void verify() throws Exception {" + scenario + "}", "ResourceCleanup");
     }
 }

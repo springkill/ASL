@@ -18,7 +18,7 @@ public final class IndependentEnvironmentLifecycleTest {
                     }
                 }
                 final Main main=new Main();
-                boolean closed;
+                boolean closed, appending;
                 final byte[] buffer={42,0};
                 final List<Byte> captured=new ArrayList<>();
                 final class Emulator {

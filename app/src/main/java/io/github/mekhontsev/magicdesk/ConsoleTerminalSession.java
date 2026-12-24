@@ -84,6 +84,8 @@ final class ConsoleTerminalSession implements ConsoleTerminalInputConnection.Ses
     private String mTitle = "";
     private String mNotification = "";
     private long mNotificationSequence;
+    private long mInputSequence;
+    private boolean mAppending;
     private int mProgressState;
     private int mProgressPercent = -1;
     private boolean mTitleChanged;
@@ -320,10 +322,13 @@ final class ConsoleTerminalSession implements ConsoleTerminalInputConnection.Ses
         return true;
     }
 
+    @Override public long inputSequence() { return mInputSequence; }
+
     public void write(final byte[] data) {
         if (data == null || data.length == 0) {
             return;
         }
+        if (!mAppending) mInputSequence++;
         final byte[] copy = Arrays.copyOf(data, data.length);
         synchronized (mLock) {
             if (mClosed) {
@@ -378,7 +383,7 @@ final class ConsoleTerminalSession implements ConsoleTerminalInputConnection.Ses
         }
         final byte[] bytes = ("\r\nMagicDesk: " + message.trim() + "\r\n")
                 .getBytes(StandardCharsets.UTF_8);
-        mEmulator.append(bytes, bytes.length);
+        appendOutput(bytes);
         mListener.onScreenChanged();
     }
 
@@ -608,7 +613,7 @@ final class ConsoleTerminalSession implements ConsoleTerminalInputConnection.Ses
             mReceivedOutput = true;
         }
         if (output.length > 0) {
-            mEmulator.append(output, output.length);
+            appendOutput(output);
             // Apply only the final metadata in this output batch to Android UI.
             if (mTitleChanged) { mTitleChanged = false; mListener.onTitleChanged(mTitle); }
             if (mMetadataChanged) { mMetadataChanged = false; mListener.onMetadataChanged(); }
@@ -618,6 +623,13 @@ final class ConsoleTerminalSession implements ConsoleTerminalInputConnection.Ses
             mInputReady.complete(null);
             scheduleForegroundProcessRefresh();
         }
+    }
+
+    // Anything the emulator writes while parsing output answers a query from the program.
+    private void appendOutput(final byte[] output) {
+        mAppending = true;
+        try { mEmulator.append(output, output.length); }
+        finally { mAppending = false; }
     }
 
     private void scheduleForegroundProcessRefresh() {

@@ -22,6 +22,8 @@ import android.view.WindowInsetsController;
  * unplugged, if its viewer {@linkplain #followsToDefaultDisplay follows}.
  */
 abstract class HostedViewerActivity extends Activity {
+    private HostedUiScale.Area area;
+    private int areaDisplayId;
     private boolean clientFullscreen, hidden, imeVisible, edgeToEdge;
     private int restoreBars, restoreBehavior;
     private int output = Display.INVALID_DISPLAY;
@@ -30,7 +32,9 @@ abstract class HostedViewerActivity extends Activity {
         @Override public void onDisplayAdded(int displayId) { }
         @Override public void onDisplayChanged(int displayId) {
             Display display = getDisplay();
-            if (display != null && display.getDisplayId() == displayId) outputChanged();
+            if (display == null || display.getDisplayId() != displayId) return;
+            area = null;
+            outputChanged();
         }
         @Override public void onDisplayRemoved(int displayId) {
             if (displayId != output || displayId == Display.DEFAULT_DISPLAY) return;
@@ -52,6 +56,19 @@ abstract class HostedViewerActivity extends Activity {
 
     /** The display that shows this viewer changed its mode or state. */
     protected void outputChanged() { }
+
+    // Presentation, layout and the protocol binding consume the same snapshot. A catalog
+    // change or focus handoff does not need another WindowManager insets query.
+    static HostedUiScale.Area displayArea(Activity activity) {
+        if (!(activity instanceof HostedViewerActivity viewer)) return HostedUiScale.measure(activity);
+        Display display = viewer.getDisplay();
+        int id = display == null ? Display.DEFAULT_DISPLAY : display.getDisplayId();
+        if (viewer.area == null || viewer.areaDisplayId != id) {
+            viewer.area = HostedUiScale.measure(viewer);
+            viewer.areaDisplayId = id;
+        }
+        return viewer.area;
+    }
 
     /**
      * Whether this whole-desktop viewer stays open when {@code removedDisplay}, its display, is
@@ -109,6 +126,7 @@ abstract class HostedViewerActivity extends Activity {
     }
 
     @Override public void onConfigurationChanged(Configuration configuration) {
+        area = null;
         super.onConfigurationChanged(configuration);
         trackOutput();
         getWindow().getDecorView().requestApplyInsets();
