@@ -3,6 +3,7 @@ package io.github.mekhontsev.magicdesk.guestapp;
 import static org.junit.Assert.*;
 import io.github.mekhontsev.magicdesk.LinuxDocumentServers;
 import io.github.mekhontsev.magicdesk.OperationResources;
+import io.github.mekhontsev.magicdesk.documents.FolderMounts;
 import java.io.*;
 import java.nio.file.*;
 import java.util.concurrent.*;
@@ -42,9 +43,9 @@ public class EnvironmentArchivesTest {
         var bytes=new ByteArrayOutputStream();
         try (var resources=new OperationResources()) {
             EnvironmentArchives.backup(cache,Path.of("/unused"),() -> {
-                try (var reopened=LinuxDocumentServers.reserveForArchive(CapsuleHome.KEY)) { return bytes; }
+                try (var reopened=LinuxDocumentServers.reserve(FolderMounts.INDEPENDENT)) { return bytes; }
             },arguments -> {
-                assertThrows(IOException.class,() -> LinuxDocumentServers.reserveForArchive(CapsuleHome.KEY));
+                assertThrows(IOException.class,() -> LinuxDocumentServers.reserve(FolderMounts.INDEPENDENT));
                 return command("printf backup > \"$3\"").create(arguments);
             },resources);
         }

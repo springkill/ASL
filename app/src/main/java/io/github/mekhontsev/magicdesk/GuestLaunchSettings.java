@@ -11,8 +11,10 @@ final class GuestLaunchSettings {
     final CommandExecution execution;
     private final String directory,base,store;
     static String scope(Context context,GuestEnvironmentCatalog.Entry entry) {
-        return new CommandExecution(context,entry.backend()).scope+":"+entry.store();
+        return scope(new CommandExecution(context,entry.backend()),entry.store());
     }
+    static String scope(CommandExecution execution,String store) { return scope(execution.scope,store); }
+    static String scope(String executor,String store) { return executor+":"+store; }
     GuestLaunchSettings(Context context,String scope) throws IOException {
         this(executor(context,scope),scope.split(":",3)[2]);
         if (!execution.scope.equals(scope.substring(0,scope.length()-store.length()-1)))

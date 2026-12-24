@@ -31,16 +31,19 @@ final class CommandExecution {
         } else if (backend == DesktopExecBackend.APP) {
             termux = null;
             uid = android.system.Os.getuid();
-            scope = "app:" + uid;
+            scope = linuxScope(true, uid);
             home = context.getDataDir().toString();
         } else {
             uid = ShellAccess.currentSnapshot().readyUidOr(-1);
             if (uid < 0) throw new IllegalStateException("Privileged command service is unavailable");
             termux = null;
-            scope = "shell:" + uid;
+            scope = linuxScope(false, uid);
             home = RuntimeDataPaths.privileged(uid).root().toString();
         }
     }
+
+    /** The executor part of a Linux store's identity. */
+    static String linuxScope(boolean app, int uid) { return (app ? "app:" : "shell:") + uid; }
 
     Closeable start(String command, String directory, String label, String stdin, Completion completion) {
         return start(command, directory, stdin, null, (result, error) -> completion.complete(
@@ -98,8 +101,17 @@ final class CommandExecution {
 
     Closeable start(String command, String directory, String stdin, ShellCommandOutput.Sink stdout,
             DetailedCompletion completion) {
-        ShellCommandSession session = session(directory);
         AtomicBoolean closed = new AtomicBoolean();
+        var run = startTracked(command, directory, stdin, stdout, (result, failure) -> {
+            if (!closed.get()) completion.complete(result, failure);
+        });
+        return () -> { closed.set(true); run.close(); };
+    }
+
+    /** Reports the end of the command even after it is closed, for owners of what it holds. */
+    Closeable startTracked(String command, String directory, String stdin, ShellCommandOutput.Sink stdout,
+            DetailedCompletion completion) {
+        ShellCommandSession session = session(directory);
         WORK.execute(() -> {
             ShellCommandOutput.Result result = null;
             Throwable failure = null;
@@ -110,9 +122,9 @@ final class CommandExecution {
                 result = null;
                 failure = error;
             }
-            if (!closed.get()) completion.complete(result, failure);
+            completion.complete(result, failure);
         });
-        return () -> { closed.set(true); session.close(); };
+        return session::close;
     }
 
     static String invocation(String shell, String command, String stdin) {

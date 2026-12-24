@@ -26,7 +26,9 @@ public abstract class LinuxHomeProvider extends DocumentsProvider {
         java.io.Closeable start(String socket, String token, Consumer<String> exited) throws IOException;
     }
     public record Backend(int uid, ExecutorSocketEndpoint.Factory endpoints, Launcher launcher) { }
-    public record Home(String key, String name, String summary, Supplier<Backend> backend) { }
+    /** {@code key} names the location in saved document URIs. {@code scope} is the executor and
+     * store that folder mounts and exclusive store operations also use; it owns the file helper. */
+    public record Home(String key, String scope, String name, String summary, Supplier<Backend> backend) { }
     protected abstract List<Home> homes(boolean cached);
 
     private String authority() { return getContext().getPackageName() + SUFFIX; }

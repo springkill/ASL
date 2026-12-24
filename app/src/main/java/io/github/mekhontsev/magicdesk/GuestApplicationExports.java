@@ -129,9 +129,7 @@ final class GuestApplicationExports {
                  var owner=resources.reserve(); var session=execution.session("")) {
                 owner.attach(session::close);
                 requireActive(resources);
-                try (var reservation=LinuxDocumentServers.reserveForArchive(LinuxDocumentsProvider.key(source))) {
-                    writeBackup(session,source,file);
-                }
+                writeBackup(session,source,file);
                 execution.requireCurrent();
                 archive=GeneratedContentProvider.exportArchive(context,source.name()+".tar.zst",output -> {
                     var copied=session.execute("cat "+ShellCommandLine.quote(file),(bytes,offset,count) -> {

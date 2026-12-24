@@ -154,9 +154,14 @@ Linux uses, not copies.
 socket. Paths are resolved inside Linux, so symbolic links follow the guest's
 view. A dangling link is listed but cannot be opened. The Capsule file helper
 does not attach folders from its terminal. The helper stops after five
-minutes without requests. Capsule backup and export close an idle helper
-before the native backup starts. A file operation in progress must finish
-first. The location becomes available again once the native backup ends.
+minutes without requests. An idle helper does not block an operation that needs
+the environment to itself: Capsule export and backup, and `shroot backup`,
+`remove`, `resolver`, `maintain` and `relocate-library` or `magicdesk linux dns`
+in a MagicDesk console or through `guest.start`, first close the helper of that
+environment and wait for its exit. A file operation in progress must finish
+first; the command then reports that Linux files are in use. The location
+becomes available again once the operation ends. Descriptors that Android apps
+already hold stay open, so close editors before a backup.
 Deleting a top-level system directory such as `/usr` is refused. Termux
 environments are not offered.
 

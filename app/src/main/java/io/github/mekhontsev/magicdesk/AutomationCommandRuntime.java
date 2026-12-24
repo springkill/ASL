@@ -4,6 +4,7 @@ import android.content.Context;
 import android.os.IBinder;
 import android.os.RemoteException;
 import android.util.Log;
+import java.io.Closeable;
 import java.io.IOException;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
@@ -171,25 +172,27 @@ final class AutomationCommandRuntime implements AutoCloseable {
         String build = AutomationCliWire.read(input, 128);
         if (!BuildConfig.SOURCE_ID.equals(build)) throw new IOException("CLI build differs from MagicDesk; reopen the launch");
         var output = new DataOutputStream(client.getOutputStream());
-        if (operation == AutomationCliWire.LEASE) {
+        if (operation == AutomationCliWire.LEASE || operation == AutomationCliWire.STORE_ACCESS) {
             if (!MessageDigest.isEqual(mKey.getBytes(StandardCharsets.UTF_8), key.getBytes(StandardCharsets.UTF_8)))
                 throw new IOException("Invalid command owner");
+            if (operation == AutomationCliWire.STORE_ACCESS) {
+                String scope = storeScope(input.readInt(), android.os.Process.myUid(), AutomationCliWire.read(input, 4096));
+                final Closeable reservation;
+                try { reservation = LinuxDocumentServers.reserve(scope); }
+                catch (IOException refused) {
+                    AutomationCliWire.write(output, refused.getMessage());
+                    return false;
+                }
+                retainOwner(client, input, reservation);
+                AutomationCliWire.write(output, "");
+                return true;
+            }
             var consoles = new DesktopAutomationConsoleSessions(false);
             var lease = mLeases.create(client, () -> !mClosed, consoles);
             try {
                 output.writeInt(0);
                 AutomationCliWire.write(output, lease.key);
-                client.setSoTimeout(0);
-                Thread owner = new Thread(() -> {
-                    try {
-                        // EVENT_WAIT: registration EOF revokes the lease; no heartbeat or expiry polling.
-                        input.read();
-                    } catch (IOException ignored) {
-                    } finally {
-                        try { lease.close(); } finally { mClients.remove(client); }
-                    }
-                }, "MagicDeskCliOwner");
-                owner.setDaemon(true); owner.start();
+                retainOwner(client, input, lease::close);
                 return true;
             } catch (IOException | RuntimeException | Error error) {
                 ResourceCleanup.all(java.util.List.of(lease), owned -> owned.close(), error);
@@ -204,6 +207,32 @@ final class AutomationCommandRuntime implements AutoCloseable {
                     encode(commands.execute(name, args, lease.requireActive())));
         } finally { lease.release(client); }
         return false;
+    }
+
+    /** The registration connection owns the resource until its native process exits. */
+    private void retainOwner(Socket client, DataInputStream input, Closeable resource) throws IOException {
+        try {
+            client.setSoTimeout(0);
+            Thread owner = new Thread(() -> {
+                try (client; resource) {
+                    // EVENT_WAIT: registration EOF revokes the resource; no heartbeat or expiry polling.
+                    input.read();
+                } catch (IOException ignored) {
+                } finally { mClients.remove(client); }
+            }, "MagicDeskCliOwner");
+            owner.setDaemon(true); owner.start();
+        } catch (IOException | RuntimeException | Error error) {
+            try { resource.close(); } catch (IOException cleanup) { error.addSuppressed(cleanup); }
+            throw error;
+        }
+    }
+
+    /** The store identity Files uses, from the caller's own executor and catalog path. */
+    static String storeScope(int executor, int appUid, String store) throws IOException {
+        if (executor != appUid && executor != ShellAccess.SHELL_UID && executor != ShellAccess.ROOT_UID)
+            throw new IOException("Unknown Linux executor");
+        if (!store.startsWith("/")) throw new IOException("Expected an absolute Linux store");
+        return GuestLaunchSettings.scope(CommandExecution.linuxScope(executor == appUid, executor), store);
     }
 
     private static JSONObject encode(DesktopAutomationResult result) throws JSONException {

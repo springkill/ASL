@@ -16,16 +16,12 @@ public final class LinuxDocumentsProvider extends LinuxHomeProvider {
     private volatile Catalog environments;
     private final java.util.concurrent.atomic.AtomicLong refreshed = new java.util.concurrent.atomic.AtomicLong();
 
-    static String key(GuestEnvironmentCatalog.Entry entry) {
-        return entry.backend().wireName + ":" + entry.id();
-    }
-
-    private Catalog catalog(List<GuestEnvironmentCatalog.Entry> entries) {
+    private Home home(CommandExecution execution, GuestEnvironmentCatalog.Entry environment) {
         var context = getContext();
-        return new Catalog(entries, entries.stream().map(environment ->
-                new Home(key(environment), environment.name(),
-                        context.getString(R.string.linux_documents_summary, context.getString(environment.backend().title())),
-                        () -> backend(environment))).toList());
+        return new Home(environment.backend().wireName + ":" + environment.id(),
+                GuestLaunchSettings.scope(execution, environment.store()), environment.name(),
+                context.getString(R.string.linux_documents_summary, context.getString(environment.backend().title())),
+                () -> backend(environment));
     }
 
     private Backend backend(GuestEnvironmentCatalog.Entry environment) {
@@ -33,8 +29,8 @@ public final class LinuxDocumentsProvider extends LinuxHomeProvider {
         return new Backend(execution.uid, execution.endpointFactory(), (socket, token, exited) -> {
             String script = "export MAGICDESK_GUEST_FILES_SOCKET=" + ShellCommandLine.quote(socket)
                     + " MAGICDESK_GUEST_FILES_TOKEN=" + ShellCommandLine.quote(token) + "\n" + command(environment.store());
-            return execution.start(script, execution.home, "Linux documents", null, (status, output, failure) ->
-                    exited.accept(failure != null ? ShellAccess.usefulMessage(failure) : output.strip()));
+            return execution.startTracked(script, execution.home, null, null, (result, failure) ->
+                    exited.accept(failure != null ? ShellAccess.usefulMessage(failure) : result.output().strip()));
         });
     }
 
@@ -56,30 +52,37 @@ public final class LinuxDocumentsProvider extends LinuxHomeProvider {
             return known.homes();
         }
         refreshed.set(now);
-        var loaded = catalog(load());
+        var loaded = load();
         environments = loaded;
         return loaded.homes();
     }
 
     private void refreshRoots() {
         var previous = environments;
-        var loaded = catalog(load());
+        var loaded = load();
         environments = loaded;
         if (previous == null || !loaded.entries().equals(previous.entries()))
             notifyRoots(getContext());
     }
 
-    private List<GuestEnvironmentCatalog.Entry> load() {
+    private Catalog load() {
         var backends = new ArrayList<>(List.of(DesktopExecBackend.APP));
         if (ShellAccess.isReady()) backends.add(DesktopExecBackend.SHELL);
         var result = new ArrayList<GuestEnvironmentCatalog.Entry>();
+        var homes = new ArrayList<Home>();
         for (var backend : backends) {
             var entries = new CompletableFuture<List<GuestEnvironmentCatalog.Entry>>();
-            try (var request = GuestEnvironmentCatalog.load(new CommandExecution(getContext(), backend), (items, error) -> {
-                if (error != null) entries.completeExceptionally(error); else entries.complete(items);
-            })) {
-                // EVENT_WAIT: catalog command completion; expiry omits this executor's roots.
-                result.addAll(entries.get(20, TimeUnit.SECONDS));
+            try {
+                var execution = new CommandExecution(getContext(), backend);
+                try (var request = GuestEnvironmentCatalog.load(execution, (items, error) -> {
+                    if (error != null) entries.completeExceptionally(error); else entries.complete(items);
+                })) {
+                    // EVENT_WAIT: catalog command completion; expiry omits this executor's roots.
+                    for (var entry : entries.get(20, TimeUnit.SECONDS)) {
+                        result.add(entry);
+                        homes.add(home(execution, entry));
+                    }
+                }
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
                 break;
@@ -87,6 +90,6 @@ public final class LinuxDocumentsProvider extends LinuxHomeProvider {
                 android.util.Log.w("MagicDeskLinuxDocuments", "No " + backend.wireName + " environments", unavailable);
             }
         }
-        return List.copyOf(result);
+        return new Catalog(List.copyOf(result), List.copyOf(homes));
     }
 }
