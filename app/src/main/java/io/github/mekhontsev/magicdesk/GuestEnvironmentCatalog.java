@@ -126,10 +126,13 @@ final class GuestEnvironmentCatalog {
     static String login(Entry entry) {
         return storeCommand(entry, "login");
     }
-    static String login(Entry entry, GuestSessionOptions options) {
-        if (!options.boot()) return options.user().isEmpty() ? login(entry) : storeCommand(entry, "login", "--user", options.user());
+    static String login(Entry entry, GuestSessionOptions options) { return login(entry, options, null); }
+    static String login(Entry entry, GuestSessionOptions options, String usbProvider) {
+        String extra = usbProvider == null ? "" : " --usb-provider " + ShellCommandLine.quote(usbProvider);
+        if (!options.boot()) return (options.user().isEmpty() ? login(entry)
+                : storeCommand(entry, "login", "--user", options.user())) + extra;
         var plan = new GuestLaunchPlan(new GuestEnvironment(entry.store(), "", options.user(), true), "", List.of());
-        return options.invocation(plan, entry.backend().shrootCli(), "");
+        return options.invocation(plan, entry.backend().shrootCli(), extra);
     }
     private GuestEnvironmentCatalog() { }
 }

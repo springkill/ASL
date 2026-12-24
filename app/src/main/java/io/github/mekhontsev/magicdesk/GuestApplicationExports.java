@@ -52,7 +52,7 @@ final class GuestApplicationExports {
             for (String file : GuestRuntimeArtifacts.FILES)
                 if (!file.equals("libmagicdesk_command_client.so")) libraries.put(file,nativeDir.resolve(file));
             for (String file : java.util.List.of("libmagicdesk_mksh.so","libmagicdesk_pty_bridge.so","libmagicdesk_linux_settings.so",
-                    "libmagicdesk_guest_files.so"))
+                    "libmagicdesk_guest_files.so","libmagicdesk_descriptors.so"))
                 libraries.put(file,nativeDir.resolve(file));
             for (var protocol : GraphicalProtocol.values()) {
                 String client = AndroidWindowEnvironment.helper(protocol);

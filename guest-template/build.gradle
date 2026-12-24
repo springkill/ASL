@@ -37,3 +37,18 @@ def icon = tasks.register('prepareTemplateIcon', Sync) {
 }
 android.sourceSets.main.res.srcDir layout.buildDirectory.dir('generated/templateIcon').get().asFile
 tasks.named('preBuild').configure { dependsOn icon }
+
+// An exported Capsule receives its native helpers from MagicDesk. Only the
+// device provider qualification needs one before installation.
+if (providers.gradleProperty('magicDeskDeviceFixture').getOrElse('false') == 'true') {
+    def fixture = layout.buildDirectory.dir('generated/deviceFixture').get()
+    def prepare = tasks.register('prepareDeviceFixture', Sync) {
+        dependsOn ':app:buildMagicDeskDescriptors'
+        from(project(':app').layout.buildDirectory.dir('generated/magicdeskNative')) {
+            include 'arm64-v8a/libmagicdesk_descriptors.so'
+        }
+        into fixture
+    }
+    android.sourceSets.debug.jniLibs.srcDir fixture.asFile
+    tasks.matching { it.name == 'preDebugBuild' }.configureEach { dependsOn prepare }
+}

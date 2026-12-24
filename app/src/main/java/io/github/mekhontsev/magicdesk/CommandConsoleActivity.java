@@ -122,17 +122,23 @@ public final class CommandConsoleActivity extends Activity
         return intent.putExtra(EXTRA_TERMINAL_ID, id);
     }
 
-    static Intent createEnvironmentIntent(Context context,GuestEnvironmentCatalog.Entry entry) {
-        return createEnvironmentIntent(context, entry, null);
+    static Intent createEnvironmentIntent(Context context, GuestEnvironmentCatalog.Entry entry, String usbProvider) {
+        return createEnvironmentIntent(context, entry, null, usbProvider);
     }
 
     static Intent createEnvironmentIntent(Context context, GuestEnvironmentCatalog.Entry entry, GuestTmux.Target target) {
+        return createEnvironmentIntent(context, entry, target, null);
+    }
+
+    private static Intent createEnvironmentIntent(Context context, GuestEnvironmentCatalog.Entry entry,
+            GuestTmux.Target target, String usbProvider) {
         var options = target == null ? GuestSessionPreferences.load(context, entry.backend(), GuestSessionPreferences.console(entry))
                 : GuestSessionOptions.DIRECT;
-        var intent = createPreparedCommandIntent(context, target == null ? GuestEnvironmentCatalog.login(entry, options)
+        var intent = createPreparedCommandIntent(context, target == null ? GuestEnvironmentCatalog.login(entry, options, usbProvider)
                 : target.command(entry), "", entry.backend())
                 .putExtra("guestSessionUser", options.user()).putExtra("guestSessionBoot", options.boot())
                 .putExtra("guestEnvironment",new String[]{entry.name(),entry.id(),entry.source(),entry.store()});
+        if (usbProvider != null) intent.putExtra("guestUsbProvider", usbProvider);
         return target == null ? intent : intent.putExtra("guestTmuxTarget", target.encode());
     }
 
@@ -150,7 +156,9 @@ public final class CommandConsoleActivity extends Activity
                     fields[2],GuestEnvironment.absolute(fields[3],"environment store"),backend);
             String[] target = request.getStringArrayExtra("guestTmuxTarget");
             var options = new GuestSessionOptions(request.getStringExtra("guestSessionUser"), request.getBooleanExtra("guestSessionBoot", false));
-            String expected = target == null ? GuestEnvironmentCatalog.login(entry, options) : GuestTmux.Target.decode(target).command(entry);
+            String expected = target == null
+                    ? GuestEnvironmentCatalog.login(entry, options, request.getStringExtra("guestUsbProvider"))
+                    : GuestTmux.Target.decode(target).command(entry);
             return expected.equals(command) ? entry : null;
         } catch (IllegalArgumentException invalidPresentation) { return null; }
     }

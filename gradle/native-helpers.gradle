@@ -93,6 +93,9 @@ def nativeHelperFlags = [
         static: ['-static', '-fno-pie', '-ffunction-sections', '-fdata-sections', '-Wl,--gc-sections'],
         jni: ['-shared', '-fPIC', '-Wl,-z,defs', '-Wl,-z,max-page-size=16384']
 ]
+def jniHeaders = termuxNativeHost ? ['include', 'include/linux'].collect {
+    new File(System.getProperty('java.home'), it)
+} : []
 def registerNativeHelper = { String taskName, String sourceName,
         String outputName, String kind = 'executable', List includeDirs = [] ->
     def source = rootProject.file("native/${sourceName}")
@@ -152,6 +155,9 @@ screenrecordTask.configure { inputs.file(rootProject.file('native/magicdesk_dead
 def guestSessionInclude = layout.buildDirectory.dir('generated/guestSession').get().asFile
 def guestFilesTask = registerNativeHelper(
         'buildMagicDeskGuestFiles', 'magicdesk_guest_files.c', 'libmagicdesk_guest_files.so', 'static', [guestSessionInclude])
+def descriptorsTask = registerNativeHelper('buildMagicDeskDescriptors', 'magicdesk_descriptors.c',
+        'libmagicdesk_descriptors.so', 'jni', jniHeaders)
+descriptorsTask.configure { inputs.file(rootProject.file('native/magicdesk_fd_message.h')) }
 def embedGuestSession = tasks.register('embedGuestSession', Exec) {
     def source = rootProject.file('native/magicdesk_guest_session.sh')
     def generator = rootProject.file('native/embed-guest-session.cmake')
@@ -171,7 +177,7 @@ guestFilesTask.configure {
 }
 def windowFramesTask = registerNativeHelper(
         'buildAndroidWindowFrames', 'android-window/frames.c', 'libmagicdesk_window_frames.so', 'jni',
-        [rootProject.file('hosted-runtime/src/main/cpp')])
+        [rootProject.file('hosted-runtime/src/main/cpp')] + jniHeaders)
 windowFramesTask.configure {
     inputs.files(rootProject.file('native/android-window/pixels.h'), rootProject.file('native/android-window/window.h'),
             rootProject.file('native/magicdesk_fd_message.h'),
@@ -426,5 +432,5 @@ def packageVenus = tasks.register('packageVenus', Copy) {
 tasks.named('preBuild').configure {
     dependsOn packageVenus
     dependsOn windowFramesTask, packageWindow, packageWindowLicenses
-    dependsOn uinputTask, ptyTask, serviceTask, processSignalTask, screenrecordTask, guestFilesTask, packageGuest, packageGuestLicenses, packageSettings, packageSettingsLicenses, packageCommands, packageShell, packageShellLicenses
+    dependsOn uinputTask, ptyTask, serviceTask, processSignalTask, screenrecordTask, guestFilesTask, descriptorsTask, packageGuest, packageGuestLicenses, packageSettings, packageSettingsLicenses, packageCommands, packageShell, packageShellLicenses
 }

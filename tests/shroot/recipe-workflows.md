@@ -272,6 +272,32 @@ an unchanged default catalog, pruning and a successful retry.
 Neither fixture reboots the device or requires a Desktop session. Reports are
 `build/environment-catalog.json` and `build/environment-recovery.json`.
 
+## USB Device Provider
+
+The Linux Capsule template carries an instrumentation for the Android side of
+[USB sharing](../../docs/shroot.md#usb-devices). Build it with
+`-PmagicDeskDeviceFixture=true :guest-template:assembleDebug
+:guest-template:assembleDebugAndroidTest`, which adds the native helper, sign and install both packages, then run in the Android Shell:
+
+```sh
+source=io.github.mekhontsev.magicdesk.guesttemplate
+runner=io.github.mekhontsev.magicdesk.documents.FolderInstrumentation
+am instrument -w -e devices true "$source.test/$runner"
+```
+
+Require `PASS device set`. This uses real Android socket admission and JNI
+descriptor passing with two character devices, and needs no USB hardware or
+permission. It checks an empty initial set, hotplug, replacement at the same
+name, denied opens and shutdown.
+
+For USB hardware, use **USB devices** in both MagicDesk and a Capsule.
+Check Android consent independently for each APK. Switch from all authorized
+devices to one model and back, reopening the dialog to check that only the
+chosen option persists. Run Shroot's `usb_guest --probe` with an authorized
+test device in a terminal and a graphical launch. Disable sharing and start
+a second session: only the older session should retain its provider. Check
+hotplug and reauthorization while another device remains attached.
+
 ## Prepared Rootfs Fixtures
 
 The prepared-rootfs builder is part of Shroot. Graphical launch recipes and Android

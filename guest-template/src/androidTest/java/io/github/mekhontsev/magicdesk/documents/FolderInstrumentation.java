@@ -21,6 +21,8 @@ public final class FolderInstrumentation extends Instrumentation {
         var report=new Bundle();
         try {
             String outcome=options.containsKey("storage") ? storage(options.getString("storage"))
+                    : options.containsKey("devices") ? io.github.mekhontsev.magicdesk.DeviceProviderQualification.verify(
+                    getTargetContext().getCacheDir().toPath())
                     : options.containsKey("online") ? io.github.mekhontsev.magicdesk.guestapp.NetworkQualification.verify(
                     getTargetContext(),Boolean.parseBoolean(options.getString("online")),options.getString("rootfs")) : test();
             report.putString("stream","PASS "+outcome+"\n"); finish(Activity.RESULT_OK,report);

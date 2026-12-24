@@ -7,6 +7,7 @@
 
 enum { MD_MAX_RIGHTS = 28 };
 
+/* One fixed-size stream frame, optionally with one descriptor. */
 static inline int md_send_fd_message(int socket, int fd, void *data, size_t size) {
     struct iovec io = {data, size};
     union { struct cmsghdr align; char bytes[CMSG_SPACE(sizeof(int))]; } ancillary = {0};
@@ -25,6 +26,7 @@ static inline int md_send_fd_message(int socket, int fd, void *data, size_t size
     if (n >= 0 && (size_t)n != size) { errno = EIO; return -1; }
     return n < 0 ? -1 : 0;
 }
+/* One status byte: a descriptor on success, an errno and no descriptor on rejection. */
 static inline int md_send_file(int socket, int fd, int error) {
     unsigned char status = error > 0 && error < 256 ? (unsigned char)error : fd < 0 ? EIO : 0;
     return md_send_fd_message(socket, fd, &status, 1);
