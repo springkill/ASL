@@ -11,6 +11,7 @@ import android.os.Looper;
 import android.view.Display;
 import android.view.Gravity;
 import android.view.View;
+import android.view.Window;
 import android.view.WindowManager.LayoutParams;
 import android.widget.ImageView;
 import java.util.concurrent.CountDownLatch;
@@ -113,7 +114,8 @@ public final class AndroidWindowDropActivity extends Activity {
         drag = owner;
         presentation = new Presentation(this, display, android.R.style.Theme_Material_Dialog_NoActionBar);
         var window = presentation.getWindow();
-        window.addFlags(LayoutParams.FLAG_NOT_FOCUSABLE | LayoutParams.FLAG_NOT_TOUCHABLE);
+        window.addFlags(LayoutParams.FLAG_NOT_FOCUSABLE);
+        receive(window, false);
         window.clearFlags(LayoutParams.FLAG_DIM_BEHIND);
         window.setWindowAnimations(0);
         window.setBackgroundDrawableResource(android.R.color.transparent);
@@ -125,6 +127,22 @@ public final class AndroidWindowDropActivity extends Activity {
         presentation.show();
         int extent = Math.round(32 * target.getResources().getDisplayMetrics().density);
         window.setLayout(extent, extent);
+    }
+
+    static void receive(Window window, boolean active) {
+        var attributes = window.getAttributes();
+        occlude(attributes, active);
+        window.setAttributes(attributes);
+    }
+
+    /**
+     * Android drops touches that pass through another app's opaque window, even one that takes none
+     * and draws nothing. Only a fully transparent window is exempt, so an idle target must be one.
+     */
+    static void occlude(LayoutParams attributes, boolean active) {
+        if (active) attributes.flags &= ~LayoutParams.FLAG_NOT_TOUCHABLE;
+        else attributes.flags |= LayoutParams.FLAG_NOT_TOUCHABLE;
+        attributes.alpha = active ? 1 : 0;
     }
 
     private void retire() {

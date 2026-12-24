@@ -49,6 +49,29 @@ public final class AndroidWindowTest {
             """);
     }
 
+    @Test public void anIdleDragTargetNeverBlocksTouchesToTheApplication() throws Exception {
+        RuntimeSourceFixture.verify("""
+            static class LayoutParams {
+                static final int FLAG_NOT_FOCUSABLE = 8, FLAG_NOT_TOUCHABLE = 16;
+                int flags = FLAG_NOT_FOCUSABLE;
+                float alpha = 1;
+            }
+            """ + RuntimeSourceFixture.methods("AndroidWindowDropActivity", "occlude") + """
+            public static void verify() {
+                var target = new LayoutParams();
+                for (int drag = 0; drag < 2; drag++) {
+                    occlude(target, false);
+                    // Android exempts a window of another app only when both hold.
+                    check(target.flags == (LayoutParams.FLAG_NOT_FOCUSABLE | LayoutParams.FLAG_NOT_TOUCHABLE)
+                            && target.alpha == 0, "idle target obscures the application");
+                    occlude(target, true);
+                    check(target.flags == LayoutParams.FLAG_NOT_FOCUSABLE && target.alpha == 1,
+                            "target cannot receive the drag");
+                }
+            }
+            """);
+    }
+
     @Test public void contentRequiresTheSameTopTaskProfileAndPackageAtDispatch() throws Exception {
         RuntimeSourceFixture.verify("""
                 record Top(int taskId, int userId, String packageName, int immersive) {}

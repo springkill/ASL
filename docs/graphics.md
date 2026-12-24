@@ -143,6 +143,12 @@ Wayland app ID. The list does not permit any launch.
    the phone if that display is gone. A task created for the window ends with it.
    Disconnecting just the whole-desktop viewer retains the session.
 
+The approval covers one installed package. When the app opens a page of another package on
+top, such as a system permission prompt, a file picker or an embedded settings page, the
+Linux window closes instead of showing it. Grant permissions to the app on the Android
+screen first, and choose files by dropping them onto the window. Android Settings embeds
+pages of other packages on some firmware and may therefore close right after it opens.
+
 ### Clipboard And Drag
 
 **Copy and paste.** X11 uses the focused viewer's clipboard. A Wayland desktop running
