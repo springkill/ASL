@@ -521,8 +521,16 @@ public final class ExternalDisplayDesktopAutoStartTest {
                     pendingDesktops.remove(0).onComplete(nextResult); drain();
                     check(started.equals(List.of(wired)), "a stopped runtime started the next display");
 
-                    reset(); catalog.add(wired); catalog.add(phone); layout = roles(LINUX, LINUX);
                     f = new Fixture();
+                    for (final DisplayConnectionLayout.Role builtIn : DisplayConnectionLayout.Role.values()) {
+                        reset(); catalog.add(wired); catalog.add(phone); layout = roles(LINUX, builtIn); selfTest = true;
+                        f.onDisplayAdded(7); drain();
+                        check(linuxStarts.isEmpty() && extended.isEmpty() && started.isEmpty()
+                                && journal.equals(List.of("display=7 a self-test is running")),
+                                "a self-test's display started the user's Linux desktop: " + journal);
+                    }
+
+                    reset(); catalog.add(wired); catalog.add(phone); layout = roles(LINUX, LINUX);
                     f.onDisplayAdded(7); drain();
                     check(extended.equals(List.of("x11 [7, 0] /g/xfce.desktop")) && linuxStarts.isEmpty()
                             && started.isEmpty(), "Linux on both displays was not one extended desktop: " + extended);
