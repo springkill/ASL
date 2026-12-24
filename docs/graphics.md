@@ -198,6 +198,14 @@ application list is sent at most once per session, only while both settings are 
 Android profile and applies the same activity authorization as other launches, then again
 before the task starts or moves.
 An X11 or Wayland window of a single Linux application cannot request Android windows.
+
+A [connected Linux Capsule](linux-applications.md#optional-magicdesk-connection) has a
+launch endpoint, token and approvals of its own, given only when the user selects Android
+windows for that connection while the setting is on. Each dialog names the capsule's
+package. A capsule gets the picker and direct launches, not the application list, and its
+Android windows cannot exchange files with the desktop: it has a separate filesystem.
+Plain text and other inline data need no such mapping.
+
 The client receives no command channel, filesystem or privileged Binder. Each drop, in
 either direction, needs its own confirmation in the viewer.
 

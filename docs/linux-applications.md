@@ -189,8 +189,29 @@ The new display closes with its connection; a borrowed display remains running.
 Existing terminals keep their original environment. The connection grants neither
 host shell commands nor arbitrary host file access. X11 clients sharing a display share X11's display authority;
 select a separate graphical session for mutually untrusted clients.
-The X11 credential is copied into a connection-private directory and attached
-read-only to the guest. The host does not share its own authorization directory.
+The capsule mounts its connection credentials read-only in Linux. The host
+does not share its own authorization directory.
+
+**Android apps inside Linux.** In MagicDesk, turn on **Settings > Linux graphics >
+Android apps in Linux desktops** first. When connecting, choose a new X11 or Wayland
+display or an existing whole desktop, then select **Request Android windows**. Start
+your Linux desktop in the connected terminal. In the focused viewer, choose
+**Android Apps** from the Linux menu or run `magicdesk-android` in that desktop. Confirm
+the capsule package and the Android app before sharing its window. Only this feature
+needs the privileged service, not the Linux desktop. It works independently of web
+access and MCP.
+
+For Wayland, start the desktop compositor in the capsule. Connecting to a MagicDesk
+server does not connect to a compositor running inside another Linux environment. Open
+the command from a terminal inside the desktop so that it inherits the compositor's
+socket.
+
+The [window controls and permissions](graphics.md#android-windows-in-linux) apply to this
+connection only. Ending the connected terminal, disconnecting or turning the setting off
+closes its Android windows. The capsule does not inherit the host's Android app list or
+file paths. If the option is missing on a whole desktop although the setting is on,
+[update the capsule APK](#data-and-updates) from the original environment; its private
+Linux files stay in place.
 
 **Disconnect from MagicDesk** revokes the connection's endpoints and accepted
 graphics streams. It does not stop Linux or unrelated host clients. Closing the
@@ -225,7 +246,7 @@ disconnecting invalidates its automation handles.
 - `connection-runtime` contains Binder endpoint admission and revocable Unix
   stream ownership. Sockets are accepted under the executor's UID, checked and
   transferred as descriptors. Ordinary protocol IO is direct, not a Java proxy.
-- `LinuxConnections` owns the grants for audio, graphics, temporary web access and MCP.
+- `LinuxConnections` owns the grants for audio, graphics, Android windows, temporary web access and MCP.
   `GraphicalConnection` borrows an existing protocol server, not its executor,
   display, viewer or command authorization.
 - The standalone [Shroot project](https://github.com/mekhontsev/shroot) owns

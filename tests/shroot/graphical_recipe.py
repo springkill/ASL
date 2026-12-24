@@ -35,7 +35,7 @@ def compile_recipe(classes):
     repo = source_root()
     modules = {
         'connection-runtime': ('LinuxConnectionContract', 'GuestNetworkProfile'),
-        'app': ('LinuxGraphicalEnvironment', 'GuestGraphicalConnection', 'GuestLaunchPlan',
+        'app': ('LinuxGraphicalEnvironment', 'GuestGraphicalConnection', 'AndroidWindowEnvironment', 'GuestLaunchPlan',
                 'GuestEnvironment', 'GuestSessionOptions', 'GraphicalProtocol', 'ShellCommandLine', 'LinuxAudioEnvironment', 'GamepadWire'),
     }
     sources = [Path(__file__).with_name('GraphicalRecipe.java'),

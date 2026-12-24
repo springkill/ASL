@@ -198,6 +198,8 @@ Run these without Desktop; managed Desktop self-tests cannot prove isolation:
   itself in a Linux desktop, and a window larger than 4 megapixels on a 4K display.
 - [ ] Check touch, copy and paste, and confirmed drops in both directions between an
   Android window and Linux applications in X11 and Plasma Wayland desktops.
+- [ ] Check Android windows from a Linux Capsule on a new X11 and a new Wayland display,
+  and that disconnecting the capsule closes them.
 
 ## Appearance Validation
 

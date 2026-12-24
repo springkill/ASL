@@ -1,5 +1,6 @@
 package io.github.mekhontsev.magicdesk.guestapp;
 
+import io.github.mekhontsev.magicdesk.LinuxConnectionContract;
 import org.junit.Test;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -8,6 +9,32 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.Assert.*;
 
 public class EnvironmentCommandTest {
+    @Test public void loginStartsOnlyGrantedServices() {
+        assertTrue(EnvironmentCommand.login(HostConnection.Grant.NONE).isEmpty());
+        assertTrue(EnvironmentCommand.login(new HostConnection.Grant(List.of(), false, false, "x11", false)).isEmpty());
+        var web = new HostConnection.Grant(List.of(), false, true, null, false);
+        String internet = EnvironmentCommand.login(web).get(2);
+        assertEquals("exec " + LinuxConnectionContract.SESSION_HELPER + " --connected-login \"$SHELL\" -l", internet);
+        var automation = new HostConnection.Grant(List.of(), true, false, null, false);
+        assertEquals(EnvironmentCommand.login(web), EnvironmentCommand.login(automation));
+    }
+
+    @Test public void windowsUseTheSelectedClientWithoutRequiringAutomation() {
+        for (String protocol : List.of("x11", "wayland")) {
+            var windows = new HostConnection.Grant(List.of(), false, false, protocol, true);
+            assertTrue(windows.scoped());
+            var login = EnvironmentCommand.login(windows).get(2);
+            assertTrue(login.contains("MAGICDESK_ANDROID=" + LinuxConnectionContract.HELPERS
+                    + "/libmagicdesk_window_" + protocol + ".so"));
+            assertTrue(login.contains("read -r MAGICDESK_WINDOW_TOKEN < " + LinuxConnectionContract.CREDENTIALS));
+            assertTrue(login.contains("--session " + protocol + " -- --login"));
+            assertFalse(login.contains("--connected-login"));
+            var combined = new HostConnection.Grant(List.of(), true, true, protocol, true);
+            assertTrue(EnvironmentCommand.login(combined).get(2)
+                    .contains(LinuxConnectionContract.SESSION_HELPER + " --connected-login \"$SHELL\""));
+        }
+    }
+
     @Test public void ptyChildUsesItsRealParentAndPreservesArguments() throws Exception {
         Path directory=Files.createTempDirectory("guest-command-");
         Path helper=directory.resolve("runtime's entry");
