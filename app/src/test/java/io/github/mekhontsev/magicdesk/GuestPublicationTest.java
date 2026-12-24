@@ -72,7 +72,7 @@ public class GuestPublicationTest {
         cmd.command().set(4,store+"-other");
         assertEquals(guest,output(cmd,0));
         cmd.command().set(4,store.toString());
-        Files.writeString(Path.of(base+".folders"),"--bind-fuse-ro\n@peer\n/mnt/android/tree\nend\n");
+        Files.writeString(Path.of(base+".bindings"),"--bind-fuse-ro\n@peer\n/mnt/android/tree\nend\n");
         Files.writeString(mode,"READ_WRITE\n");
         assertEquals(List.of("--magicdesk-phone-storage","--bind-create","/sdcard","--bind-fuse-ro","@peer",
                 "/mnt/android/tree","--","argument with spaces"),output(cmd,0));
