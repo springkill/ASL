@@ -14,6 +14,11 @@ public final class ConsoleTerminalInputConnection extends BaseInputConnection {
     public interface Session {
         com.termux.terminal.TerminalEmulator emulator();
         void write(byte[] data);
+        /**
+         * Main-thread count of user input writes, shared by every writer of this PTY.
+         * Protocol replies to the running program do not move its cursor and are not counted.
+         */
+        long inputSequence();
         default void write(String text) { if (text != null) write(text.getBytes(StandardCharsets.UTF_8)); }
         /** Changes when the PTY changes; null when no process accepts input. */
         default Object inputIdentity() { return this; }
@@ -57,6 +62,9 @@ public final class ConsoleTerminalInputConnection extends BaseInputConnection {
     private final Runnable mOnInput;
     private boolean mClosed;
     private String mComposingText = "";
+    /** Leading UTF-16 units of the composition that another input has made permanent. */
+    private int mComposingFixed;
+    private long mComposingSequence;
 
     private ConsoleTerminalInputConnection(View view, Session session,
             java.util.function.BooleanSupplier attached, Runnable onInput) {
@@ -100,11 +108,31 @@ public final class ConsoleTerminalInputConnection extends BaseInputConnection {
     }
 
     private boolean replaceComposingText(CharSequence text, boolean composing) {
-        int erase = mComposingText.codePointCount(0, mComposingText.length());
-        if (text != null && text.length() > PtyControlProtocol.MAX_DATA_BYTES - erase) return false;
+        if (text != null && text.length() > PtyControlProtocol.MAX_DATA_BYTES) return false;
         String value = text == null ? "" : text.toString();
-        if (!writeEdit(erase, value.isEmpty() ? EMPTY : value.getBytes(StandardCharsets.UTF_8), 1)) return false;
+        String old = mComposingText;
+        // Tab, Enter, a paste or another connection has moved the cursor since the last edit.
+        // Text sent before that may have been completed or submitted and cannot be erased.
+        int fixed = mComposingSequence == mSession.inputSequence() ? mComposingFixed : old.length();
+        int keep = 0;
+        while (keep < old.length() && keep < value.length()) {
+            int codePoint = old.codePointAt(keep);
+            if (codePoint != value.codePointAt(keep)) break;
+            keep += Character.charCount(codePoint);
+        }
+        int erase = old.codePointCount(Math.max(keep, fixed), old.length());
+        int from = keep;
+        if (keep == value.length()) {
+            fixed = Math.min(fixed, keep);
+        } else if (keep < fixed) {
+            // The new text replaces permanent text, so it stands on its own after the cursor.
+            from = fixed = 0;
+        }
+        byte[] suffix = from == value.length() ? EMPTY : value.substring(from).getBytes(StandardCharsets.UTF_8);
+        if (!writeEdit(erase, suffix, 1)) return false;
         mComposingText = composing ? value : "";
+        mComposingFixed = composing ? fixed : 0;
+        mComposingSequence = mSession.inputSequence();
         return true;
     }
 

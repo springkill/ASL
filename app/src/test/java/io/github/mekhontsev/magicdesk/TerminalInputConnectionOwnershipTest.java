@@ -104,6 +104,165 @@ public final class TerminalInputConnectionOwnershipTest {
                 """);
     }
 
+    @Test public void composingUpdatesOnlySendChangedCodePointsAndNeverReplayOverCompletion() throws Exception {
+        RuntimeSourceFixture.verify(fixture() + """
+                public static void verify() {
+                    var view=new ConsoleTerminalView();
+                    var pty=new ConsoleTerminalSession();
+                    view.attach(pty,null);
+                    var info=new EditorInfo();
+                    var ime=view.onCreateInputConnection(info);
+                    check(info.inputType==(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                            | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS),"input type can hide Chinese candidates");
+                    check(ime.commitText("ls /home/",1),"prefix");
+                    check(ime.setComposingText("A",1) && ime.setComposingText("Ap",1)
+                            && ime.setComposingText("App",1),"composing path");
+                    check(pty.output.toString().equals("ls /home/App"),"replayed unchanged letters");
+                    pty.write("\\t");
+                    check(ime.setComposingText("App",1) && ime.commitText("App",1),"confirm after Tab");
+                    check(pty.output.toString().equals("ls /home/App\\t") && pty.writes==5,"overwrote completion");
+                    String face=Character.toString(0x1f600), other=Character.toString(0x1f601);
+                    check(ime.setComposingText("x"+face,1) && ime.setComposingText("x"+other,1)
+                            && ime.commitText("x"+other+"y",1),"emoji edit");
+                    check(pty.output.toString().endsWith("x"+face+Character.toString(127)+other+"y"),
+                            "split surrogate or erased common text");
+                }
+                """);
+    }
+
+    @Test public void compositionCannotEraseAcrossAnotherInputOrSubmit() throws Exception {
+        RuntimeSourceFixture.verify(fixture() + """
+                public static void verify() {
+                    var view=new ConsoleTerminalView();
+                    var pty=new ConsoleTerminalSession();
+                    view.attach(pty,null);
+                    var ime=view.onCreateInputConnection(new EditorInfo());
+                    var second=view.onCreateInputConnection(new EditorInfo());
+                    check(ime.setComposingText("App",1) && second.commitText("!",1),"second input");
+                    check(ime.commitText(" ",1),"late separator");
+                    check(pty.output.toString().equals("App! "),"deleted another writer's input");
+                    check(ime.setComposingText("cat",1) && ime.performEditorAction(0)
+                            && ime.commitText("cat",1),"late confirmation");
+                    check(pty.output.toString().equals("App! cat\\r"),"edited the next line");
+                    check(ime.setComposingText("old",1),"preedit");
+                    pty.write("\\t");
+                    check(ime.setComposingText("next",1) && ime.commitText("new",1),"resumed editing");
+                    check(pty.output.toString().endsWith("old\\tnext"+Character.toString(127).repeat(2)+"w"),
+                            "incorrect ownership after interruption");
+                    check(ime.setComposingText("App",1),"next path");
+                    pty.write("\\t");
+                    check(ime.setComposingText("App",1) && ime.commitText(" ",1),"late repeated preedit");
+                    check(pty.output.toString().endsWith("App\\t "),"preedit reclaimed text after Tab");
+                }
+                """);
+    }
+
+    @Test public void compositionContinuedAfterCompletionEditsOnlyItsNewText() throws Exception {
+        RuntimeSourceFixture.verify(fixture() + """
+                static ConsoleTerminalSession pty;
+                static InputConnection ime;
+                static void open() {
+                    var view=new ConsoleTerminalView();
+                    pty=new ConsoleTerminalSession();
+                    view.attach(pty,null);
+                    ime=view.onCreateInputConnection(new EditorInfo());
+                }
+                static void sent(String expected,String message) {
+                    check(pty.output.toString().equals(expected),message+": "+pty.output);
+                }
+                public static void verify() {
+                    String del=Character.toString(127);
+                    open();
+                    ime.setComposingText("App",1); pty.write("\\t");
+                    ime.setComposingText("Apps",1); ime.setComposingText("Appx",1);
+                    sent("App\\ts"+del+"x","typing on after Tab repeated or erased the completion");
+                    ime.setComposingText("App",1); ime.setComposingText("Ap",1);
+                    sent("App\\ts"+del+"x"+del,"backspace went past the text typed after Tab");
+                    ime.setComposingText("Apt",1); ime.commitText("Apt",1);
+                    sent("App\\ts"+del+"x"+del+"t","shortened composition lost its place");
+
+                    open();
+                    ime.setComposingText("cat",1); ime.performEditorAction(0);
+                    ime.commitText("cat ",1); ime.commitText("cat",1);
+                    sent("cat\\r cat","submitted word returned, or the next one was lost");
+
+                    open();
+                    String ni=Character.toString(0x4f60), hao=Character.toString(0x597d), rare=Character.toString(0x20000);
+                    ime.setComposingText("ni",1); ime.setComposingText("ni'hao",1); ime.commitText(ni+hao,1);
+                    sent("ni'hao"+del.repeat(6)+ni+hao,"pinyin was not replaced by the candidate");
+                    ime.setComposingText(ni+"hao",1); ime.commitText(ni+rare,1);
+                    sent("ni'hao"+del.repeat(6)+ni+hao+ni+"hao"+del.repeat(3)+rare,
+                            "partly converted composition retyped its converted part");
+
+                    open();
+                    ime.setComposingText("ni",1); pty.write("\\t");
+                    ime.setComposingText("nihao",1); ime.commitText(ni+hao,1);
+                    sent("ni\\thao"+del.repeat(3)+ni+hao,"candidate erased the completion before it");
+
+                    open();
+                    ime.setComposingText("ab",1); ime.deleteSurroundingText(1,0); ime.commitText("c",1);
+                    sent("ab"+del+"c","deletion ended the composition but its text was erased again");
+                }
+                """);
+    }
+
+    @Test public void terminalRepliesDoNotCountAsInputInEitherHost() throws Exception {
+        String common="""
+                static final List<String> sent=new ArrayList<>();
+                static class Emulator {
+                    Fixture owner;
+                    void append(byte[] data,int count) { owner.reply(); }
+                }
+                void reply() { write("reply".getBytes()); }
+                void check(int inputs,int writes) {
+                    Fixture.check(inputSequence()==inputs && sent.size()==writes,
+                            "inputs="+inputSequence()+" writes="+sent);
+                }
+                """;
+        RuntimeSourceFixture.verify(common + """
+                final Object mLock=new Object();
+                final ByteArrayOutputStream mPendingInput=new ByteArrayOutputStream();
+                static final int MAX_PENDING_INPUT_BYTES=64;
+                boolean mClosed, mReady=true, mAppending;
+                long mInputSequence;
+                final Emulator mEmulator=new Emulator();
+                void executeWriter(Runnable work) { work.run(); }
+                void writeNow(byte[] data) { sent.add(new String(data)); }
+                void scheduleForegroundProcessRefresh() { }
+                public static void verify() {
+                    var session=new Fixture(); session.mEmulator.owner=session;
+                    session.write("a"); session.check(1,1);
+                    session.appendOutput(new byte[]{1}); session.check(1,2);
+                    session.write("\\t"); session.check(2,3);
+                }
+                """ + RuntimeSourceFixture.topLevelMethods("ConsoleTerminalSession", "inputSequence", "write", "appendOutput")
+                        .replace("StandardCharsets.", "java.nio.charset.StandardCharsets."));
+        var guest=java.nio.file.Path.of("../guest-template/src/main/java/io/github/mekhontsev/magicdesk/guestapp")
+                .toAbsolutePath().normalize();
+        RuntimeSourceFixture.verify(common + """
+                static class NativePtyProcess { void write(byte[] data) throws IOException { sent.add(new String(data)); } }
+                static class Main { boolean post(Runnable work) { work.run(); return true; } }
+                static class Operation { boolean isClosed() { return false; } }
+                interface Observer { void screenChanged(); }
+                final Main main=new Main();
+                final Executor input=Runnable::run;
+                final Emulator emulator=new Emulator();
+                NativePtyProcess terminal=new NativePtyProcess();
+                Operation operation=new Operation(); Observer observer;
+                boolean closed, appending;
+                long inputSequence;
+                String status;
+                void notifyChanged() { }
+                public static void verify() throws Exception {
+                    var service=new Fixture(); service.emulator.owner=service;
+                    service.write("a".getBytes()); service.check(1,1);
+                    service.deliverOutput(new byte[]{1},1); service.check(1,2);
+                    service.write("\\t".getBytes()); service.check(2,3);
+                }
+                """ + RuntimeSourceFixture.topLevelMethods(guest.resolve("EnvironmentService.java").toString(),
+                        "inputSequence", "write", "deliverOutput"));
+    }
+
     @Test public void windowDetachRevokesImeWithoutClosingRetainedPty() throws Exception {
         RuntimeSourceFixture.verify(fixture() + """
                 public static void verify() {
@@ -223,6 +382,7 @@ public final class TerminalInputConnectionOwnershipTest {
                 static class ConsoleTerminalSession implements ConsoleTerminalInputConnection.Session {
                     StringBuilder output=new StringBuilder();
                     int writes;
+                    public long inputSequence() { return writes; }
                     public void write(byte[] s) {
                         if (++writes>64) throw new AssertionError("unbounded writes");
                         output.append(new String(s,java.nio.charset.StandardCharsets.UTF_8));
