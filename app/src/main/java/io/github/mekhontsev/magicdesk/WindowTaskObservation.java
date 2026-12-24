@@ -24,21 +24,33 @@ final class WindowTaskObservation {
                 () -> watch.read(service, displayId), watch::failed);
     }
 
+    /** The firmware launcher is never this window's content, alone or below the application. */
+    private static Object application(java.util.List<?> tasks) throws ReflectiveOperationException {
+        for (Object task : tasks) if (!home(task)) return task;
+        return null;
+    }
+
+    private static boolean home(Object task) throws ReflectiveOperationException {
+        return HiddenTaskApi.getTaskActivityType(task) == FrameworkTaskSnapshot.ACTIVITY_TYPE_HOME;
+    }
+
+    private static Top top(Object task, boolean includeInsets) throws ReflectiveOperationException {
+        var component = task == null ? null : HiddenTaskApi.getTaskTopActivity(task);
+        return component == null ? EMPTY : new Top(HiddenTaskApi.getTaskId(task), HiddenTaskApi.getTaskUserId(task),
+                component.getPackageName(), includeInsets ? immersive(task) : -1);
+    }
+
+    static void requireTop(int displayId, int taskId, int userId, String packageName) throws ReflectiveOperationException {
+        var current = top(application(HiddenTaskApi.getTasks(HiddenTaskApi.getService(), displayId, SAMPLE)), false);
+        if (current.taskId != taskId || current.userId != userId || !packageName.equals(current.packageName))
+            throw new IllegalStateException("Application window changed");
+    }
+
     private synchronized void read(Object service, int displayId) throws ReflectiveOperationException {
-        Top top = EMPTY;
-        int cover = -1;
-        for (Object task : HiddenTaskApi.getTasks(service, displayId, SAMPLE)) {
-            if (HiddenTaskApi.getTaskActivityType(task) == FrameworkTaskSnapshot.ACTIVITY_TYPE_HOME) {
-                if (cover < 0) cover = HiddenTaskApi.getTaskId(task);
-                continue;
-            }
-            var component = HiddenTaskApi.getTaskTopActivity(task);
-            if (component != null) top = new Top(HiddenTaskApi.getTaskId(task),
-                    HiddenTaskApi.getTaskUserId(task), component.getPackageName(), immersive(task));
-            // HOME alone, or below the application, is never this window's content.
-            if (cover >= 0) uncover(service, cover);
-            break;
-        }
+        var tasks = HiddenTaskApi.getTasks(service, displayId, SAMPLE);
+        Object task = application(tasks);
+        if (task != null && home(tasks.get(0))) uncover(service, HiddenTaskApi.getTaskId(tasks.get(0)));
+        Top top = top(task, true);
         if (top.equals(last)) return;
         try { observer.changed(top.taskId, top.userId, top.packageName, top.immersive); }
         catch (RemoteException error) { throw new IllegalStateException("Window observer disconnected", error); }

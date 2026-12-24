@@ -13,6 +13,7 @@ final class X11HostBinding implements X11Sessions.Listener {
     private X11Session.Output output;
     private X11SurfaceOutput surfaceOutput;
     private HostedContentExchange exchange;
+    HostedContentExchange exchange() { return exchange; }
     private HostedContentExchange dependentExchange;
     private HostedFamilyWindows family;
     private X11Session.Output dependentOutput;

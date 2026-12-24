@@ -21,7 +21,7 @@ import android.view.WindowInsetsController;
  * the default display, as a computer's desktop returns to its own screen when a monitor is
  * unplugged, if its viewer {@linkplain #followsToDefaultDisplay follows}.
  */
-abstract class HostedViewerActivity extends Activity {
+abstract class HostedViewerActivity extends Activity implements HostedWindowPresentation.ContentHost {
     private HostedUiScale.Area area;
     private int areaDisplayId;
     private boolean clientFullscreen, hidden, imeVisible, edgeToEdge, started;

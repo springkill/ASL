@@ -322,8 +322,9 @@ See [custom launchers](docs/desktop-entries.md#custom-linux-entry-scripts).
 Turn on **Settings > Linux graphics > Android apps in Linux desktops**, then start a
 whole X11 or Wayland desktop. Search its menu for **Android Apps** or run
 `magicdesk-android` in its terminal, and approve the app in the viewer. The Linux
-window manager handles its window while the app runs on Android. This needs the
-privileged service. See [Android windows in Linux](docs/graphics.md#android-windows-in-linux).
+window manager handles its window while the app runs on Android. Copy and paste text,
+drop a Linux file on the app's window, or drag a file out of an app that supports it;
+each drop is confirmed in the viewer. This needs the privileged service. See [Android windows in Linux](docs/graphics.md#android-windows-in-linux).
 
 ### Using Your Existing Desktop Mode
 

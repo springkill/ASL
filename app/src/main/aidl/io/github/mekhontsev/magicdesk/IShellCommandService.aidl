@@ -577,4 +577,7 @@ interface IShellCommandService {
     void startWindowActivity(int displayId, String uniqueId, IBinder ownerToken, in ComponentName activity,
         int sourceDisplayId, String sourceUniqueId, int taskId,
         io.github.mekhontsev.magicdesk.IWindowDisplayObserver observer) = 192;
+    void deliverWindowContent(int displayId, String uniqueId, IBinder ownerToken, int taskId,
+        in Intent content) = 193;
+    void prepareWindowDrop(int displayId, String uniqueId, IBinder ownerToken) = 194;
 }

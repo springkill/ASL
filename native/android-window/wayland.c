@@ -12,6 +12,7 @@
 #include <unistd.h>
 #include <wayland-client.h>
 #include <wayland-cursor.h>
+#include "wayland-drop.h"
 
 // One process per toplevel. Wayland owns presentation and seat focus; the
 // shared client owns the Android connection and the pending input gesture.
@@ -22,6 +23,10 @@ struct client {
     int output_w, output_h, output_scale;
     bool rotated;
     struct wl_seat *seat;
+    struct wl_data_device_manager *data;
+    struct wl_touch *touch;
+    int contact; // Id of the first contact plus one.
+    bool focused;
     struct wl_keyboard *keyboard;
     struct wl_pointer *pointer;
     struct wl_surface *surface, *cursor;
@@ -196,11 +201,21 @@ static void keymap(void *data, struct wl_keyboard *keyboard, uint32_t format, in
     close(fd);
 }
 static void key_enter(void *data, struct wl_keyboard *keyboard, uint32_t serial,
-        struct wl_surface *surface, struct wl_array *held) { md_focus(data, true); }
+        struct wl_surface *surface, struct wl_array *held) {
+    app.focused = true;
+    wayland_clipboard_focus(true, serial);
+    md_focus(data, true);
+}
 static void key_leave(void *data, struct wl_keyboard *keyboard, uint32_t serial,
-        struct wl_surface *surface) { md_focus(data, false); }
+        struct wl_surface *surface) {
+    app.focused = false;
+    wayland_clipboard_focus(false, serial);
+    md_focus(data, false);
+}
 static void key(void *data, struct wl_keyboard *keyboard, uint32_t serial, uint32_t time,
-        uint32_t code, uint32_t state) { md_key(data, code, state == WL_KEYBOARD_KEY_STATE_PRESSED); }
+        uint32_t code, uint32_t state) {
+    wayland_clipboard_key(data, serial, code, state == WL_KEYBOARD_KEY_STATE_PRESSED);
+}
 static void modifiers(void *data, struct wl_keyboard *keyboard, uint32_t serial,
         uint32_t depressed, uint32_t latched, uint32_t locked, uint32_t group) { }
 static const struct wl_keyboard_listener key_events = {
@@ -235,6 +250,7 @@ static void pointer_leave(void *data, struct wl_pointer *pointer, uint32_t seria
 static void pointer_button(void *data, struct wl_pointer *pointer, uint32_t serial,
         uint32_t time, uint32_t button, uint32_t state) {
     bool down = state == WL_POINTER_BUTTON_STATE_PRESSED;
+    wayland_button_serial(serial, down && button == BTN_LEFT);
     struct md_window *w = data;
     if (button == BTN_LEFT) md_pointer(w, down ? MD_PRESS : MD_RELEASE_BUTTON, app.x, app.y);
     if (button == BTN_RIGHT) md_key(data, KEY_ESC, down);
@@ -247,6 +263,43 @@ static void axis(void *data, struct wl_pointer *pointer, uint32_t time, uint32_t
 static const struct wl_pointer_listener pointer_events = {
     .enter = pointer_enter, .leave = pointer_leave, .motion = pointer_motion,
     .button = pointer_button, .axis = axis
+};
+// Compositors need not emulate a pointer for a client without wl_touch. The
+// first contact drives the primary button, like a mouse drag does.
+static bool own_touch(int32_t id) { return app.contact == id + 1; }
+static void touch_down(void *data, struct wl_touch *touch, uint32_t serial, uint32_t time,
+        struct wl_surface *surface, int32_t id, wl_fixed_t x, wl_fixed_t y) {
+    if (app.contact || surface != app.surface) return;
+    app.contact = id + 1;
+    app.x = wl_fixed_to_int(x);
+    app.y = wl_fixed_to_int(y);
+    wayland_button_serial(serial, true);
+    md_pointer(data, MD_PRESS, app.x, app.y);
+}
+static void touch_motion(void *data, struct wl_touch *touch, uint32_t time, int32_t id, wl_fixed_t x, wl_fixed_t y) {
+    if (own_touch(id)) pointer_motion(data, NULL, time, x, y);
+}
+static void touch_up(void *data, struct wl_touch *touch, uint32_t serial, uint32_t time, int32_t id) {
+    if (!own_touch(id)) return;
+    app.contact = 0;
+    struct md_window *w = data;
+    if (w->dragging) md_pointer(w, MD_RELEASE_BUTTON, app.x, app.y);
+}
+static void touch_cancel(void *data, struct wl_touch *touch) {
+    app.contact = 0;
+    struct md_window *w = data;
+    // A drag the compositor took over has already left the window's own gesture.
+    if (!w->dragging) return;
+    // Losing focus cancels the gesture in Android; a release would be a click.
+    md_focus(w, false);
+    if (app.focused) md_focus(w, true);
+}
+static void touch_frame(void *data, struct wl_touch *touch) { }
+static void touch_shape(void *data, struct wl_touch *touch, int32_t id, wl_fixed_t major, wl_fixed_t minor) { }
+static void touch_orientation(void *data, struct wl_touch *touch, int32_t id, wl_fixed_t angle) { }
+static const struct wl_touch_listener touch_events = {
+    .down = touch_down, .up = touch_up, .motion = touch_motion, .frame = touch_frame,
+    .cancel = touch_cancel, .shape = touch_shape, .orientation = touch_orientation
 };
 static void seat(void *data, struct wl_seat *seat, uint32_t capabilities) {
     if (capabilities & WL_SEAT_CAPABILITY_KEYBOARD) {
@@ -268,6 +321,16 @@ static void seat(void *data, struct wl_seat *seat, uint32_t capabilities) {
         pointer_leave(data, app.pointer, 0, NULL);
         wl_pointer_destroy(app.pointer);
         app.pointer = NULL;
+    }
+    if (capabilities & WL_SEAT_CAPABILITY_TOUCH) {
+        if (!app.touch) {
+            app.touch = wl_seat_get_touch(seat);
+            wl_touch_add_listener(app.touch, &touch_events, data);
+        }
+    } else if (app.touch) {
+        touch_cancel(data, app.touch);
+        wl_touch_destroy(app.touch);
+        app.touch = NULL;
     }
 }
 static const struct wl_seat_listener seat_events = { .capabilities = seat };
@@ -297,6 +360,8 @@ static void global(void *data, struct wl_registry *registry, uint32_t name, cons
         app.activation = wl_registry_bind(registry, name, &xdg_activation_v1_interface, 1);
     } else if (!strcmp(type, "zxdg_decoration_manager_v1")) {
         app.decorations = wl_registry_bind(registry, name, &zxdg_decoration_manager_v1_interface, 1);
+    } else if (!strcmp(type, "wl_data_device_manager") && version >= 3 && !app.data) {
+        app.data = wl_registry_bind(registry, name, &wl_data_device_manager_interface, 3);
     } else if (!strcmp(type, "wl_seat") && !app.seat) {
         app.seat = wl_registry_bind(registry, name, &wl_seat_interface, 1);
         wl_seat_add_listener(app.seat, &seat_events, data);
@@ -306,7 +371,7 @@ static void removed(void *data, struct wl_registry *registry, uint32_t name) { }
 static const struct wl_registry_listener registry_events = { .global = global, .global_remove = removed };
 
 static void dispatch(struct md_window *w, struct wl_display *display) {
-    struct pollfd fds[] = {{wl_display_get_fd(display), POLLIN, 0}, {w->socket, POLLIN, 0}};
+    struct pollfd fds[2 + MD_CLIP_WRITERS] = {{wl_display_get_fd(display), POLLIN, 0}, {w->socket, POLLIN, 0}};
     while (!w->closed && !w->failed) {
         if (wl_display_prepare_read(display) < 0) {
             if (wl_display_dispatch_pending(display) < 0) w->failed = true;
@@ -318,11 +383,13 @@ static void dispatch(struct md_window *w, struct wl_display *display) {
             fds[0].events |= POLLOUT;
         }
         // EVENT_WAIT: Wayland I/O, frame availability or disconnection.
-        if (poll(fds, 2, -1) < 0) {
+        int writers = wayland_clipboard_poll(fds + 2);
+        if (poll(fds, 2 + writers, -1) < 0) {
             w->failed = errno != EINTR;
             wl_display_cancel_read(display);
             continue;
         }
+        if (writers) wayland_clipboard_flush(fds + 2, writers);
         if (fds[0].revents & (POLLIN | POLLHUP | POLLERR | POLLNVAL)) {
             if (wl_display_read_events(display) < 0 || wl_display_dispatch_pending(display) < 0) {
                 w->failed = true;
@@ -345,6 +412,7 @@ int md_run(struct md_window *w) {
         return 1;
     }
     app.surface = wl_compositor_create_surface(app.compositor);
+    if (app.data && app.seat) wayland_drop_open(w, app.data, app.seat, app.surface);
     if (app.viewporter) app.viewport = wp_viewporter_get_viewport(app.viewporter, app.surface);
     wl_surface_add_listener(app.surface, &surface_events, w);
     struct xdg_surface *surface = xdg_wm_base_get_xdg_surface(app.wm, app.surface);
@@ -367,8 +435,11 @@ int md_run(struct md_window *w) {
     if (decoration) zxdg_toplevel_decoration_v1_destroy(decoration);
     if (app.decorations) zxdg_decoration_manager_v1_destroy(app.decorations);
     if (app.activation) xdg_activation_v1_destroy(app.activation);
+    if (app.touch) wl_touch_destroy(app.touch);
     if (app.pointer) wl_pointer_destroy(app.pointer);
     if (app.keyboard) wl_keyboard_destroy(app.keyboard);
+    wayland_drop_close();
+    if (app.data) wl_data_device_manager_destroy(app.data);
     if (app.seat) wl_seat_destroy(app.seat);
     if (app.cursor) wl_surface_destroy(app.cursor);
     if (app.theme) wl_cursor_theme_destroy(app.theme);

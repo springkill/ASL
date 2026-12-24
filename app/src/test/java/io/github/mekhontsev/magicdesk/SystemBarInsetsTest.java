@@ -33,7 +33,7 @@ public final class SystemBarInsetsTest {
                     Rect previous;
                     <T> T getParcelableExtra(String key,Class<T> type) { return type.cast(previous); }
                 }
-                static class HostedWindowPresentation { int changes; void viewerChanged() { changes++; } }
+                static class HostedWindowPresentation { interface ContentHost {} int changes; void viewerChanged() { changes++; } }
                 static class HostedUiScale {
                     static class Area {}
                     static Area measure(Activity activity) { return new Area(); }

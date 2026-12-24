@@ -196,6 +196,8 @@ Run these without Desktop; managed Desktop self-tests cannot prove isolation:
   the application uncovered.
 - [ ] Check F11, a request with `--fullscreen` and an app that turns immersive by
   itself in a Linux desktop, and a window larger than 4 megapixels on a 4K display.
+- [ ] Check touch, copy and paste, and confirmed drops in both directions between an
+  Android window and Linux applications in X11 and Plasma Wayland desktops.
 
 ## Appearance Validation
 
