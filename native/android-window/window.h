@@ -44,6 +44,7 @@ void md_send(struct md_window *window, int type, int a, int b, int c);
 void md_drop(struct md_window *window, enum md_format format, int bytes,
         void (*write)(int), void (*finish)(bool));
 int md_x11_density(int pixels, int millimeters);
+int md_x11_extent(int logical, int density);
 void md_size(struct md_window *window, int width, int height, int preferred_scale, int density);
 void md_pointer(struct md_window *window, enum md_pointer action, int x, int y);
 void md_scroll(struct md_window *window, int delta, int x, int y);
