@@ -95,7 +95,8 @@ final class DesktopSelfTestFrameSuite {
             final DesktopSelfTestGeometry current = DesktopSelfTestViewportProbe.current(geometry, displayId);
             if (current == null) throw new IOException("desktop work area unavailable");
             final Rect workArea = current.workArea;
-            final int edge = left ? workArea.left : workArea.right - 1;
+            // The outermost pixel leads to a display arranged next to this one instead of snapping.
+            final int edge = left ? workArea.left + 1 : workArea.right - 2;
             DesktopSelfTestInputSuite.requireMouseDrag(
                     displayId, grip.x, grip.y, edge, grip.y, DRAG_MILLIS);
             final TaskStackParser.Entry snapped = waitForTask(displayId, taskId,
