@@ -9,7 +9,7 @@ import shlex
 import time
 import uuid
 from fixture_executor import deadline_seconds
-from magicdesk_executor import connect, PACKAGE, PRIVATE_DIRECTORY
+from magicdesk_executor import connect, CODE_PACKAGE, PACKAGE, PRIVATE_DIRECTORY
 from app_files import AppFiles
 
 
@@ -56,7 +56,7 @@ def main():
         home = files.command('printf %s "$HOME"')['output']
         remote = home + '/' + PRIVATE_DIRECTORY + '/runs/' + identity
         if not args.observe_run:
-            argv = ['am', 'start-foreground-service', '-n', PACKAGE + '/.GuestFixtureService',
+            argv = ['am', 'start-foreground-service', '-n', PACKAGE + '/' + CODE_PACKAGE + '.GuestFixtureService',
                     '--es', 'operation', 'shell', '--es', 'runId', identity,
                     '--ei', 'deadlineSeconds', str(args.deadline_seconds), '--es', 'command', args.command]
             # The inherited CLI channel is never stored in artifacts or output.

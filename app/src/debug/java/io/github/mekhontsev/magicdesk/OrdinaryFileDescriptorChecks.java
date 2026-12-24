@@ -19,7 +19,7 @@ final class OrdinaryFileDescriptorChecks {
                 var resolved = files.info(link.toString());
                 if (!resolved.symbolicLink || resolved.isDirectRegularFile() || !resolved.isRegularFile()
                         || resolved.size != 3 || resolved.inode != stat.st_ino
-                        || resolved.modified != Files.getLastModifiedTime(file).toMillis())
+                        || resolved.modified != stat.st_mtim.tv_sec * 1000L + stat.st_mtim.tv_nsec / 1_000_000L)
                     throw new AssertionError("Link grant metadata must describe the opened target");
                 var broken = files.info(Files.createSymbolicLink(directory.resolve("broken"),
                         Path.of("missing")).toString());

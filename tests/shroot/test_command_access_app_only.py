@@ -34,7 +34,7 @@ def main():
     def restart(contents):
         host('/system/bin/am force-stop '+PACKAGE)
         host('/system/bin/run-as '+PACKAGE+' sh -c "cat > '+PREFERENCES+'"',contents)
-        host('/system/bin/am start -n '+PACKAGE+'/.ControlActivity')
+        host('/system/bin/am start -n '+PACKAGE+'/io.github.mekhontsev.magicdesk.ControlActivity')
         return c.call('get_state',retry=True)
     try:
         state = restart(trial)

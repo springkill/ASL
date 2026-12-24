@@ -3,7 +3,7 @@ set -eu
 
 ADB=${ADB:-adb}
 PACKAGE=io.github.springkill.asl
-ACTIVITY="$PACKAGE/.DebugSelfTestActivity"
+ACTIVITY="$PACKAGE/io.github.mekhontsev.magicdesk.DebugSelfTestActivity"
 RESULT_FILE=files/desktop-self-test.json
 
 if ! command -v "$ADB" >/dev/null 2>&1; then
