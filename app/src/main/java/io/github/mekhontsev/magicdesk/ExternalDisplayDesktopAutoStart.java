@@ -25,9 +25,9 @@ import java.util.function.Consumer;
  * or the setting started, a Desktop the user closed, and a display that merely
  * changes never start one. Wired, wireless and overlay (simulated secondary)
  * outputs qualify; displays MagicDesk created for itself and other applications'
- * virtual displays do not. A Desktop start uses the Control Panel's transition and yields
- * to a self-test or a transition already in progress; a Linux desktop uses the shared
- * graphics launch and needs neither Desktop nor HOME. A locked phone defers the whole
+ * virtual displays do not. The whole layout yields to a self-test. A Desktop start uses the
+ * Control Panel's transition and yields to one already in progress; a Linux desktop uses the
+ * shared graphics launch and needs neither Desktop nor HOME. A locked phone defers the whole
  * layout until the user unlocks it, because Desktop takes HOME on the new display.
  */
 final class ExternalDisplayDesktopAutoStart {
@@ -86,6 +86,11 @@ final class ExternalDisplayDesktopAutoStart {
             return;
         }
         if (!qualifies(find(displays, displayId))) return;
+        // A self-test attaches its own simulated display. The user's layout must not start there.
+        if (DesktopSelfTestRunState.isActive()) {
+            report(displayId, false, "a self-test is running");
+            return;
+        }
         final KeyguardManager keyguard = mContext.getSystemService(KeyguardManager.class);
         if (keyguard != null && keyguard.isKeyguardLocked()) {
             report(displayId, true, "waiting for unlock");
