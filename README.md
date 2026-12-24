@@ -509,8 +509,9 @@ PRoot use the same interface where guest services support it. Accessibility
 activation has a separate opt-in; application flags remain explicit, and
 application sandboxes are not disabled.
 
-MCP is disabled by default. Local and optional network listeners have separate
-tokens and grants; the full command catalog remains discoverable even when a
+MCP is disabled by default. Local access, direct LAN access and
+[remote access over SSH](docs/remote-mcp.md) have separate credentials and
+grants. The full command catalog remains discoverable even when a
 service is unavailable. The CLI needs neither an enabled MCP server nor Python.
 Android App Functions and the external command API are separate opt-ins.
 
