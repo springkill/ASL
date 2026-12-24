@@ -678,6 +678,9 @@
     <string name="linux_window_setting">Android apps in Linux desktops</string>
     <string name="linux_window_setting_detail">Programs in a full Linux desktop can ask to show an Android app as a window. You approve each app, and the desktop can then see and control it. Applies to Linux desktops started after you turn this on; turning it off closes these windows.</string>
     <string name="linux_window_choose">Open an Android app in Linux</string>
+    <string name="linux_window_menu">Share Android app names and icons with new Linux desktops</string>
+    <string name="linux_window_remember">Allow new windows of this app for this Linux session</string>
+    <string name="linux_window_unavailable">App unavailable in this profile</string>
     <string name="linux_window_consent">Allow this Linux desktop to see and control the Android window for %1$s (%2$s)?</string>
     <string name="linux_window_allow">Allow this window</string>
     <string name="linux_window_transfer">%1$s (%2$s) is already open. Move its current window to this Linux desktop and allow it to see and control the app? Closing the Linux window will return the app to Android.</string>

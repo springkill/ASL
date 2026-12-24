@@ -126,6 +126,7 @@ final class SettingsView {
     private Switch mPointerCrossesDisplays;
     private Switch mRetainShortcutFilter;
     private Switch mWaylandTouch;
+    private Switch mAndroidMenu;
     private final java.util.EnumMap<DesktopCompatibilityPolicy.Option, Switch> mCompatibility =
             new java.util.EnumMap<>(DesktopCompatibilityPolicy.Option.class);
     private Switch mOpenFilesWithSingleClick;
@@ -241,6 +242,10 @@ final class SettingsView {
         UiAppearance.text(androidWindows, UiColor.MUTED);
         androidWindows.setPadding(dp(8), 0, dp(8), dp(7));
         content.addView(androidWindows);
+        mAndroidMenu = addSwitch(content, R.string.linux_window_menu);
+        mAndroidMenu.setOnCheckedChangeListener((button, checked) -> {
+            if (!mRendering) GraphicalPreferences.setAndroidMenu(mActivity, checked);
+        });
 
         addSection(content, R.string.settings_section_input);
         mWaylandTouch = addSwitch(content, R.string.settings_wayland_direct_touch);
@@ -529,7 +534,11 @@ final class SettingsView {
         mWaylandTouch.setChecked(WaylandTouchSettings.enabled(mActivity));
         mGraphicsRenderer.setText(GraphicalPreferences.rendererLabel(GraphicalPreferences.renderer(mActivity)));
         mShrootVenus.setChecked(GraphicalPreferences.venus(mActivity));
-        mAndroidWindows.setChecked(GraphicalPreferences.androidWindows(mActivity));
+        final boolean androidWindows = GraphicalPreferences.androidWindows(mActivity);
+        mAndroidWindows.setChecked(androidWindows);
+        mAndroidMenu.setChecked(GraphicalPreferences.androidMenu(mActivity));
+        mAndroidMenu.setEnabled(androidWindows);
+        mAndroidMenu.setAlpha(androidWindows ? 1f : 0.5f);
         for (final IntegrationPackage integration : IntegrationPackage.values()) {
             final String saved = integration.configured(mActivity);
             mIntegrationPackages.get(integration).setText(integration.restartRequired(mActivity)

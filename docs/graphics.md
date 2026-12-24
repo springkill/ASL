@@ -111,17 +111,31 @@ in the session runtime directory, not in the user's home. If a desktop replaces
 its inherited PATH or application search path, run `"$MAGICDESK_ANDROID"` from the
 same session. Use the display of the running desktop: for example, the Wayland
 socket inside KWin, not the socket KWin uses to display its own output on Android.
+A console opened before Plasma starts may also lack its menu environment
+(`XDG_MENU_PREFIX`).
 
-1. Select an Android application in the prompt shown over the viewer. The prompt
-   identifies the package and asks to share that window with the Linux desktop. A
-   request from Linux cannot specify an arbitrary Android Intent, task, profile or
-   display. Only share windows with a trusted session: its programs can see the
-   pixels and send input.
+`magicdesk-android PACKAGE` skips the picker, and `--fullscreen` works with or
+without a package. **Share Android app names and icons with new Linux desktops**,
+below the main switch, publishes a launcher for each application. The Linux menu and
+`magicdesk-android --list` then use a snapshot of the current profile taken when the
+desktop starts; the latter prints package names and labels separated by a tab. Menu
+grouping depends on the desktop. Each application has its own matching X11 WM_CLASS and
+Wayland app ID. The list does not permit any launch.
+
+1. Select an Android application in the prompt shown over the viewer, or request it by
+   package. MagicDesk checks the current launcher entry, identifies the package and asks
+   to share that window with the Linux desktop. A request from Linux cannot specify an
+   arbitrary Android Intent, task, profile or display. Only share windows with a trusted
+   session: its programs can see the pixels and send input. You may allow new windows of
+   that installation for this session. This never approves moving an existing task.
 2. Android runs the app on a private, non-secure virtual display. The client is an
    X11 toplevel or Wayland xdg-toplevel, not an Android freeform window. The Linux
-   window manager controls decorations, placement, stacking and focus. On Wayland, a
-   compositor without server decorations may require its window management shortcuts.
-   No MagicDesk HOME or WMShell is involved.
+   window manager controls decorations, placement, stacking and focus. **F11** requests
+   fullscreen or a return to a normal window. When Android reports that the app asks for
+   immersive mode, the window follows it; leaving fullscreen manually takes precedence,
+   and an app cannot undo fullscreen you requested. On Wayland, a compositor without
+   server decorations may require its window management shortcuts. No MagicDesk HOME or
+   WMShell is involved.
 3. If an app only supports a single task, approve moving that task instead. Selecting
    it again in the same session requests activation from the window manager. Wayland
    activation requires compositor support and a launch token. Closing the Linux window
@@ -136,7 +150,11 @@ endpoint admits only the captured executor UID, and a connection must first send
 session's random 256-bit token; four clients at most, including pending requests,
 share its worker. A token admits a request, not a window: `AndroidWindowConsent` shows
 the choice and the confirmation only in a focused, visible whole-desktop viewer of that
-session, and obscured touches cannot confirm. `AndroidWindowTarget` resolves the choice
+session, and obscured touches cannot confirm. A remembered approval lives in that
+service only: it covers new windows of the same installed package version under the same
+privileged service, and ends with the session or when the setting is turned off. The
+application list is sent at most once per session, only while both settings are on.
+`AndroidWindowTarget` resolves the choice
 through the launcher catalog of the current Android profile and applies the same
 activity authorization as other launches, then again before the task starts or moves.
 An X11 or Wayland window of a single Linux application cannot request Android windows.
@@ -173,7 +191,10 @@ ImageReader copies the latest Android image into a three-slot shared XRGB pool, 
 generation on every release. X11 uses local MIT-SHM 1.2; Wayland uses `wl_shm`. Replaced
 pools cannot release slots in a new generation. This path is not zero-copy. The buffer
 limit is 4,194,304 pixels per frame; Wayland reduces the integer buffer scale before
-exceeding it. Adjacent resizes in a single read share one display reconfiguration, and
+exceeding it. Larger windows retain their logical size: the client reduces frame
+resolution and density together, scales the image via XRender or Wayland viewporter and
+maps input back to frame coordinates. Without viewporter the Wayland surface can be
+smaller. Adjacent resizes in a single read share one display reconfiguration, and
 input preserves its position relative to size changes.
 
 ## Offscreen Sessions

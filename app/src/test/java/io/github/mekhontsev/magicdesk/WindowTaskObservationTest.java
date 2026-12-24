@@ -9,7 +9,16 @@ public final class WindowTaskObservationTest {
                 static class Handler { Handler(Object looper) {} }
                 static class Looper { static Object getMainLooper() { return null; } }
                 record ComponentName(String getPackageName) {}
-                record Task(int id, int type, String name) {}
+                record Task(int id, int type, String name, Integer types) {
+                    Task(int id, int type, String name) { this(id, type, name, null); }
+                }
+                static class FrameworkWindowingCompat {
+                    static FrameworkWindowingCompat current() { return new FrameworkWindowingCompat(); }
+                    Integer readRequestedVisibleTypes(Object t) throws ReflectiveOperationException { return ((Task)t).types; }
+                }
+                static class FrameworkTaskObservationSource {
+                    static boolean isRequestingImmersive(int types) { return (types & 1) == 0; }
+                }
                 static class FrameworkTaskSnapshot { static final int ACTIVITY_TYPE_HOME = 2; }
                 static class FrameworkTaskEvents {
                     interface Sample { void read() throws ReflectiveOperationException; }
@@ -30,15 +39,16 @@ public final class WindowTaskObservationTest {
                     static boolean removeTask(Object service, int id) { removed.add(id); return true; }
                 }
                 interface IWindowDisplayObserver {
-                    void changed(int task, int user, String name) throws RemoteException;
+                    void changed(int task, int user, String name, int immersive) throws RemoteException;
                     void failed(String reason) throws RemoteException;
                 }
                 """ + "static " + RuntimeSourceFixture.nestedClass("WindowTaskObservation", "WindowTaskObservation")
                         .replace("static Closeable", "static java.io.Closeable") + """
                 public static void verify() throws Exception {
                     var seen = new ArrayList<Integer>();
+                    var modes = new ArrayList<Integer>();
                     WindowTaskObservation.open(9, new IWindowDisplayObserver() {
-                        public void changed(int task, int user, String name) { seen.add(task); }
+                        public void changed(int task, int user, String name, int immersive) { seen.add(task); modes.add(immersive); }
                         public void failed(String reason) {}
                     });
                     tasks.add(new Task(1, 2, "launcher"));
@@ -58,8 +68,15 @@ public final class WindowTaskObservationTest {
                     try { sample.read(); throw new AssertionError("endless launcher removal"); }
                     catch (IllegalStateException expected) { check(removed.size() == 3, "removal not bounded"); }
                     tasks.clear();
+                    check(modes.equals(List.of(-1, -1)), "unavailable insets reported as a request");
                     sample.read();
                     check(seen.equals(List.of(-1, 5, -1)), "closed application not reported");
+                    for (int types : new int[]{1, 0, 1}) {
+                        tasks.clear();
+                        tasks.add(new Task(6, 1, "app", types));
+                        sample.read();
+                    }
+                    check(modes.equals(List.of(-1, -1, -1, 0, 1, 0)), "immersive request " + modes);
                 }
                 """);
     }

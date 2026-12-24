@@ -43,12 +43,18 @@ public final class GraphicalPreferencesTest {
                 var first = GraphicalPreferences.renderer(context);
                 check(first == HostedRenderer.AUTOMATIC && !first.softwareOnly(), "default renderer");
                 check(!GraphicalPreferences.venus(context), "guest driver changed by default");
+                check(!GraphicalPreferences.androidMenu(context), "app list exposed by default");
+                GraphicalPreferences.setAndroidMenu(context, true);
+                check(!GraphicalPreferences.androidMenu(context), "app list exposed without Android windows");
+                GraphicalPreferences.setAndroidWindows(context, true);
+                check(GraphicalPreferences.androidMenu(context), "app list choice lost");
                 GraphicalPreferences.setVenus(context,true);
                 check(GraphicalPreferences.venus(context) && first==GraphicalPreferences.renderer(context), "guest choice changed compositor");
                 GraphicalPreferences.setRenderer(context, HostedRenderer.SOFTWARE);
                 var second = GraphicalPreferences.renderer(context);
                 check(second.softwareOnly() && !first.softwareOnly(), "existing capture changed");
                 check(GraphicalPreferences.venus(context), "compositor changed guest choice");
+                check(GraphicalPreferences.androidMenu(context), "graphics changes reset menu consent");
                 check(context.preferences.values.get("renderer").equals("software"), "stable persisted id");
                 GraphicalPreferences.setRenderer(context, HostedRenderer.AUTOMATIC);
                 check(second.softwareOnly() && !GraphicalPreferences.renderer(context).softwareOnly(), "reset capture");

@@ -194,6 +194,8 @@ Run these without Desktop; managed Desktop self-tests cannot prove isolation:
 - [ ] Check on firmware that redirects mice or starts its launcher on new displays
   that opening and closing Android windows in Linux leaves the mouse usable and
   the application uncovered.
+- [ ] Check F11, a request with `--fullscreen` and an app that turns immersive by
+  itself in a Linux desktop, and a window larger than 4 megapixels on a 4K display.
 
 ## Appearance Validation
 

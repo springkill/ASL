@@ -1276,6 +1276,9 @@
     <string name="linux_window_setting">Android-Apps in Linux-Desktops</string>
     <string name="linux_window_setting_detail">Programme in einem vollständigen Linux-Desktop können darum bitten, eine Android-App als Fenster anzuzeigen. Du genehmigst jede App; danach kann der Desktop sie sehen und steuern. Gilt für Linux-Desktops, die nach dem Einschalten gestartet werden; Ausschalten schließt diese Fenster.</string>
     <string name="linux_window_choose">Android-App in Linux öffnen</string>
+    <string name="linux_window_menu">Namen und Symbole von Android-Apps mit neuen Linux-Desktops teilen</string>
+    <string name="linux_window_remember">Neue Fenster dieser App für diese Linux-Sitzung zulassen</string>
+    <string name="linux_window_unavailable">App in diesem Profil nicht verfügbar</string>
     <string name="linux_window_consent">Darf dieser Linux-Desktop das Android-Fenster von %1$s (%2$s) anzeigen und steuern?</string>
     <string name="linux_window_allow">Dieses Fenster zulassen</string>
     <string name="linux_window_transfer">%1$s (%2$s) ist bereits geöffnet. Das Fenster auf diesen Linux-Desktop verschieben und ihm erlauben, die App anzuzeigen und zu steuern? Beim Schließen des Linux-Fensters kehrt die App zu Android zurück.</string>

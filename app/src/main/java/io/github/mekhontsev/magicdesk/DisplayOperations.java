@@ -37,9 +37,9 @@ final class DisplayOperations {
     }
 
     /** A window's private source is never a user-created display profile. */
-    static ApplicationDisplay openWindow(VirtualDisplaySpec spec, int outputDisplayId, Runnable disconnected)
-            throws IOException {
-        return ShellAccess.openWindowDisplay(spec, outputDisplayId, disconnected);
+    static ApplicationDisplay openWindow(VirtualDisplaySpec spec, AndroidWindowTarget grant, int outputDisplayId,
+            Runnable disconnected) throws IOException {
+        return ShellAccess.openWindowDisplay(spec, grant, outputDisplayId, disconnected);
     }
 
     static void createDisplay(final VirtualDisplaySpec spec, final boolean preview,
