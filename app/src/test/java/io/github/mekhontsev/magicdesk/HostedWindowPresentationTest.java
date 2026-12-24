@@ -41,7 +41,10 @@ public final class HostedWindowPresentationTest {
                 ContentActivity(int task, int display) { super(task, display); }
                 public HostedSurfaceView hostedSurface() { return surface; }
                 public long hostedWindowId() { return desktop ? 0 : 1; }
+                boolean started = true, focused = true;
                 public boolean wholeDesktopViewer() { return desktop; }
+                public boolean viewerVisible() { return started && desktop; }
+                @Override boolean hasWindowFocus() { return focused; }
                 public void detachHostedWindow() { finishAndRemoveTask(); }
             }
             record Display(int id) { int getDisplayId() { return id; } }
@@ -139,7 +142,31 @@ public final class HostedWindowPresentationTest {
                     public void presentationFailed(Throwable error) { failures++; }
                 }
             }
+            static void visibleDesktop() {
+                var presentation = new HostedWindowPresentation(new Context(), new X11Sessions.Session());
+                var seen = new ArrayList<Activity>();
+                Runnable watch = () -> seen.add(presentation.visibleDesktop());
+                presentation.watchViewer(watch);
+                var window = new ContentActivity(1, 0);
+                presentation.host(window); Handler.drain();
+                check(presentation.visibleDesktop() == null, "an application window is not a desktop viewer");
+                var phone = new ContentActivity(2, 0); phone.desktop = true;
+                var monitor = new ContentActivity(3, 5); monitor.desktop = true; monitor.focused = false;
+                presentation.host(phone); presentation.host(monitor); Handler.drain();
+                check(presentation.visibleDesktop() == phone, "focused viewer");
+                phone.focused = false;
+                check(presentation.visibleDesktop() == monitor, "latest viewer without focus");
+                monitor.started = false;
+                presentation.viewerChanged();
+                check(presentation.visibleDesktop() == phone && seen.get(seen.size() - 1) == phone, "stopped viewer still shown");
+                presentation.unwatchViewer(watch);
+                int before = seen.size();
+                presentation.hostRemoved(phone, 0, false);
+                check(presentation.visibleDesktop() == null && seen.size() == before, "removed viewer or listener retained");
+            }
             public static void verify() {
+                visibleDesktop();
+                Handler.pending.clear(); ShellAccess.ready = false;
                 var session = new X11Sessions.Session();
                 var presentation = new HostedWindowPresentation(new Context(), session);
                 check(!presentation.present(1), "no host or placement yet");

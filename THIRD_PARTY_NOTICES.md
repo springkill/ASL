@@ -95,6 +95,14 @@ MagicDesk's local `x11-runtime` module. X11 and Wayland use MagicDesk's shared
 - Corresponding source archives include the fork, recursively pinned native
   dependencies, modifications and build scripts; see [licensing](docs/licensing.md).
 
+## Android windows in Linux
+
+The X11 client builds libxcb and xcb-proto 1.17.0 from
+[pinned sources](native/android-window/xcb.cmake), with libXau from the
+embedded X11 tree. The APK includes their notices in
+`assets/licenses/android-window` and `assets/licenses/magicdesk-x11/libxau`.
+The Wayland client shares the dependencies and notices of Embedded Wayland.
+
 ## Guest Runtime SQLite
 
 MagicDesk's packaged Shroot filesystem service statically links unmodified

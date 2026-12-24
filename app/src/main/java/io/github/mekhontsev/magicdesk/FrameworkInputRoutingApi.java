@@ -55,6 +55,15 @@ final class FrameworkInputRoutingApi implements InputRoutingLease.Api {
         }
     }
 
+    /** With a system display topology the cursor crosses displays itself; an association would confine it. */
+    boolean hasDisplayTopology() {
+        try {
+            return mDisplayManager.getClass().getMethod("getDisplayTopology").invoke(mDisplayManager) != null;
+        } catch (ReflectiveOperationException | RuntimeException unavailable) {
+            return false;
+        }
+    }
+
     int[] keyboardDeviceIds(final int displayId) throws ReflectiveOperationException {
         // Public in API 37, hidden but present on the API 34 baseline. Resolve
         // here under shell identity, never from the accessibility key callback.

@@ -14,9 +14,12 @@ public final class VirtualDisplayCreationFlagsTest {
                     public static final int VIRTUAL_DISPLAY_FLAG_SHOULD_SHOW_SYSTEM_DECORATIONS = 1 << 9;
                     public static final int VIRTUAL_DISPLAY_FLAG_TRUSTED = 1 << 10;
                     public static final int VIRTUAL_DISPLAY_FLAG_OWN_DISPLAY_GROUP = 1 << 11;
+                    public static final int VIRTUAL_DISPLAY_FLAG_DESTROY_CONTENT_ON_REMOVAL = 1 << 8;
+                    public static final int VIRTUAL_DISPLAY_FLAG_OWN_FOCUS = 1 << 14;
+                    public static final int VIRTUAL_DISPLAY_FLAG_STEAL_TOP_FOCUS_DISABLED = 1 << 16;
                 }
                 public static void verify() throws Exception {
-                    int flags = creationFlags();
+                    int flags = creationFlags(false);
                     int required = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC
                             | DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION
                             | DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
@@ -28,6 +31,12 @@ public final class VirtualDisplayCreationFlagsTest {
                             "virtual display forces SystemUI navigation over the desktop taskbar");
                     check((flags & DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR) == 0,
                             "independent display mirrors the phone");
+                    int window = (required & ~(DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC
+                            | DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION))
+                            | DisplayManager.VIRTUAL_DISPLAY_FLAG_DESTROY_CONTENT_ON_REMOVAL
+                            | DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_FOCUS
+                            | DisplayManager.VIRTUAL_DISPLAY_FLAG_STEAL_TOP_FOCUS_DISABLED;
+                    check(creationFlags(true) == window, "application window was shared, migrates tasks or steals focus");
                 }
                 """ + RuntimeSourceFixture.methods("FrameworkVirtualDisplayApi", "creationFlags", "virtualFlag"));
     }

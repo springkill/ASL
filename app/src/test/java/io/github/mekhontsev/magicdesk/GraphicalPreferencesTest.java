@@ -25,12 +25,21 @@ public final class GraphicalPreferencesTest {
             static class Preferences {
                 final java.util.Map<String, String> values = new java.util.HashMap<>();
                 String getString(String key, String fallback) { return values.getOrDefault(key, fallback); }
+                boolean getBoolean(String key, boolean fallback) { return values.containsKey(key) ? values.get(key).equals("true") : fallback; }
+                Preferences putBoolean(String key, boolean value) { return putString(key, Boolean.toString(value)); }
                 Preferences edit() { return this; }
                 Preferences putString(String key, String value) { values.put(key, value); return this; }
                 void apply() { }
             }
+            static class AndroidWindowService { static int revocations; static void revokeAll() { revocations++; } }
             public static void verify() {
                 var context = new Context();
+                check(!GraphicalPreferences.androidWindows(context), "Android windows are opt-in");
+                GraphicalPreferences.setAndroidWindows(context, true);
+                check(GraphicalPreferences.androidWindows(context) && AndroidWindowService.revocations == 0, "opt-in lost");
+                GraphicalPreferences.setAndroidWindows(context, false);
+                check(!GraphicalPreferences.androidWindows(context) && AndroidWindowService.revocations == 1,
+                        "running desktops kept their windows");
                 var first = GraphicalPreferences.renderer(context);
                 check(first == HostedRenderer.AUTOMATIC && !first.softwareOnly(), "default renderer");
                 check(!GraphicalPreferences.venus(context), "guest driver changed by default");

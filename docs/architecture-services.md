@@ -50,6 +50,13 @@ never delegate MagicDesk's command executor or filesystem authority.
 The server's event loop owns wlroots state, while borrowed
 outputs and their Android presenters have independent lifetimes. Nested-desktop
 viewers retain their compositor after closing, like X11 whole-screen viewers.
+
+In the opposite direction, [Android windows in Linux](graphics.md#android-windows-in-linux)
+use a session-scoped `AndroidWindowService`, created only while the user's setting is on.
+Each new window needs a separate user grant. `AndroidWindow` binds it to one Android task
+and private display; the Linux client owns the X11 or Wayland window. Detaching a viewer
+suspends frame delivery without ending the task. This path does not start managed Desktop.
+
 Read-only Termux and guest `.desktop` catalogs feed shared Start content and
 MCP/CLI discovery through `ApplicationCatalog`. `DesktopEntrySource` separates
 their authorities from arbitrary file access: Termux uses its selected service;

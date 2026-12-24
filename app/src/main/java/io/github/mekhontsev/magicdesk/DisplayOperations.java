@@ -36,6 +36,12 @@ final class DisplayOperations {
         });
     }
 
+    /** A window's private source is never a user-created display profile. */
+    static ApplicationDisplay openWindow(VirtualDisplaySpec spec, int outputDisplayId, Runnable disconnected)
+            throws IOException {
+        return ShellAccess.openWindowDisplay(spec, outputDisplayId, disconnected);
+    }
+
     static void createDisplay(final VirtualDisplaySpec spec, final boolean preview,
             final DisplayCallback callback) {
         TaskCommandQueue.execute(() -> {

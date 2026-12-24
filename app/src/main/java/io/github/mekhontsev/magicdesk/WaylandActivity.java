@@ -15,6 +15,7 @@ public final class WaylandActivity extends HostedViewerActivity implements Wayla
         BuiltInWindowRegistry.ApplicationSource, BuiltInWindowRegistry.DesktopPresentationListener, HostedWindowPresentation.ContentHost {
     @Override public long hostedWindowId() { return window; }
     @Override public HostedSurfaceView hostedSurface() { return surface; }
+    @Override protected HostedWindowPresentation viewerPresentation() { return session == null ? null : session.presentation; }
     @Override public boolean wholeDesktopViewer() { return session != null && session.desktop; }
     /** The desktop's other outputs keep its windows; a desktop shown nowhere else moves here. */
     @Override protected boolean followsToDefaultDisplay(int removedDisplay) {

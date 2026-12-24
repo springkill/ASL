@@ -47,6 +47,7 @@ def verifyRuntime = tasks.register('verifyRuntime', Exec) {
     doFirst {
         if (!new File(runtimePrefix, 'lib/libmagicdesk_wayland_executor.so').isFile()
             || !new File(runtimePrefix, 'lib/libmagicdesk_wayland_client.so').isFile()
+            || !new File(runtimePrefix, 'lib/libmagicdesk_window_wayland.so').isFile()
             || !new File(runtimePrefix, 'lib/libmagicdesk_turnip.so').isFile())
             throw new GradleException('The Wayland runtime must contain its ARM64 libraries and their licenses.')
         for (def dependency : ['wlroots', 'wayland', 'protocols', 'pixman', 'drm', 'xkbcommon', 'ffi', 'turnip']) {
@@ -64,15 +65,23 @@ def verifyClient = tasks.register('verifyClient', Exec) {
                 "-DREADELF=${readelf.get()}", '-P', file('native-deps/verify-runtime.cmake')
     }
 }
+def verifyWindow = tasks.register('verifyWindow', Exec) {
+    dependsOn verifyRuntime
+    doFirst {
+        commandLine 'cmake', "-DLIBRARY=${runtimePrefix}/lib/libmagicdesk_window_wayland.so",
+                '-DSTATIC_CLIENT=ON', "-DREADELF=${readelf.get()}", '-P', file('native-deps/verify-runtime.cmake')
+    }
+}
 def collectLicenses = tasks.register('collectLicenses', Sync) {
     dependsOn verifyRuntime
     from new File(runtimePrefix, 'licenses')
     into new File(licenseAssets, 'licenses/wayland')
 }
 def packageNative = tasks.register('packageNative', Sync) {
-    dependsOn verifyClient
+    dependsOn verifyClient, verifyWindow
     from new File(runtimePrefix, 'lib/libmagicdesk_wayland_executor.so')
     from new File(runtimePrefix, 'lib/libmagicdesk_wayland_client.so')
+    from new File(runtimePrefix, 'lib/libmagicdesk_window_wayland.so')
     from new File(runtimePrefix, 'lib/libmagicdesk_turnip.so')
     into new File(jniDirectory, 'arm64-v8a')
 }
@@ -107,10 +116,10 @@ if (!suppliedRuntime.isPresent()) {
 }
 
 tasks.register('exportRuntime', Sync) {
-    dependsOn verifyClient
+    dependsOn verifyClient, verifyWindow
     from(runtimePrefix) {
         include 'lib/libmagicdesk_wayland_executor.so', 'lib/libmagicdesk_wayland_client.so',
-            'lib/libmagicdesk_turnip.so', 'licenses/**'
+            'lib/libmagicdesk_window_wayland.so', 'lib/libmagicdesk_turnip.so', 'licenses/**'
     }
     into layout.buildDirectory.dir('runtime')
 }

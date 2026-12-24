@@ -84,6 +84,7 @@ final class SettingsView {
         void setConsoleVolumeBlackScreen(boolean enabled);
         void configureGraphicsRenderer();
         void setShrootVenus(boolean enabled);
+        void setAndroidWindows(boolean enabled);
 
         void openDeviceSetup();
 
@@ -152,6 +153,7 @@ final class SettingsView {
     private Switch mConsoleVolumeBlackScreen;
     private TextView mGraphicsRenderer;
     private android.widget.Switch mShrootVenus;
+    private Switch mAndroidWindows;
     private TextView mShellBackend;
     private TextView mMaximumAccess;
     private TextView mLimitsStatus;
@@ -229,6 +231,16 @@ final class SettingsView {
         mShrootVenus.setOnCheckedChangeListener((button, checked) -> {
             if (!mRendering) mActions.setShrootVenus(checked);
         });
+        mAndroidWindows = addSwitch(content, R.string.linux_window_setting);
+        mAndroidWindows.setOnCheckedChangeListener((button, checked) -> {
+            if (!mRendering) mActions.setAndroidWindows(checked);
+        });
+        final TextView androidWindows = new TextView(mActivity);
+        androidWindows.setText(R.string.linux_window_setting_detail);
+        androidWindows.setTextSize(12);
+        UiAppearance.text(androidWindows, UiColor.MUTED);
+        androidWindows.setPadding(dp(8), 0, dp(8), dp(7));
+        content.addView(androidWindows);
 
         addSection(content, R.string.settings_section_input);
         mWaylandTouch = addSwitch(content, R.string.settings_wayland_direct_touch);
@@ -517,6 +529,7 @@ final class SettingsView {
         mWaylandTouch.setChecked(WaylandTouchSettings.enabled(mActivity));
         mGraphicsRenderer.setText(GraphicalPreferences.rendererLabel(GraphicalPreferences.renderer(mActivity)));
         mShrootVenus.setChecked(GraphicalPreferences.venus(mActivity));
+        mAndroidWindows.setChecked(GraphicalPreferences.androidWindows(mActivity));
         for (final IntegrationPackage integration : IntegrationPackage.values()) {
             final String saved = integration.configured(mActivity);
             mIntegrationPackages.get(integration).setText(integration.restartRequired(mActivity)

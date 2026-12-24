@@ -188,6 +188,13 @@ Run these without Desktop; managed Desktop self-tests cannot prove isolation:
 - [ ] Verify microphone synchronization, video-only cleanup and standard-provider
   recording without optional vendor internal audio.
 
+- [ ] Check Android windows in Linux with a physical keyboard and mouse,
+  protected content and loss of the privileged service during an active
+  grant. Linux must stay live and a new service must require fresh consent.
+- [ ] Check on firmware that redirects mice or starts its launcher on new displays
+  that opening and closing Android windows in Linux leaves the mouse usable and
+  the application uncovered.
+
 ## Appearance Validation
 
 On RM11/API 36, two simultaneous virtual workspaces exercised AGSL CPU, RAM and

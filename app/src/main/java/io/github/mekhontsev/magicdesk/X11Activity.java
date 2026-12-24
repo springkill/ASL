@@ -19,6 +19,7 @@ public final class X11Activity extends HostedViewerActivity implements
         BuiltInWindowRegistry.DesktopPresentationListener, HostedWindowPresentation.ContentHost {
     @Override public long hostedWindowId() { return window; }
     @Override public HostedSurfaceView hostedSurface() { return surface; }
+    @Override protected HostedWindowPresentation viewerPresentation() { return session == null ? null : session.presentation; }
     @Override public boolean wholeDesktopViewer() { return session != null && !application && window == 0; }
     static final String SESSION = "x11_session";
     static final String WINDOW = "x11_window";

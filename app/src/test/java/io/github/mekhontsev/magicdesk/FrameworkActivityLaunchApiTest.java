@@ -42,7 +42,7 @@ public final class FrameworkActivityLaunchApiTest {
                         changes++; HiddenTaskApi.mode = 5;
                     }
                 }
-                """ + RuntimeSourceFixture.methods("FrameworkActivityLaunchApi", "moveTask") + """
+                """ + RuntimeSourceFixture.methods("FrameworkActivityLaunchApi", "moveTask", "startExisting") + """
                 public static void verify() throws Exception {
                     moveTask(new Object(),12,7,7,0,null);
                     check(HiddenTaskApi.starts == 1 && TaskDisplayAreaLaunchCommand.changes == 0, "focus mutated geometry");

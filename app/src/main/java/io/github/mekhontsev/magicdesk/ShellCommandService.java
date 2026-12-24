@@ -217,6 +217,38 @@ public final class ShellCommandService extends IShellCommandService.Stub {
                 .withAlwaysUnlocked(alwaysUnlocked), ownerToken);
     }
 
+    @Override public DesktopDisplayInfo createWindowDisplay(int width, int height, int densityDpi,
+            int outputDisplayId, IBinder ownerToken) {
+        return mVirtualDisplays.createWindow(new VirtualDisplaySpec(width, height, densityDpi),
+                outputDisplayId, ownerToken);
+    }
+
+    @Override public void resizeWindowDisplay(int displayId, String uniqueId, IBinder ownerToken,
+            int width, int height, int densityDpi) {
+        mVirtualDisplays.resizeWindow(displayId, uniqueId, ownerToken, new VirtualDisplaySpec(width, height, densityDpi));
+    }
+
+    @Override public void startWindowActivity(int displayId, String uniqueId, IBinder ownerToken,
+            android.content.ComponentName activity, int sourceDisplayId, String sourceUniqueId, int taskId,
+            IWindowDisplayObserver observer) {
+        mVirtualDisplays.watchWindow(displayId, uniqueId, ownerToken, observer);
+        if (taskId >= 0) {
+            mVirtualDisplays.borrowWindow(displayId, uniqueId, ownerToken, activity, sourceDisplayId,
+                    sourceUniqueId, taskId);
+            return;
+        }
+        // A PendingIntent retains the creator's UID. Android can report success but
+        // launch on the phone if that UID cannot access the private display.
+        Intent intent = Intent.makeMainActivity(activity).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                | Intent.FLAG_ACTIVITY_MULTIPLE_TASK | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
+        try {
+            FrameworkUserApi.startShellActivity(intent, FrameworkUserApi.clientUserId(mContext),
+                    FrameworkActivityLaunchApi.options(displayId, true, null).toBundle());
+        } catch (ReflectiveOperationException error) {
+            throw FailureDiagnostics.binderFailure("cannot place window Activity", error);
+        }
+    }
+
     @Override public boolean canCreateAlwaysUnlockedDisplay() {
         return FrameworkVirtualDisplayApi.canCreateAlwaysUnlockedDisplay(mContext);
     }
@@ -1187,6 +1219,8 @@ public final class ShellCommandService extends IShellCommandService.Stub {
         }
         synchronized (mInputRoutingLock) {
             stopInputRoutingLocked(null);
+            // One owner of input associations at a time.
+            mVirtualDisplays.suspendMouseGuard();
             DisplayInputRoutingSession session = null;
             final IBinder.DeathRecipient ownerDeath = () -> stopInputRoutingForOwner(ownerToken);
             try {
@@ -1206,6 +1240,7 @@ public final class ShellCommandService extends IShellCommandService.Stub {
                         ResourceCleanup.combine(error, cleanup);
                     }
                 }
+                mVirtualDisplays.resumeMouseGuard(displayId);
                 throw new IllegalStateException(
                         "cannot start input routing: "
                                 + usefulMessage(error),
@@ -1318,7 +1353,9 @@ public final class ShellCommandService extends IShellCommandService.Stub {
     public String[] getOwnedInputPorts() {
         synchronized (mInputRoutingLock) {
             try {
-                return DesktopInputRoutingOwnership.ports().toArray(new String[0]);
+                final var ports = new java.util.LinkedHashSet<>(DesktopInputRoutingOwnership.ports());
+                ports.addAll(mVirtualDisplays.guardedMousePorts());
+                return ports.toArray(new String[0]);
             } catch (IOException error) {
                 throw FailureDiagnostics.binderFailure("cannot read input routing ownership", error);
             }
@@ -1809,6 +1846,7 @@ public final class ShellCommandService extends IShellCommandService.Stub {
         if (owner != null && ownerDeath != null) {
             owner.unlinkToDeath(ownerDeath, 0);
         }
+        if (session != null) mVirtualDisplays.resumeMouseGuard(session.displayId());
     }
 
     private static void closeQuietly(final Closeable closeable) {

@@ -1282,7 +1282,15 @@
     <string name="linux_install_executor">Exécuter en tant que</string>
     <string name="linux_install_executor_user">Utilisateur ASL</string>
     <string name="linux_install_executor_shell">Shell</string>
-    <string name="linux_install_executor_shell_unavailable">Démarrez d\'abord le service privilégié</string>
+    <string name="linux_shell_required">Démarrez d\'abord le service privilégié</string>
+    <string name="linux_window_setting">Applications Android dans les bureaux Linux</string>
+    <string name="linux_window_setting_detail">Les programmes d\'un bureau Linux complet peuvent demander à afficher une application Android dans une fenêtre. Vous approuvez chaque application ; le bureau peut ensuite la voir et la contrôler. S\'applique aux bureaux Linux démarrés après l\'activation ; la désactivation ferme ces fenêtres.</string>
+    <string name="linux_window_choose">Ouvrir une application Android sous Linux</string>
+    <string name="linux_window_consent">Autoriser ce bureau Linux à voir et à contrôler la fenêtre Android de %1$s (%2$s) ?</string>
+    <string name="linux_window_allow">Autoriser cette fenêtre</string>
+    <string name="linux_window_transfer">%1$s (%2$s) est déjà ouverte. Déplacer sa fenêtre vers ce bureau Linux et autoriser celui-ci à voir et à contrôler l’application ? Fermer la fenêtre Linux renverra l’application vers Android.</string>
+    <string name="linux_window_move">Déplacer vers Linux</string>
+    <string name="linux_window_error">Impossible d’ouvrir la fenêtre Android : %1$s</string>
     <string name="linux_install_distribution">Distribution</string>
     <string name="linux_install_choose_desktop">Choisissez ce qu\'il faut installer</string>
     <string name="linux_install_choose_desktop_detail">Les applications Linux s\'ouvrent dans leurs propres fenêtres. Un bureau complet s\'ouvre dans une fenêtre ou un écran.</string>

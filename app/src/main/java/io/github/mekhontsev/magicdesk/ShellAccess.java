@@ -1369,6 +1369,15 @@ public final class ShellAccess {
         }
     }
 
+    static ApplicationDisplay openWindowDisplay(VirtualDisplaySpec spec, int outputDisplayId, Runnable disconnected)
+            throws IOException {
+        try { return new ApplicationDisplay(requireService(), spec, outputDisplayId, disconnected); }
+        catch (RemoteException | RuntimeException error) {
+            handleServiceFailure(error);
+            throw new IOException("Application display unavailable: " + usefulMessage(error), error);
+        }
+    }
+
     static DesktopDisplayInfo createVirtualDisplay(final VirtualDisplaySpec spec) throws IOException {
         try {
             return requireService().createVirtualDisplay(

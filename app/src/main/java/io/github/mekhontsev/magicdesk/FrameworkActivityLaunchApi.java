@@ -46,7 +46,7 @@ final class FrameworkActivityLaunchApi {
         ActivityOptions.class.getMethod("setAvoidMoveToFront").invoke(options);
     }
 
-    private static ActivityOptions options(final int displayId, final boolean fullscreen, final Rect bounds)
+    static ActivityOptions options(final int displayId, final boolean fullscreen, final Rect bounds)
             throws ReflectiveOperationException {
         if (displayId < 0) { throw new IllegalArgumentException("invalid display"); }
         final ActivityOptions options = ActivityOptions.makeBasic();
@@ -126,6 +126,10 @@ final class FrameworkActivityLaunchApi {
         // Steady-state activation changes only ordering, never mode or geometry.
         final ActivityOptions options = options(targetDisplayId, bounds == null,
                 currentGeometry == null ? null : currentGeometry.logicalBounds);
+        startExisting(service, taskId, options);
+    }
+
+    static void startExisting(Object service, int taskId, ActivityOptions options) throws ReflectiveOperationException {
         final int result = HiddenTaskApi.startActivityFromRecents(service, taskId, options.toBundle());
         if (result < 0) { throw new IllegalStateException("startActivityFromRecents returned " + result); }
     }

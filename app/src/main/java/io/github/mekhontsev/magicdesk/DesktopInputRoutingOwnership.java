@@ -17,10 +17,15 @@ final class DesktopInputRoutingOwnership implements InputRoutingLease.Storage {
     private static final Path BOOT_ID = Path.of("/proc/sys/kernel/random/boot_id");
     private static final int MAX_ENTRIES = 64;
     private static final int MAX_BYTES = 128 * 1024;
+    private final String mJournal;
+
+    DesktopInputRoutingOwnership() { this("input-routing.json"); }
+
+    DesktopInputRoutingOwnership(final String journal) { mJournal = journal; }
 
     @Override
     public Map<String, InputRoutingLease.Entry> read() throws IOException {
-        Path file = RuntimeDataPaths.journal("input-routing.json");
+        Path file = RuntimeDataPaths.journal(mJournal);
         if (!Files.exists(file)) {
             return new LinkedHashMap<>();
         }
@@ -29,7 +34,7 @@ final class DesktopInputRoutingOwnership implements InputRoutingLease.Storage {
 
     @Override
     public void write(final Map<String, InputRoutingLease.Entry> entries) throws IOException {
-        Path file = RuntimeDataPaths.journal("input-routing.json");
+        Path file = RuntimeDataPaths.journal(mJournal);
         if (entries.isEmpty()) {
             Files.deleteIfExists(file);
             return;
