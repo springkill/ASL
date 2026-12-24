@@ -8,11 +8,15 @@ import org.json.JSONObject;
 import java.io.IOException;
 import java.io.File;
 import java.io.FileInputStream;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Set;
 
 /** Durable operation receipts, independent of sockets and of the process being replaced. */
 final class MagicDeskAppUpdates {
     private static final String STORE = "mcp-app-updates";
+    private static final int HISTORY_LIMIT = 16;
 
     private MagicDeskAppUpdates() { }
 
@@ -106,16 +110,25 @@ final class MagicDeskAppUpdates {
     }
 
     private static void prune(Context context, SharedPreferences preferences) throws JSONException, IOException {
-        int count = preferences.getAll().size();
-        for (var entry : preferences.getAll().entrySet()) {
-            if (count < 16) return;
-            if (Set.of("installed", "failed", "user_action_required").contains(status(context, entry.getKey()).optString("state"))) {
-                if (!preferences.edit().remove(entry.getKey()).commit()) throw new IOException("cannot prune update receipts");
-                final File file = resultFile(context, entry.getKey());
-                if (file.exists() && !file.delete()) throw new IOException("cannot prune worker receipt");
-                count--;
-            }
+        var history = new ArrayList<JSONObject>();
+        for (String id : preferences.getAll().keySet()) history.add(status(context, id).put("updateId", id));
+        for (String id : evictions(history)) {
+            if (!preferences.edit().remove(id).commit()) throw new IOException("cannot prune update receipts");
+            final File file = resultFile(context, id);
+            if (file.exists() && !file.delete()) throw new IOException("cannot prune worker receipt");
         }
-        if (count >= 16) throw new IOException("too many unfinished update requests");
+    }
+
+    /** SharedPreferences has no order. Receipts without a creation time count as the oldest. */
+    static List<String> evictions(List<JSONObject> history) throws IOException {
+        final int needed = history.size() + 1 - HISTORY_LIMIT;
+        if (needed <= 0) return List.of();
+        var oldest = history.stream()
+                .filter(receipt -> Set.of("installed", "failed", "user_action_required").contains(receipt.optString("state")))
+                .sorted(Comparator.comparingLong((JSONObject receipt) -> receipt.optLong("createdAt"))
+                        .thenComparing(receipt -> receipt.optString("updateId")))
+                .limit(needed).map(receipt -> receipt.optString("updateId")).toList();
+        if (oldest.size() < needed) throw new IOException("too many unfinished update requests");
+        return oldest;
     }
 }
